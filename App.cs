@@ -1031,7 +1031,7 @@ internal class App
                         ServeMode.ActiveMode = "agent";
                         try {
                         await SingleAgentOrchestrator.ChatAgentAsync(
-                            client: CreateLeadChatClient(resumeModel),
+                            client: CreateAgentLeadClient(resumeModel),
                             resumeCts.Token,
                             maxIterations: 3,
                             mcpTools: McpTools,
@@ -1045,6 +1045,7 @@ internal class App
                             resumedSessionDir: resumeData.Value.sessionDir,
                             allowSubAgents: AllowSubagents,
                             allowParallelSubAgents: AllowParallelSubAgents,
+                            leadClientFactory: modelId => CreateAgentLeadClient(modelId),
                             deferMcp: true
                         );
                         } finally { ServeMode.ActiveMode = "interactive"; }
