@@ -841,9 +841,7 @@ internal class App
                     var agentHandle = InteractiveSessionRegistry.Create(
                         "agent", SingleAgentOrchestrator.AgentDef?.Name ?? "agent");
                     agentHandle.ChatTask = SingleAgentOrchestrator.ChatAgentAsync(
-                        client: CreateChatClient(singleAgentModel, null,
-                            wrapMidTurnReflection: true,
-                            reflectionAgentName: SingleAgentOrchestrator.AgentDef?.Name ?? "Agent"),
+                        client: CreateAgentLeadClient(singleAgentModel),
                         agentCts.Token,
                         maxIterations: 3,
                         mcpTools: McpTools,
@@ -856,6 +854,9 @@ internal class App
                         allowSubAgents: AllowSubagents,
                         allowParallelSubAgents: AllowParallelSubAgents,
                         interactiveHandle: agentHandle,
+                        // A /setmodel switch rebuilds the lead with this; keep the steer (Ctrl+N) and
+                        // mid-turn reflection wrappers the launch client has.
+                        leadClientFactory: modelId => CreateAgentLeadClient(modelId),
                         deferMcp: true
                     );
                     await PumpSessionAsync(agentHandle);   // returns when the session parks or finishes
@@ -2761,6 +2762,12 @@ internal class App
 
     public static IChatClient CreateChatClient(string modelId, ChatOptions? chatOptions = null)
         => CreateChatClient(modelId, chatOptions, wrapMidTurnReflection: false, reflectionAgentName: null);
+
+    /// <summary>The /agent (and /resume) lead's client: <see cref="CreateChatClient(string, ChatOptions?, bool, string?)"/>
+    /// with the mid-turn steer and reflection wrappers. Used at launch and when a model switch rebuilds the lead.</summary>
+    internal static IChatClient CreateAgentLeadClient(string modelId)
+        => CreateChatClient(modelId, null, wrapMidTurnReflection: true,
+            reflectionAgentName: SingleAgentOrchestrator.AgentDef?.Name ?? "Agent");
 
     /// <summary>
     /// Chat client for a lead single-agent session other than /agent (/teams lead, stateless, resume, ACP,
