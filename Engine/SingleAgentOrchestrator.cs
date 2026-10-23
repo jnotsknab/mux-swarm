@@ -2288,6 +2288,7 @@ public static class SingleAgentOrchestrator
                         // A cut pass is not committed to the session, so keep its updates for the compaction.
                         var passUpdates = new List<AgentResponseUpdate>();
                         var midTurnCut = new MidTurnCompactionCut();
+                        string? lastUsageResponseId = null;   // a repeated usage chunk counts once
                         await foreach (AgentResponseUpdate update in agent.RunStreamingAsync(messages, session)
                                            .WithCancellation(activityTimeout.Token))
                         {
@@ -2451,7 +2452,8 @@ public static class SingleAgentOrchestrator
                                             thinking.UpdateStatus(calledTools);
                                     }
                                 }
-                                else if (content is UsageContent usageContent)
+                                else if (content is UsageContent usageContent
+                                    && Telemetry.TelemetryUsageTracker.FirstForResponse(update.ResponseId, ref lastUsageResponseId))
                                 {
                                     var details = usageContent.Details;
                                     // Authoritative checkpoint: snap to the provider's real counts. A multi-iteration
