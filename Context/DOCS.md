@@ -2218,6 +2218,9 @@ server list, so any language works the same way:
   server has not finished checking within `lsp.diagnosticsWaitMs` (default 1500). A change that lands
   while no tool call is running (a background job) is reported on the next tool result. When several
   agents have calls running at once, each of their results may report the same change.
+  Turning `lsp` on (or `diagnosticsOnWrite`) with `/refresh` or `mux_refresh` restarts the servers and starts the
+  file watchers, but the `[LSP]` block reaches only agents whose client is built afterwards (sub-agents, the
+  next session); the lead of a session that is already running gets it from its next session.
 
 **Size-tiered sub-agent context passing.** When a lead delegates work, the sub-agent's
 result is returned to the lead at a cost scaled to need:
