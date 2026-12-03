@@ -8796,10 +8796,13 @@ const icons = {
         // Render the HTML file in an isolated iframe via srcdoc so scripts/styles execute.
         const resp = await fetch(src);
         const txt = await resp.text();
-        // Inject a <base> so relative resources resolve against the source URL.
+        // Inject a <base> so relative resources resolve against the source URL. The base never carries the
+        // auth token: the file's scripts can read document.baseURI.
         let docHtml = txt;
         try {
-          const baseHref = new URL(src, window.location.href).href;
+          const base = new URL(src, window.location.href);
+          base.searchParams.delete('token');
+          const baseHref = base.href;
           const baseTag = '<base href="' + baseHref.replace(/"/g, '&quot;') + '">';
           if (/<head[^>]*>/i.test(docHtml)) {
             docHtml = docHtml.replace(/<head([^>]*)>/i, '<head$1>' + baseTag);
@@ -10107,6 +10110,7 @@ const icons = {
     b.classList.toggle('tool-group-autocollapse-off', !state.toolGroupAutoCollapse);
     b.dataset.toolGroupCollapseAt = String(state.toolGroupCollapseAt || 1);
     b.classList.toggle('hide-capability-hints', !!state.hideCapabilityHints);
+    b.classList.toggle('hide-file-chips',        state.fileChips === false);
     b.dataset.flowsAutoActivity = state.flowsAutoActivity === false ? '0' : '1';
     b.dataset.showReasoning = state.showReasoning || 'show';
     b.classList.toggle('hide-reasoning', state.showReasoning === 'hide');

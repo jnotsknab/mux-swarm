@@ -61,6 +61,23 @@ public class WebUiFileChipsTests
     }
 
     [Fact]
-    public void Chips_CanBeTurnedOff() =>
+    public void Preview_BaseHref_NeverCarriesTheAuthToken()
+    {
+        // load() decorates the fetch URL with ?token= when serve.auth is on; the <base> injected into the srcdoc
+        // is readable by the file's scripts (document.baseURI), so it is built from the URL without the token.
+        int h = Html.IndexOf("} else if (kind === 'html') {", StringComparison.Ordinal);
+        var html = Html[h..Html.IndexOf("} else if (kind === 'json') {", h, StringComparison.Ordinal)];
+        Assert.Contains("base.searchParams.delete('token');", html);
+        Assert.True(html.IndexOf("base.searchParams.delete('token');", StringComparison.Ordinal)
+            < html.IndexOf("const baseHref = base.href;", StringComparison.Ordinal));
+        Assert.DoesNotContain("const baseHref = new URL(src, window.location.href).href;", html);
+    }
+
+    [Fact]
+    public void Chips_CanBeTurnedOff()
+    {
         Assert.Contains("toggleRow('fileChips'", Html);
+        // Turning the setting off also hides the actions and thumbnails of chips already on screen.
+        Assert.Contains("b.classList.toggle('hide-file-chips',        state.fileChips === false);", Html);
+    }
 }
