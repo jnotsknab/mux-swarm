@@ -15348,7 +15348,18 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
       drawMessages(svBody, msgs, PAGE); svBody.scrollTop = svBody.scrollHeight;
     }).catch(function(e){ svBody.innerHTML = ''; var d = document.createElement('div'); d.className = 'error-msg'; d.textContent = 'Could not load the session: ' + e.message; svBody.appendChild(d); });
   }
-  function resume(n){ closeView(); current = n; render(); send('/resume ' + n); }
+  // /api/sessions lists every saved session; only single-agent ones can be resumed (the engine's own rule,
+  // reported by /api/sessions/{id}). An error or an older engine without the route lets /resume decide.
+  function resumable(n){
+    return fetch(apiUrl('/api/sessions/' + encodeURIComponent(n))).then(function(r){ return r.ok ? r.json() : { resumable: true }; })
+      .then(function(d){ return !!(d && d.resumable); }).catch(function(){ return true; });
+  }
+  function resume(n){
+    resumable(n).then(function(ok){
+      if (!ok) { if (window.muxToast) window.muxToast('This session cannot be resumed (only single-agent sessions can)'); return; }
+      closeView(); current = n; render(); send('/resume ' + n);
+    });
+  }
   sv.addEventListener('click', function(e){
     var b = e.target.closest && e.target.closest('[data-act]'); if (!b || !viewing) return;
     var n = viewing, a = b.dataset.act;
@@ -15388,9 +15399,10 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
     var box = document.createElement('div'); box.className = 'mux-replay'; box.dataset.session = n;
     var last = out.lastElementChild;
     if (last && last.classList && last.classList.contains('user-msg')) out.insertBefore(box, last); else out.appendChild(box);
-    sessionJson(n).then(function(j){
-      var msgs = SV.messages(j);
-      if (!msgs.length) { box.remove(); return; }
+    // A typed /resume of a session the engine will not resume draws nothing (it prints why).
+    Promise.all([resumable(n), sessionJson(n)]).then(function(res){
+      var ok = res[0], msgs = SV.messages(res[1]);
+      if (!ok || !msgs.length) { box.remove(); return; }
       var from = Math.max(0, msgs.length - PAGE);
       if (from > 0) {
         var note = document.createElement('div'); note.className = 'mux-replay-div';
