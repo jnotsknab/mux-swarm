@@ -70,7 +70,8 @@ What the web app does when the bridge is present:
   are dropped. A shell can capture audio natively and POST it as WAV to `/api/voice/transcribe`,
   so it does not need to bundle a speech engine.
 - **theme**: on every `mux:theme-changed` (`detail: { id, scheme, bg, changed }`; it fires on every theme apply, `changed` is true when id or scheme moved) the app calls
-  `theme.set(scheme, bg)` so the native background matches and resizing never flashes white.
+  `theme.set(scheme, bg, { text, muted, accent })` so the native background matches, resizing never flashes white,
+  and the shell can color its own loading screen to match on the next launch.
 - **openExternal**: off-origin `http(s)` links open through the host.
 - **openPath**: file chips get an "Open with default app" action. The host refuses folders, missing files and
   executable or shortcut types (`.exe`, `.bat`, `.lnk`, `.sh`, `.app`, `.desktop`, ...).
