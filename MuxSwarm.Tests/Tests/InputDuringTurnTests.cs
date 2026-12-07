@@ -118,7 +118,7 @@ public class InputDuringTurnTests
             // The session entry point clears the queue before its first read.
             var src = File.ReadAllText(Path.Combine(SourceRoot(), "Engine", "SingleAgentOrchestrator.cs"));
             int core = src.IndexOf("private static async Task ChatAgentCoreAsync(", StringComparison.Ordinal);
-            int firstRead = src.IndexOf("string firstInput = MuxConsole.ReadInput(", core, StringComparison.Ordinal);
+            int firstRead = src.IndexOf("string firstInput = ", core, StringComparison.Ordinal);
             int clear = src.IndexOf("ClearAfterTurn();", core, StringComparison.Ordinal);
             Assert.True(clear > core && clear < firstRead, "ChatAgentCoreAsync must clear queued after-turn lines before the first read");
         }

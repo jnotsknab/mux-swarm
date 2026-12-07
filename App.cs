@@ -2764,11 +2764,11 @@ internal class App
     public static IChatClient CreateChatClient(string modelId, ChatOptions? chatOptions = null)
         => CreateChatClient(modelId, chatOptions, wrapMidTurnReflection: false, reflectionAgentName: null);
 
-    /// <summary>The /agent (and /resume) lead's client: <see cref="CreateChatClient(string, ChatOptions?, bool, string?)"/>
-    /// with the mid-turn steer and reflection wrappers. Used at launch and when a model switch rebuilds the lead.</summary>
+    /// <summary>The /agent (and /resume) lead's client: mid-turn steer (Ctrl+N), reflection and /insight wrappers.
+    /// Used at launch and when a model switch rebuilds the lead.</summary>
     internal static IChatClient CreateAgentLeadClient(string modelId)
         => CreateChatClient(modelId, null, wrapMidTurnReflection: true,
-            reflectionAgentName: SingleAgentOrchestrator.AgentDef?.Name ?? "Agent");
+            reflectionAgentName: SingleAgentOrchestrator.AgentDef?.Name ?? "Agent", insight: true);
 
     /// <summary>
     /// Chat client for a lead single-agent session other than /agent (/teams lead, stateless, resume, ACP,

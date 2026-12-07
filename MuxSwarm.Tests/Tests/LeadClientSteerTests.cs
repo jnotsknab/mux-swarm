@@ -17,6 +17,7 @@ public class LeadClientSteerTests
             App.ActiveProvider = new ProviderConfig { Name = "test-provider", Endpoint = "http://127.0.0.1:9/v1" };
             Assert.NotNull(App.CreateAgentLeadClient("m").GetService(typeof(MidTurnSteerClient)));
             Assert.Null(App.CreateChatClient("m").GetService(typeof(MidTurnSteerClient)));
+            Assert.NotNull(App.CreateAgentLeadClient("m").GetService(typeof(MuxSwarm.Engine.Insight.InsightClient)));
         }
         finally { App.ActiveProvider = prior; }
     }
