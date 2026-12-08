@@ -374,6 +374,7 @@ class MuxSession:
                 self.last_chunk = now
         elif t == "prompt":
             self.pending = None                 # Mux is back at its prompt: no question is waiting (answered here or in Mux)
+            self.turn_active = False            # ...and no turn is running (a stopped or failed turn sends no turn end)
             out.extend(self.take_answer())
             at_menu = self.expecting and not self.turn_seen and bool(self.last_plain)
             if at_menu:
@@ -730,7 +731,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--token", default=os.environ.get("TELEGRAM_BOT_TOKEN", ""))
     ap.add_argument("--ws", default=os.environ.get("MUX_WS_URL", "ws://127.0.0.1:6723/ws"))
     ap.add_argument("--serve-token", default=os.environ.get("MUX_SERVE_TOKEN") or None)
-    ap.add_argument("--allowed", default=os.environ.get("ALLOWED_CHAT_IDS", ""))
+    ap.add_argument("--allowed", "--allowed-chats", default=os.environ.get("ALLOWED_CHAT_IDS", ""))   # old name still works
     ap.add_argument("--allow-all", action="store_true", default=os.environ.get("MUX_BRIDGE_ALLOW_ALL") == "1")
     ap.add_argument("--state", default=os.environ.get("MUX_BRIDGE_STATE",
                                                       os.path.join(os.path.dirname(os.path.abspath(__file__)), "telegram_bridge.state.json")))

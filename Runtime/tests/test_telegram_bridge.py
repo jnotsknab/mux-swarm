@@ -472,3 +472,15 @@ def test_link_reports_each_new_connection_before_its_events():
         link.stop()
         assert seen[:2] == ["connect", "event"]
 
+
+def test_prompt_ends_a_turn_that_sent_no_turn_end():
+    s = tb.MuxSession()
+    s.on_event({"type": "stream", "text": "working"})                  # the turn was then stopped or failed
+    assert s.turn_active
+    s.on_event({"type": "prompt"})                                     # Mux is back at its prompt
+    assert not s.turn_active
+    s.sent("/status", plain=False)                                     # command output is relayed again
+    s.on_event({"type": "info", "message": "ready"})
+    out = s.on_event({"type": "prompt"})
+    assert "ready" in " ".join(getattr(o, "text", o) for o in out)
+
