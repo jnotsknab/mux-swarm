@@ -1824,7 +1824,7 @@ permissions, so each one must be listed in `extensions.trusted` before Mux start
 ```
 
 A scoped extension's process still runs once, but it only intercepts tool calls made by those agents
-(including their delegated sub-agents), only receives their events plus events not tied to any agent
+(including sub-agents they delegate to at any depth and their background jobs), only receives their events plus events not tied to any agent
 (`mcp_server_connected`, `theme_changed`, ...), and its tools are offered only to them, whatever
 Swarm.json or the tool's own `agents` grant says. A call whose agent is unknown still goes through its
 interceptors, so a scoped gate never silently skips one. Commands, panels and footer chips stay global.

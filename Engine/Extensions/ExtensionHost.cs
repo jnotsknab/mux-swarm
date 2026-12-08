@@ -98,7 +98,7 @@ internal static class ExtensionHost
         var running = _running;
         if (running.Length == 0) return;
         foreach (var p in running)
-            if (p.Wants(e.Event) && p.InScope(e.Agent, e.ParentAgent)) p.PostEvent(e);
+            if (p.Wants(e.Event) && p.InScope(e.Agent, e.ParentAgent, e.Ancestors)) p.PostEvent(e);
     }
 
     /// <summary>The agents <paramref name="extension"/> is limited to, or null when it is not scoped (or the list is empty).</summary>

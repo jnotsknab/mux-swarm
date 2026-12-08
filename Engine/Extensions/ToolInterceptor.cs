@@ -30,7 +30,7 @@ internal static class ToolInterceptor
         // Exited processes stay in the chain: their requests return no answer, so each rule's onTimeout
         // applies (a crashed deny guard keeps blocking until /refresh instead of silently letting calls through).
         var chain = ExtensionHost.Running
-            .Where(p => p.InScope(agent, parentAgent))
+            .Where(p => p.InScope(agent, parentAgent, State.HookWorker.Ancestors()))
             .SelectMany(p => p.Intercepts.Where(i => i.Matches(tool)).Select(i => (Process: p, Rule: i)))
             .ToList();
         // During /refresh the old guards are stopped and the new ones not started yet: apply each stopped
