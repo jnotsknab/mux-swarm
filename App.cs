@@ -782,6 +782,8 @@ internal class App
                         showToolResultCalls: _showToolCallResults,
                         shouldPlan: ShouldPlan,
                         chatClientFactory: modelId => CreateChatClient(modelId),
+                        // A /setmodel switch rebuilds the lead with this, keeping the /insight wrapper.
+                        leadClientFactory: modelId => CreateLeadChatClient(modelId),
                         teamScope: teamScope
                     );
                     } finally { ServeMode.ActiveMode = "interactive"; TeamController.Clear(); }
@@ -928,6 +930,7 @@ internal class App
                         allowSubAgents: AllowSubagents,
                         allowParallelSubAgents: AllowParallelSubAgents,
                         interactiveHandle: statelessHandle,
+                        leadClientFactory: modelId => CreateLeadChatClient(modelId),
                         deferMcp: true
                     );
                     await PumpSessionAsync(statelessHandle);
@@ -1732,6 +1735,7 @@ internal class App
                         allowSubAgents: AllowSubagents,
                         allowParallelSubAgents: AllowParallelSubAgents,
                         interactiveHandle: handle,
+                        leadClientFactory: modelId => CreateLeadChatClient(modelId),
                         deferMcp: true);
                     await handle.ChatTask;
                 }
@@ -2917,7 +2921,8 @@ internal class App
                 persistIntervalSeconds: parsed.PersistInterval,
                 sessionRetention: parsed.SessionRetention,
                 allowSubAgents: AllowSubagents,
-                allowParallelSubAgents: AllowParallelSubAgents
+                allowParallelSubAgents: AllowParallelSubAgents,
+                leadClientFactory: modelId => CreateLeadChatClient(modelId)
                 );
             return Environment.ExitCode;
         }
