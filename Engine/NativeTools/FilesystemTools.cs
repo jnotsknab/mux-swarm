@@ -106,6 +106,12 @@ public static class FilesystemTools
         }
     }
 
+    /// <summary>
+    /// Why a read of <paramref name="path"/> is refused under the Filesystem security mode and allowed paths
+    /// (the same check the read tools use), or null when it is allowed. For other tools that read files.
+    /// </summary>
+    internal static string? ReadGate(string path) => Gate(path, Access.Read, $"read {path}");
+
     // ---- tool surface -------------------------------------------------------------------------
 
     public static IReadOnlyList<AITool> Build()

@@ -1,4 +1,4 @@
-using MuxSwarm.Engine.Lsp;
+﻿using MuxSwarm.Engine.Lsp;
 using MuxSwarm.Engine.NativeTools;
 using Xunit;
 
@@ -107,5 +107,42 @@ public sealed class LspToolTests : IDisposable
         Assert.Contains("  variable inner  :2", outline);
         Assert.Contains("class WidgetThing", await Run("symbols", query: "Widget"));
         Assert.Contains("fake", await Run("status"));
+    }
+
+    [Fact]
+    public async Task FilesOutsideTheAllowedPaths_AreRefused_AndNeverQuoted()
+    {
+        _rig.Use();
+        var outside = Path.Combine(Path.GetTempPath(), "mux-lsp-out-" + Guid.NewGuid().ToString("N"), "secret.fake");
+        Directory.CreateDirectory(Path.GetDirectoryName(outside)!);
+        File.WriteAllText(outside, "token = SECRET_VALUE\n");
+        try
+        {
+            var text = await Run("hover", outside, 1, "nothere");
+            Assert.Contains("BLOCKED", text);
+            Assert.DoesNotContain("SECRET_VALUE", text);
+            Assert.Null(LspTool.SourceLine(outside, 0));                     // result locations outside are not quoted either
+            Assert.NotNull(LspTool.SourceLine(_rig.Src("in.fake", "ok"), 0));
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(outside)!, true); }
+    }
+
+    [Fact]
+    public async Task A_ServerThatNeverAnswers_TimesOut_InsteadOfHoldingTheTurn()
+    {
+        _rig.SetEnv("FAKE_LSP_SILENT_METHOD", "textDocument/hover");
+        _rig.Use();
+        var f = _rig.Src("slow.fake", "def main():\n");
+        await Run("diagnostics", f);                                          // the server is up
+        var before = LspTool.RequestTimeout;
+        LspTool.RequestTimeout = TimeSpan.FromMilliseconds(300);
+        try
+        {
+            using var turn = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var text = await LspTool.RunAsync("hover", f, 1, "main", null, turn.Token);   // hover is never answered
+            Assert.Contains("did not answer in time", text);
+            Assert.False(turn.IsCancellationRequested);
+        }
+        finally { LspTool.RequestTimeout = before; }
     }
 }
