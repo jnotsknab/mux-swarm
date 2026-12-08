@@ -661,20 +661,16 @@ public sealed class DaemonRunner : IAsyncDisposable
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _shownPairCodes = new();
 
     /// <summary>
-    /// One line a bridge process wrote. Bridge output never prints into the TUI (it would clobber the transcript):
-    /// it goes to the runtime log (<c>/logs</c>) at the level the line carries. The one exception is a new pairing
-    /// code, which the user must see: it is also shown once as a notice.
+    /// One line a bridge process wrote. Bridge output never prints into the TUI (it would clobber the transcript)
+    /// and is never persisted (bridges log chat details): it goes to the in-memory notice log that <c>/logs</c>
+    /// shows, at the level the line carries. The one exception is a new pairing code, which the user must see:
+    /// it is also shown once as a notice.
     /// </summary>
     internal static void HandleBridgeLine(string id, string line, bool isStderr)
     {
         if (string.IsNullOrWhiteSpace(line)) return;
         string text = $"[Bridge:{id}] {line.TrimEnd()}";
-        switch (BridgeLineLevel(line, isStderr))
-        {
-            case "error": OtelLogger.Error(text); break;
-            case "warn": OtelLogger.Warn(text); break;
-            default: OtelLogger.Info(text); break;
-        }
+        MuxConsole.LogOnly(BridgeLineLevel(line, isStderr), text);
         if (PairingCode(line) is not { } code) return;
         if (_shownPairCodes.TryGetValue(id, out var shown) && shown == code) return;
         _shownPairCodes[id] = code;
