@@ -234,6 +234,7 @@ NOISE_PATTERNS = [re.compile(p, re.I) for p in (
 
 # Never relayed, even with /settings verbose: a notice carrying a pairing code would let anyone in the chat pair.
 PAIRING_NOTICE = re.compile(r"pairing code", re.I)
+MAX_PAIR_FAILURES = 5          # wrong /pair codes before the code is replaced (no unlimited guessing)
 SECRET_NOT_SENT = "Not sent: secrets can't be entered over Telegram. Answer it in Mux (the terminal or the web app)."
 NO_SKIP = "This question can't be skipped from Telegram: reply with an answer, or answer it in Mux."
 
@@ -366,7 +367,7 @@ class MuxSession:
             self.turn_active = True
             self.turn_seen = True
         elif t in NOTICE_TYPES:
-            if PAIRING_NOTICE.search(str(ev.get("message") or "")):
+            if any(PAIRING_NOTICE.search(str(ev.get(f) or "")) for f in ("message", "content", "title")):
                 return out
             if (self.expecting or now < self.grace_until) and not self.turn_active and not self.turn_seen \
                     and (self.verbose or not is_noise(t, ev)):
@@ -551,9 +552,20 @@ class Access:
     def is_allowed(self, chat_id: int) -> bool:
         return self.allow_all or chat_id in self.allowed
 
+    def _failed_pair(self) -> bool:
+        """Count a wrong code; after MAX_PAIR_FAILURES the code is replaced, so guessing it is no use."""
+        self.pair_failures = getattr(self, "pair_failures", 0) + 1
+        if self.pair_failures < MAX_PAIR_FAILURES:
+            return False
+        self.pair_failures = 0
+        self.pair_code = secrets.token_hex(3).upper()
+        log.warning("too many wrong pairing codes; the code was replaced. Pairing code: %s", self.pair_code)
+        return False
+
     def try_pair(self, chat_id: int, code: str) -> bool:
         if not secrets.compare_digest(code.strip().upper(), self.pair_code):
-            return False
+            return self._failed_pair()
+        self.pair_failures = 0
         self.allowed.add(chat_id)
         existing: set[int] = set()
         try:
@@ -950,7 +962,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         if asking_custom:
             await q.message.reply_text("Type your answer.")
         elif line is not None:
-            if not link.send(line):
+            if not send_line(line, plain=False):
                 await q.message.reply_text("Mux isn't reachable right now; try again shortly.")
             else:
                 try:
