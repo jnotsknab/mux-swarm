@@ -416,3 +416,59 @@ def test_long_prompt_is_split_under_the_limit_with_buttons_on_the_last_message()
         assert "Step 001" in out[0].text and "Step 149" in "".join(o.text for o in out)
     out = tb.MuxSession().on_event({"type": "confirm_request", "prompt": big, "bailout": True})
     assert out[-1].buttons == [[("Yes", "a:y"), ("No", "a:n")], [("Cancel", "a:cancel")]]
+
+
+# --- review round 1: no empty answers, no stale questions, no relayed pairing code ------------------------------------
+
+def test_cancel_without_a_skip_keeps_the_question_and_sends_nothing():
+    s = tb.MuxSession()
+    s.on_event({"type": "input_request", "prompt": "Name?"})            # no bailout: Mux can't skip it
+    assert s.answer_for_text("/cancel") == "" and s.pending is not None
+    assert "can't be skipped" in s.held_reply()
+    assert s.answer_for_text("Sam") == "Sam"                             # the next message is still the answer
+    s.on_event({"type": "select_request", "prompt": "Mode", "choices": ["x", "y"]})
+    assert s.answer_for_text("cancel") == "" and s.pending is not None
+
+
+def test_secret_reply_is_never_sent_and_the_question_stays_until_mux_moves_on():
+    s = tb.MuxSession()
+    s.on_event({"type": "input_request", "prompt": "API key", "secret": True})
+    assert s.answer_for_text("sk-123") == "" and s.answer_for_text("hello") == ""
+    assert "secrets can't be entered" in s.held_reply()
+    s.on_event({"type": "prompt"})                                     # answered in Mux: Mux is back at its prompt
+    assert s.pending is None and s.answer_for_text("hello") is None      # a normal message again
+
+
+def test_reconnect_forgets_a_stale_question():
+    s = tb.MuxSession()
+    s.on_event({"type": "select_request", "prompt": "Old?", "choices": ["a", "b"], "bailout": True})
+    s.reset_prompts()                                                   # a new /ws connection
+    assert s.pending is None and s.answer_for_text("hello") is None
+
+
+def test_pairing_code_notice_is_never_relayed():
+    s = tb.MuxSession()
+    s.verbose = True
+    s.sent("/status", plain=False)
+    s.on_event({"type": "debug", "message": "[Bridge:x] New pairing code: ABC123"})
+    s.on_event({"type": "info", "message": "[x] pairing code: ABC123 - send /pair ABC123 to the bot"})
+    s.on_event({"type": "info", "message": "ready"})
+    out = s.on_event({"type": "prompt"})
+    text = " ".join(getattr(o, "text", o) for o in out)
+    assert "ready" in text and "ABC123" not in text
+
+
+def test_link_reports_each_new_connection_before_its_events():
+    with FakeMux() as mux:
+        seen = []
+        link = tb.MuxLink(mux.url, None, lambda ev: seen.append("event"), lambda: seen.append("connect"))
+        link.start()
+        assert link.connected.wait(5)
+        mux.wait_connected()
+        mux.send("info", message="hi")
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and "event" not in seen:
+            time.sleep(0.05)
+        link.stop()
+        assert seen[:2] == ["connect", "event"]
+

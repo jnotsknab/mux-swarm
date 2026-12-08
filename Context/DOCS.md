@@ -506,7 +506,8 @@ Optional: `ALLOWED_CHAT_IDS` (comma-separated), `MUX_BRIDGE_ALLOW_ALL=1` (let an
 - **Attachments:** Photos and documents are uploaded to Mux like the web app's attachments (`/api/upload` into the sandbox
   `uploads` folder) and handed to the agent as `[file: <path>]`; images go to its vision tool. Over 20 MB is refused with a reply.
 - **Quiet by default:** Mux's terminal session chrome (banners, `Type /qc` hints, tool counts, `Loaded session`, `[AGENT SESSION] Saved to`, `Total Tokens`, `[Hook:...]` lines) is not posted to the chat. `/settings` switches between quiet and verbose (saved in the bridge state file).
-- Commands: `/stop` interrupts the running agent, `/cancel` dismisses a pending question, `/pair <code>`.
+- Commands: `/stop` interrupts the running agent, `/cancel` dismisses a pending question when Mux offers a cancel,
+  `/pair <code>`. A secret prompt, or one with no cancel, must be answered in Mux (the terminal or the web app).
 
 ### Discord
 
