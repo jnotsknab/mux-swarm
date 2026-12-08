@@ -329,6 +329,7 @@ class MuxSession:
                 self.last_chunk = now
         elif t == "prompt":
             self.pending = None                 # Mux is back at its prompt: no question is waiting (answered here or in Mux)
+            self.turn_active = False            # ...and no turn is running (a stopped or failed turn sends no turn end)
             out.extend(self.take_answer())
             at_menu = self.expecting and not self.turn_seen and bool(self.last_plain)
             if at_menu:
