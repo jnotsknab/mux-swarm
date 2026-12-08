@@ -131,16 +131,34 @@ public static class SelfUpdater
     internal static string? PickRelease(IEnumerable<string> tagsNewestFirst, string currentVersion)
         => tagsNewestFirst.FirstOrDefault(t => IsCandidate(t, currentVersion));
 
-    private static async Task<GhRelease?> FetchLatestAsync(HttpClient http, CancellationToken ct)
+    /// <summary>Most release-list pages (100 releases each) read while looking for this build's channel.</summary>
+    internal const int MaxReleasePages = 10;
+
+    /// <summary>
+    /// The newest release on this build's channel, reading newest-first pages from <paramref name="fetchPage"/>
+    /// (1-based) until one matches, a page is empty or <paramref name="maxPages"/> pages were read. A page full
+    /// of nightlies therefore never hides an older stable release.
+    /// </summary>
+    internal static async Task<T?> FindReleaseAsync<T>(Func<int, Task<IReadOnlyList<T>?>> fetchPage, Func<T, string> tagOf,
+        string currentVersion, int maxPages = MaxReleasePages) where T : class
     {
-        // /releases/latest excludes prereleases; the project ships -alpha tags, so take the newest
-        // of the full list instead (first entry is most-recent by GitHub's ordering), skipping
-        // nightlies unless this build is one.
-        var releases = await http.GetFromJsonAsync<List<GhRelease>>(
-            $"https://api.github.com/repos/{Repo}/releases", ct);
-        string? tag = releases is null ? null : PickRelease(releases.Select(r => r.TagName), App.Version);
-        return tag is null ? null : releases!.First(r => r.TagName == tag);
+        for (int page = 1; page <= maxPages; page++)
+        {
+            var releases = await fetchPage(page);
+            if (releases is not { Count: > 0 }) return null;
+            if (PickRelease(releases.Select(tagOf), currentVersion) is { } tag)
+                return releases.First(r => tagOf(r) == tag);
+        }
+        return null;
     }
+
+    private static Task<GhRelease?> FetchLatestAsync(HttpClient http, CancellationToken ct)
+        // /releases/latest excludes prereleases; the project ships -alpha tags, so take the newest
+        // of the full list instead (GitHub lists newest first), skipping nightlies unless this build is one.
+        => FindReleaseAsync<GhRelease>(
+            async page => await http.GetFromJsonAsync<List<GhRelease>>(
+                $"https://api.github.com/repos/{Repo}/releases?per_page=100&page={page}", ct),
+            r => r.TagName, App.Version);
 
     /// <summary>Read-only: determine whether an update is available and what asset would be used.</summary>
     public static async Task<UpdatePlan> PlanAsync(CancellationToken ct = default)
@@ -150,7 +168,8 @@ public static class SelfUpdater
             using var http = NewClient();
             var rel = await FetchLatestAsync(http, ct);
             if (rel is null)
-                return new(false, App.Version, "", null, 0, "No releases found.");
+                return new(false, App.Version, "", null, 0,
+                    "No release found for this build's channel (nightly releases are only offered to nightly builds).");
 
             var wanted = PlatformAssetName();
             var asset = rel.Assets.FirstOrDefault(a =>
