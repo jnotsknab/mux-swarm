@@ -154,4 +154,20 @@ public sealed class ExtensionCallerIdentityTests : IDisposable
             Assert.Null(_seen.Single(e => e.Event == "cid_outside").Agent);
         }
     }
+
+    [Theory]
+    [InlineData("interactive", null)]
+    [InlineData("swarm", "Orchestrator")]
+    [InlineData("pswarm", "Orchestrator")]
+    [InlineData("teams", null)]          // the team lead is not known here: omitted, never a wrong name
+    public void SessionAgent_IsTheLeadOfTheRunningMode(string mode, string? expected)
+    {
+        var prior = ServeMode.ActiveMode;
+        try
+        {
+            ServeMode.ActiveMode = mode;
+            Assert.Equal(expected, ExtensionHostApi.SessionAgent());
+        }
+        finally { ServeMode.ActiveMode = prior; }
+    }
 }

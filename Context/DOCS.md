@@ -1787,7 +1787,7 @@ menu, on every interface (TUI, classic console, `--serve`, `--stdio`, ACP), and 
   can never be taken; if two extensions declare the same command the first by name keeps it.
 - `/stats some args` sends a `command/run` request with `{ name, args, cwd, mode, agent }` (`mode` is the
   running mode: `agent`, `swarm`, `pswarm`, `interactive` at the menu, ...; `agent` is the session's lead
-  agent, omitted at the menu).
+  agent: the /agent or /stateless agent, `Orchestrator` in /swarm and /pswarm, omitted at the menu and in /teams).
 - While it runs the process may send `command/output` notifications (`{ "text": "..." }`), shown live.
   Esc cancels the wait and Mux sends `$/cancelRequest` (`{ id }`). `timeoutSeconds`: default 60, max 3600.
 - Reply `result`: `{ "output": "...", "prompt": "...", "open": { "id", "title", "view" } }`, all optional;
