@@ -155,7 +155,10 @@ internal static class LspManager
         foreach (var (key, lazy) in Clients.ToArray())
         {
             Clients.TryRemove(key, out _);
-            if (lazy.IsValueCreated && lazy.Value.IsCompletedSuccessfully) lazy.Value.Result.Dispose();
+            if (!lazy.IsValueCreated) continue;
+            if (lazy.Value.IsCompleted) { if (lazy.Value.IsCompletedSuccessfully) lazy.Value.Result.Dispose(); }
+            // A server still starting is stopped as soon as its start finishes (it is no longer in Clients).
+            else _ = lazy.Value.ContinueWith(t => { if (t.IsCompletedSuccessfully) t.Result.Dispose(); }, TaskScheduler.Default);
         }
         Failed.Clear();
     }

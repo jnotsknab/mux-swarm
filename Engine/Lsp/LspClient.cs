@@ -41,6 +41,9 @@ internal sealed class LspClient : IDisposable
     /// <summary>True until the process exits or the client is disposed.</summary>
     internal bool IsRunning => !_disposed && !_process.HasExited;
 
+    /// <summary>The server's process id (tests: process tracking).</summary>
+    internal int ProcessId => _process.Id;
+
     /// <summary>Last use, for idle stop.</summary>
     internal DateTime LastUsed { get; private set; } = DateTime.UtcNow;
 
@@ -72,6 +75,7 @@ internal sealed class LspClient : IDisposable
         foreach (var a in config.Args) psi.ArgumentList.Add(a);
         foreach (var (k, v) in config.Env) psi.Environment[k] = v;
         var process = Process.Start(psi) ?? throw new InvalidOperationException($"could not start {executable}");
+        ProcessCleanup.Instance.Track(process);   // dies with Mux even on a crash or kill (Job Object / tracked PID)
         var client = new LspClient(name, root, config, process);
         _ = Task.Run(client.ReadLoopAsync);
         _ = Task.Run(async () => { try { while (await process.StandardError.ReadLineAsync() is not null) { } } catch { /* stderr is not used */ } });

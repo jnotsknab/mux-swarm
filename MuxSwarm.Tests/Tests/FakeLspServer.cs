@@ -8,7 +8,8 @@ namespace MuxSwarm.Tests.Tests;
 /// warning on line 1) and publishes the document version it saw. Env knobs:
 /// FAKE_LSP_DELAY_DIAG (seconds before publishing), FAKE_LSP_NO_DIAG=1 (never publish),
 /// FAKE_LSP_PULL_ONLY=1 (never publish; registers <c>textDocument/diagnostic</c> after <c>initialized</c>,
-/// FAKE_LSP_REGISTER_DELAY seconds later, and answers pulls), FAKE_LSP_LOG_DIR (where initialize params are written as init.json).
+/// FAKE_LSP_REGISTER_DELAY seconds later, and answers pulls), FAKE_LSP_INIT_DELAY (seconds before answering initialize),
+/// FAKE_LSP_LOG_DIR (where initialize params are written as init.json and the server's pid as pid.txt).
 /// </summary>
 internal static class FakeLspServer
 {
@@ -67,6 +68,8 @@ internal static class FakeLspServer
             m, mid, p = msg.get("method"), msg.get("id"), msg.get("params") or {}
             if m == "initialize":
                 with open(os.path.join(os.environ.get("FAKE_LSP_LOG_DIR", "."), "init.json"), "w") as f: json.dump(p, f)
+                with open(os.path.join(os.environ.get("FAKE_LSP_LOG_DIR", "."), "pid.txt"), "w") as f: f.write(str(os.getpid()))
+                time.sleep(float(os.environ.get("FAKE_LSP_INIT_DELAY", "0")))
                 send({"jsonrpc": "2.0", "id": mid, "result": {"capabilities": {"textDocumentSync": 1}}})
             elif m == "initialized" and pull_only:
                 time.sleep(float(os.environ.get("FAKE_LSP_REGISTER_DELAY", "0")))
