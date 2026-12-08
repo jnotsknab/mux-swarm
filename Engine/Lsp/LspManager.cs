@@ -84,6 +84,7 @@ internal static class LspManager
             if (!client.IsRunning)
             {
                 Clients.TryRemove(new KeyValuePair<(string, string), Lazy<Task<LspClient>>>(key, lazy));
+                client.Dispose();                        // releases the dead process and its tracked pid
                 return await ClientForAsync(path, ct);   // exited since: start a fresh one
             }
             EnsureIdleTimer();

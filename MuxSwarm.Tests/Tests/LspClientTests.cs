@@ -161,4 +161,18 @@ public sealed class LspClientTests : IDisposable
         Assert.False(client!.IsRunning);
         Assert.Empty(LspManager.Running);
     }
+
+    [Fact]
+    public async Task AServerThatExited_IsReleasedAndReplaced()
+    {
+        _rig.Use();
+        var f = _rig.Src("a.fake", "x");
+        var (first, _, _) = await Open(f);
+        int pid = first.ProcessId;
+        System.Diagnostics.Process.GetProcessById(pid).Kill();               // the server crashes
+        for (int i = 0; i < 100 && first.IsRunning; i++) await Task.Delay(50);
+        var (second, _, _) = await Open(f);
+        Assert.NotSame(first, second);
+        Assert.DoesNotContain(pid, MuxSwarm.Engine.ProcessCleanup.Instance.GetTrackedPids());
+    }
 }
