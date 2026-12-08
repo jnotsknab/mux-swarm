@@ -319,6 +319,7 @@ internal sealed class LspClient : IDisposable
         {
             _disposed = true;
             try { if (!_process.WaitForExit(1000)) _process.Kill(entireProcessTree: true); } catch { /* already gone */ }
+            ProcessCleanup.Instance.Untrack(ProcessId);   // stopped: a later process reusing the id must not be killed at exit
             _process.Dispose();
         }
     }

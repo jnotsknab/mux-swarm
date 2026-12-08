@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using MuxSwarm.Engine.Lsp;
 using Xunit;
 
@@ -136,11 +136,14 @@ public sealed class LspClientTests : IDisposable
     }
 
     [Fact]
-    public async Task StartedServers_AreTrackedToDieWithMux()
+    public async Task StartedServers_AreTrackedToDieWithMux_UntilTheyStop()
     {
         _rig.Use();
         var (client, _, _) = await Open(_rig.Src("a.fake", "x"));
         Assert.Contains(client.ProcessId, MuxSwarm.Engine.ProcessCleanup.Instance.GetTrackedPids());
+        int pid = client.ProcessId;
+        LspManager.Reset();                                                   // stopped: no longer tracked
+        Assert.DoesNotContain(pid, MuxSwarm.Engine.ProcessCleanup.Instance.GetTrackedPids());
     }
 
     [Fact]
