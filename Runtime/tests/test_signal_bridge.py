@@ -327,3 +327,22 @@ def test_prompt_ends_a_turn_that_sent_no_turn_end():
 def test_allowed_numbers_get_their_plus_back():
     assert sb.allowed_numbers("15550000002, +15550000003,,") == {"+15550000002", "+15550000003"}
 
+
+def test_wrong_pairing_codes_replace_the_code(tmp_path):
+    a = sb.Access("+15550000001", set(), False, str(tmp_path / "s.json"))
+    first = a.pair_code
+    for _ in range(sb.MAX_PAIR_FAILURES - 1):
+        assert not a.try_pair(FRIEND, "000000")
+    assert a.pair_code == first                                         # a few typos are fine
+    assert not a.try_pair(FRIEND, "000000")
+    assert a.pair_code != first                                         # ...then the code is replaced
+    assert not a.try_pair(FRIEND, first) and a.try_pair(FRIEND, a.pair_code)
+
+
+def test_logs_panel_with_a_pairing_code_is_never_relayed():
+    s = sb.MuxSession()
+    s.sent("/logs", plain=False)
+    s.on_event({"type": "panel", "title": "Logs", "content": "[Bridge:x] New pairing code: ABC123"})
+    out = s.on_event({"type": "prompt"})
+    assert "ABC123" not in " ".join(getattr(o, "text", o) for o in out)
+
