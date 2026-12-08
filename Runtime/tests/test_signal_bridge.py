@@ -311,3 +311,19 @@ def test_link_reports_each_new_connection_before_its_lines():
         link.stop()
         assert seen[:2] == ["connect", "line"]
 
+
+def test_prompt_ends_a_turn_that_sent_no_turn_end():
+    s = sb.MuxSession()
+    s.on_event({"type": "stream", "text": "working"})                  # the turn was then stopped or failed
+    assert s.turn_active
+    s.on_event({"type": "prompt"})                                     # Mux is back at its prompt
+    assert not s.turn_active
+    s.sent("/status", plain=False)                                     # command output is relayed again
+    s.on_event({"type": "info", "message": "ready"})
+    out = s.on_event({"type": "prompt"})
+    assert "ready" in " ".join(getattr(o, "text", o) for o in out)
+
+
+def test_allowed_numbers_get_their_plus_back():
+    assert sb.allowed_numbers("15550000002, +15550000003,,") == {"+15550000002", "+15550000003"}
+

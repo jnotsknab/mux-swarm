@@ -352,6 +352,7 @@ class MuxSession:
                 self.last_chunk = now
         elif t == "prompt":
             self.pending = None                 # Mux is back at its prompt: no question is waiting (answered here or in Mux)
+            self.turn_active = False            # ...and no turn is running (a stopped or failed turn sends no turn end)
             out.extend(self.take_answer())
             at_menu = self.expecting and not self.turn_seen and bool(self.last_plain)
             if at_menu:
@@ -705,6 +706,11 @@ class SignalApi:
         return self.base.replace("https://", "wss://").replace("http://", "ws://") + f"/v1/receive/{self.number}"
 
 
+def allowed_numbers(raw: str) -> set[str]:
+    """ALLOWED_NUMBERS as E.164: a number given without its leading + gets one (as before the rewrite)."""
+    return {("+" + x) if x.isdigit() else x for x in (p.strip() for p in raw.split(",")) if x}
+
+
 def main(argv: Optional[list[str]] = None, stop: Optional[threading.Event] = None) -> int:
     """Run until interrupted (or until `stop` is set, which tests use)."""
     ap = argparse.ArgumentParser(description="Mux-Swarm Signal bridge")
@@ -712,7 +718,7 @@ def main(argv: Optional[list[str]] = None, stop: Optional[threading.Event] = Non
     ap.add_argument("--api", default=os.environ.get("SIGNAL_API_URL", "http://127.0.0.1:8080"))
     ap.add_argument("--ws", default=os.environ.get("MUX_WS_URL", "ws://127.0.0.1:6723/ws"))
     ap.add_argument("--serve-token", default=os.environ.get("MUX_SERVE_TOKEN") or None)
-    ap.add_argument("--allowed", default=os.environ.get("ALLOWED_NUMBERS", ""))
+    ap.add_argument("--allowed", "--allowed-numbers", default=os.environ.get("ALLOWED_NUMBERS", ""))   # old name still works
     ap.add_argument("--allow-all", action="store_true", default=os.environ.get("MUX_BRIDGE_ALLOW_ALL") == "1")
     ap.add_argument("--state", default=os.environ.get("MUX_BRIDGE_STATE",
                                                       os.path.join(os.path.dirname(os.path.abspath(__file__)), "signal_bridge.state.json")))
@@ -725,7 +731,7 @@ def main(argv: Optional[list[str]] = None, stop: Optional[threading.Event] = Non
         return 2
 
     api = SignalApi(args.api, args.number)
-    allowed = {x.strip() for x in args.allowed.split(",") if x.strip()}
+    allowed = allowed_numbers(args.allowed)
     access = Access(args.number, allowed, args.allow_all, args.state)
     if access.allow_all:
         log.warning("MUX_BRIDGE_ALLOW_ALL is on: ANY Signal sender can drive your agents")
