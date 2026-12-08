@@ -1,6 +1,7 @@
 """Signal bridge: protocol, numbered prompts, styled rendering, envelope parsing, access, and both live links."""
 from __future__ import annotations
 
+import time
 import json
 import threading
 
@@ -42,6 +43,7 @@ def test_confirm_input_secret_cancel():
     assert s.answer_for_text("J") == "J"
     out = s.on_event({"type": "input_request", "prompt": "Key", "secret": True})
     assert "can't be entered over Signal" in out[0] and s.answer_for_text("sk") == ""
+    s.on_event({"type": "prompt"})                     # answered in Mux
     assert s.answer_for_text("hello") is None
 
 
@@ -253,3 +255,59 @@ def test_long_prompt_is_split_under_the_limit():
         out = sb.MuxSession().on_event(ev)
         assert len(out) > 1 and all(len(t) <= sb.CHUNK_LIMIT for t in out), ev["type"]
         assert "Step 001" in out[0] and "Step 149" in "".join(out) and "Reply" in out[-1]
+
+
+# --- review round 1: no empty answers, no stale questions, no relayed pairing code ------------------------------------
+
+def test_cancel_without_a_skip_keeps_the_question_and_sends_nothing():
+    s = sb.MuxSession()
+    s.on_event({"type": "input_request", "prompt": "Name?"})            # no bailout: Mux can't skip it
+    assert s.answer_for_text("/cancel") == "" and s.pending is not None
+    assert "can't be skipped" in s.held_reply()
+    assert s.answer_for_text("Sam") == "Sam"                             # the next message is still the answer
+    s.on_event({"type": "select_request", "prompt": "Mode", "choices": ["x", "y"]})
+    assert s.answer_for_text("cancel") == "" and s.pending is not None
+
+
+def test_secret_reply_is_never_sent_and_the_question_stays_until_mux_moves_on():
+    s = sb.MuxSession()
+    s.on_event({"type": "input_request", "prompt": "API key", "secret": True})
+    assert s.answer_for_text("sk-123") == "" and s.answer_for_text("hello") == ""
+    assert "secrets can't be entered" in s.held_reply()
+    s.on_event({"type": "prompt"})                                     # answered in Mux: Mux is back at its prompt
+    assert s.pending is None and s.answer_for_text("hello") is None      # a normal message again
+
+
+def test_reconnect_forgets_a_stale_question():
+    s = sb.MuxSession()
+    s.on_event({"type": "select_request", "prompt": "Old?", "choices": ["a", "b"], "bailout": True})
+    s.reset_prompts()                                                   # a new /ws connection
+    assert s.pending is None and s.answer_for_text("hello") is None
+
+
+def test_pairing_code_notice_is_never_relayed():
+    s = sb.MuxSession()
+    s.verbose = True
+    s.sent("/status", plain=False)
+    s.on_event({"type": "debug", "message": "[Bridge:x] New pairing code: ABC123"})
+    s.on_event({"type": "info", "message": "[x] pairing code: ABC123 - send /pair ABC123 to the bot"})
+    s.on_event({"type": "info", "message": "ready"})
+    out = s.on_event({"type": "prompt"})
+    text = " ".join(getattr(o, "text", o) for o in out)
+    assert "ready" in text and "ABC123" not in text
+
+
+def test_link_reports_each_new_connection_before_its_lines():
+    with FakeMux() as mux:
+        seen = []
+        link = sb.ReconnectingWs(mux.url, lambda line: seen.append("line"), "Mux", lambda: seen.append("connect"))
+        link.start()
+        assert link.connected.wait(5)
+        mux.wait_connected()
+        mux.send("info", message="hi")
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and "line" not in seen:
+            time.sleep(0.05)
+        link.stop()
+        assert seen[:2] == ["connect", "line"]
+

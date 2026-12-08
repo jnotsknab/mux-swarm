@@ -192,6 +192,12 @@ NOISE_PATTERNS = [re.compile(p, re.I) for p in (
     r"^\[Daemon(?::[^\]]+)?\]\s*(?:Next fire|Cron|Watching|Goal completed|Starting|Running)")]
 
 
+# Never relayed, even with /settings verbose: a notice carrying a pairing code would let anyone in the chat pair.
+PAIRING_NOTICE = re.compile(r"pairing code", re.I)
+SECRET_NOT_SENT = "Not sent: secrets can't be entered over Signal. Answer it in Mux (the terminal or the web app)."
+NO_SKIP = "This question can't be skipped from Signal: reply with an answer, or answer it in Mux."
+
+
 def is_noise(t: str, ev: dict[str, Any]) -> bool:
     """True for terminal session chrome that would only clutter a chat."""
     if t in ("banner", "rule", "splash"):
@@ -338,11 +344,14 @@ class MuxSession:
             self.turn_active = True
             self.turn_seen = True
         elif t in NOTICE_TYPES:
+            if PAIRING_NOTICE.search(str(ev.get("message") or "")):
+                return out
             if (self.expecting or now < self.grace_until) and not self.turn_active and not self.turn_seen \
                     and (self.verbose or not is_noise(t, ev)):
                 self.notices.append(notice_text(t, ev))
                 self.last_chunk = now
         elif t == "prompt":
+            self.pending = None                 # Mux is back at its prompt: no question is waiting (answered here or in Mux)
             out.extend(self.take_answer())
             at_menu = self.expecting and not self.turn_seen and bool(self.last_plain)
             if at_menu:
@@ -372,7 +381,7 @@ class MuxSession:
         if t == "input_request":
             self.pending = PendingPrompt("input", prompt, secret=bool(ev.get("secret")))
             if self.pending.secret:
-                return f"🔒 {prompt}\n\n*Secrets can't be entered over Signal; answer this at the computer. Send /cancel to skip.*"
+                return f"🔒 {prompt}\n\n*Secrets can't be entered over Signal; answer it in Mux (the terminal or the web app).*"
             hint = f"\n*Default: {ev['default']}*" if ev.get("default") else ""
             return f"✍️ {prompt}{hint}\n\n*Reply with your answer.*"
         if t == "confirm_request":
@@ -389,17 +398,34 @@ class MuxSession:
         extra = ", type your own answer, or /cancel" if bailout else ""
         return f"❓ {prompt}\n{listing}\n\n*Reply with {how}{extra}.*"
 
+    def reset_prompts(self) -> None:
+        """A new /ws connection: forget questions and partial output from before it (a resent or stale question must
+        never take the user's next message as its answer)."""
+        self.pending = None
+        self.menu = []
+        self.buffer.clear()
+        self.notices.clear()
+        self.expecting, self.turn_active, self.turn_seen, self.grace_until = False, False, False, 0.0
+
+    def held_reply(self) -> str:
+        """What to tell the chat when answer_for_text returned "" (nothing sent; the question is still waiting)."""
+        return SECRET_NOT_SENT if self.pending is not None and self.pending.secret else NO_SKIP
+
     def answer_for_text(self, text: str) -> Optional[str]:
         p = self.pending
         if not p:
             return self.command_for_menu(text.strip()) if self.menu else None
         raw = text.strip()
         if raw.lower() in ("/cancel", "cancel"):
+            if not p.bailout and p.kind != "confirm":
+                return ""                           # no skip on offer: the question stays; "" = answer it in Mux
             self.pending = None
-            return "cancel" if p.bailout else ("n" if p.kind == "confirm" else "")
+            return "cancel" if p.bailout else "n"
+        if p.kind == "input" and p.secret:
+            return ""                               # never relayed; the question stays until it is answered in Mux
         self.pending = None
         if p.kind == "input":
-            return "" if p.secret else text
+            return text
         if p.kind == "confirm":
             return "y" if raw.lower().startswith("y") else "n"
         if p.kind == "multiselect" and p.bailout:
@@ -501,10 +527,12 @@ def ws_url_with(url: str, token: Optional[str]) -> str:
 class ReconnectingWs:
     """A websocket-client connection kept open with backoff; each text line goes to `on_line`."""
 
-    def __init__(self, url: str, on_line: Callable[[str], None], name: str) -> None:
+    def __init__(self, url: str, on_line: Callable[[str], None], name: str,
+                 on_connect: Optional[Callable[[], None]] = None) -> None:
         self.url = url
         self.on_line = on_line
         self.name = name
+        self.on_connect = on_connect
         self._ws: Optional[websocket.WebSocketApp] = None
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -530,12 +558,18 @@ class ReconnectingWs:
                 except Exception:  # noqa: BLE001
                     log.exception("%s handler failed", self.name)
 
+    def _on_open(self, _ws: Any) -> None:
+        if self.on_connect is not None:
+            self.on_connect()                   # before any line of the new connection is handled
+        self.connected.set()
+        log.info("connected to %s", self.name)
+
     def run_forever(self) -> None:
         delay = 1.0
         while not self._stop.is_set():
             ws = websocket.WebSocketApp(
                 self.url,
-                on_open=lambda _w: (self.connected.set(), log.info("connected to %s", self.name)),
+                on_open=self._on_open,
                 on_message=self._on_message,
                 on_error=lambda _w, e: log.warning("%s connection error: %s", self.name, e),
                 on_close=lambda _w, c, m: self.connected.clear(),
@@ -723,7 +757,11 @@ def main(argv: Optional[list[str]] = None, stop: Optional[threading.Event] = Non
             session.sent(line, plain)
         return mux.send(line)
 
-    mux = ReconnectingWs(ws_url_with(args.ws, args.serve_token), mux_event_handler(on_mux_event), "Mux")
+    def on_connect() -> None:
+        with lock:
+            session.reset_prompts()
+
+    mux = ReconnectingWs(ws_url_with(args.ws, args.serve_token), mux_event_handler(on_mux_event), "Mux", on_connect)
 
     def handle_incoming(line: str) -> None:
         msg = parse_envelope(line, args.number)
@@ -792,6 +830,10 @@ def main(argv: Optional[list[str]] = None, stop: Optional[threading.Event] = Non
             return
         with lock:
             answer = session.answer_for_text(text)
+            held = session.held_reply()
+        if answer == "":
+            api.send(msg.sender, held)
+            return
         line = answer if answer is not None else with_file_refs(paths, text)
         if not send_line(line, plain=answer is None and not line.startswith("/")):
             api.send(msg.sender, "Mux isn't reachable right now; I'll keep retrying. Try again shortly.")
