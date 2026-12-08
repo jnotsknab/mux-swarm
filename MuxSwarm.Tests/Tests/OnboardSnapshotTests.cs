@@ -88,4 +88,25 @@ public sealed class OnboardSnapshotTests : IDisposable
         var resolved = TokenInjector.InjectTokens("read {{paths.docs}}");
         Assert.Equal("read " + Path.Combine(PlatformContext.ContextDirectory, "DOCS.md"), resolved);
     }
+
+    [Fact]
+    public void AFailedBackup_LeavesNothing_AndUndoUsesTheLastCompleteOne()
+    {
+        File.WriteAllText(Cfg, "good");
+        var good = OnboardSnapshot.Take(OnboardSnapshot.Files(Cfg, Swarm, Ctx), BackupRoot, new DateTime(2026, 10, 27, 0, 0, 0, DateTimeKind.Utc));
+
+        // A later backup fails mid-copy (here: its first copy target already exists).
+        var when = new DateTime(2026, 10, 28, 0, 0, 0, DateTimeKind.Utc);
+        var failing = Path.Combine(BackupRoot, OnboardSnapshot.Prefix + when.ToString("yyyyMMdd-HHmmss-fff"));
+        Directory.CreateDirectory(failing);
+        File.WriteAllText(Path.Combine(failing, "0-Config.json"), "in the way");
+        Assert.ThrowsAny<IOException>(() => OnboardSnapshot.Take(OnboardSnapshot.Files(Cfg, Swarm, Ctx), BackupRoot, when));
+        Assert.False(Directory.Exists(failing));                       // the partial folder is removed
+
+        // Even a manifest-less folder left by a crash is never picked.
+        var crashed = Path.Combine(BackupRoot, OnboardSnapshot.Prefix + "20261029-000000-000");
+        Directory.CreateDirectory(crashed);
+        File.WriteAllText(Path.Combine(crashed, "0-Config.json"), "partial");
+        Assert.Equal(good, OnboardSnapshot.Latest(BackupRoot));
+    }
 }

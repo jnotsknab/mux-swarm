@@ -1193,7 +1193,14 @@ public static class CliCmdUtils
             MuxConsole.WriteMuted("Undo cancelled.");
             return;
         }
-        var restored = OnboardSnapshot.Restore(latest);
+        IReadOnlyList<string> restored;
+        try { restored = OnboardSnapshot.Restore(latest); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A locked or unreadable file must not take Mux down; files restored before it stay restored.
+            MuxConsole.WriteError($"Could not restore from {latest}: {ex.Message}. Close whatever holds the file and run /onboard undo again.");
+            return;
+        }
         MuxConsole.WriteSuccess($"Restored {restored.Count} file(s) from {latest}.");
         MuxConsole.WriteMuted("Run /refresh (or restart Mux) to load the restored config.");
     }
