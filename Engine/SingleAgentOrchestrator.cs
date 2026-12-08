@@ -2756,8 +2756,12 @@ public static class SingleAgentOrchestrator
 
             // /insight max: apply the agent's queued context_drop requests now that the turn has committed and
             // the session is idle, so the drop is saved with this turn. Snapshot first; no snapshot, no drop.
-            if (contextDrop is { PendingCount: > 0 } && !cancellationToken.IsCancellationRequested)
-                await ApplyContextDropsAsync();
+            // A stopped or failed turn is not committed (its context_drop call is gone), so its drops are discarded.
+            if (contextDrop is { PendingCount: > 0 })
+            {
+                if (!cancellationToken.IsCancellationRequested && !wasInterrupted && !turnFailed) await ApplyContextDropsAsync();
+                else contextDrop.Clear();
+            }
 
             // turn_complete: once per user turn (turn_end fires per model round-trip), before the
             // persist/rethrow below so an outer cancel still reports it.

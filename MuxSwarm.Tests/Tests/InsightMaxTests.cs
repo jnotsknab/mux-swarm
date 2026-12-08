@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.AI;
 using MuxSwarm.Engine;
@@ -7,6 +7,7 @@ using MuxSwarm.Engine.Insight;
 namespace MuxSwarm.Tests.Tests;
 
 /// <summary>/insight max: context_map lists droppable blocks; context_drop queues them; Apply replaces them copy-on-write.</summary>
+[Collection("ConsoleState")]   // shares ContextGauge.Dropped with InsightMaxTurnTests
 public class InsightMaxTests
 {
     private static string Big(char c, int n = 2000) => new(c, n);
@@ -288,6 +289,7 @@ public class InsightMaxTurnTests : IDisposable
         public string? Map;
         public string LastRequest = "";
         public string? LastF0Result;
+        public bool FailAfterDrop;      // the turn that queued the drop then fails (provider error)
 
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> m, ChatOptions? o = null, CancellationToken ct = default)
             => throw new NotSupportedException();
@@ -316,6 +318,8 @@ public class InsightMaxTurnTests : IDisposable
                 string id = Map!.Split('\n').First(l => l.Contains("read_file")).Split(' ')[0];
                 call = new("drop", "context_drop", new Dictionary<string, object?> { ["ids"] = new[] { id }, ["reason"] = "read already" });
             }
+            if (call is null && FailAfterDrop && lastUser.StartsWith("tidy", StringComparison.Ordinal))
+                throw new InvalidOperationException("provider error");
             if (call is not null) yield return new ChatResponseUpdate(ChatRole.Assistant, [call]);
             else yield return new ChatResponseUpdate(ChatRole.Assistant, "DONE");
         }
@@ -350,5 +354,28 @@ public class InsightMaxTurnTests : IDisposable
         // Turn 3's request is built from the session: the f0 result is now the notice, the original is gone.
         Assert.StartsWith(ContextDrop.NoticePrefix + " read already;", model.LastF0Result);
         Assert.DoesNotContain(new string('x', 3000), model.LastRequest);   // the 3k-char body is gone everywhere
+    }
+
+    [Fact]
+    public async Task ContextDrop_OfAFailedTurn_IsDiscarded()
+    {
+        var model = new Model { FailAfterDrop = true };
+        var client = model.AsBuilder().UseFunctionInvocation()
+            .Use(inner => new InsightClient(inner, () => InsightLevels.Current)).Build();
+        var prevInput = MuxConsole.InputOverride;
+        MuxConsole.InputOverride = new StringReader("read f0\ntidy up\nthanks\n/qc\n");
+        try
+        {
+            await SingleAgentOrchestrator.ChatAgentAsync(client, CancellationToken.None, maxIterations: 3,
+                systemPromptOverride: "test", persistSession: false)
+                .WaitAsync(TimeSpan.FromSeconds(30));
+        }
+        finally { MuxConsole.InputOverride = prevInput; }
+
+        Assert.NotNull(model.Map);                                             // the drop was queued...
+        Assert.False(Directory.Exists(Path.Combine(_dir, "prune-recovery")));   // ...but never applied
+        Assert.DoesNotContain("Agent dropped", _sink.ToString());
+        Assert.Equal(0, ContextGauge.Dropped);                                 // reset at session start, never bumped
+        Assert.StartsWith("FILE f0", model.LastF0Result);                      // the next turn still sees the original
     }
 }
