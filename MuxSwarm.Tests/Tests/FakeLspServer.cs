@@ -9,6 +9,7 @@ namespace MuxSwarm.Tests.Tests;
 /// FAKE_LSP_DELAY_DIAG (seconds before publishing), FAKE_LSP_NO_DIAG=1 (never publish),
 /// FAKE_LSP_PULL_ONLY=1 (never publish; registers <c>textDocument/diagnostic</c> after <c>initialized</c>,
 /// FAKE_LSP_REGISTER_DELAY seconds later, and answers pulls), FAKE_LSP_INIT_DELAY (seconds before answering initialize),
+/// FAKE_LSP_SILENT_METHOD (a request method that is never answered),
 /// FAKE_LSP_LOG_DIR (where initialize params are written as init.json and the server's pid as pid.txt).
 /// </summary>
 internal static class FakeLspServer
@@ -71,6 +72,8 @@ internal static class FakeLspServer
                 with open(os.path.join(os.environ.get("FAKE_LSP_LOG_DIR", "."), "pid.txt"), "w") as f: f.write(str(os.getpid()))
                 time.sleep(float(os.environ.get("FAKE_LSP_INIT_DELAY", "0")))
                 send({"jsonrpc": "2.0", "id": mid, "result": {"capabilities": {"textDocumentSync": 1}}})
+            elif m == os.environ.get("FAKE_LSP_SILENT_METHOD"):
+                pass                                    # never answered (a stuck server)
             elif m == "initialized" and pull_only:
                 time.sleep(float(os.environ.get("FAKE_LSP_REGISTER_DELAY", "0")))
                 send({"jsonrpc": "2.0", "id": "reg-1", "method": "client/registerCapability", "params": {"registrations": [
@@ -100,6 +103,7 @@ internal sealed class LspTestRig : IDisposable
     internal readonly string Dir = Path.Combine(Path.GetTempPath(), "mux-lsp-" + Guid.NewGuid().ToString("N"));
     private readonly string _script;
     private readonly Dictionary<string, string?> _envBefore = new();
+    private readonly MuxSwarm.Engine.AppConfig _configBefore = MuxSwarm.App.Config;
 
     internal LspTestRig()
     {
@@ -108,12 +112,17 @@ internal sealed class LspTestRig : IDisposable
         _script = FakeLspServer.Write(Dir);
         SetEnv("FAKE_LSP_LOG_DIR", Dir);
         LspManager.WorkspaceRoot = () => Dir;
+        // The lsp tool reads files under the Filesystem policy: allow only this rig's folder.
+        MuxSwarm.App.Config = new MuxSwarm.Engine.AppConfig();
+        MuxSwarm.App.Config.Filesystem.AllowedPaths = [Dir];
+        MuxSwarm.App.Config.Filesystem.SecurityMode = "standard";
     }
 
     public void Dispose()
     {
         LspManager.Reset();
         LspManager.Config = () => MuxSwarm.App.Config.Lsp;
+        MuxSwarm.App.Config = _configBefore;
         LspManager.WorkspaceRoot = () => MuxSwarm.Engine.PlatformContext.WorkspaceRoot;
         foreach (var (k, v) in _envBefore) Environment.SetEnvironmentVariable(k, v);
         try { Directory.Delete(Dir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
