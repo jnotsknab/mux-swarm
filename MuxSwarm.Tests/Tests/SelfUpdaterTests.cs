@@ -22,6 +22,46 @@ public class SelfUpdaterTests
         Assert.Equal(expected, SelfUpdater.IsNewer(latestTag, current));
     }
 
+    [Theory]
+    [InlineData("v0.16.0-nightly.20261012", "0.15.2", false)]                // stable never takes a nightly
+    [InlineData("v0.16.0-alpha", "0.15.2", true)]                            // stable/alpha releases still offered
+    [InlineData("v0.16.0-nightly.20261013", "0.16.0-nightly.20261012", true)] // a nightly follows nightlies
+    [InlineData("v0.16.0-alpha", "0.16.0-nightly.20261012", true)]           // ...and the matching release
+    public void IsCandidate_NightlyOnlyForNightlyBuilds(string tag, string current, bool expected)
+    {
+        Assert.Equal(expected, SelfUpdater.IsCandidate(tag, current));
+    }
+
+    [Fact]
+    public void PickRelease_SkipsNightliesForStableBuilds()
+    {
+        string[] newestFirst = ["v0.16.0-nightly.20261012", "v0.15.2-alpha", "v0.15.1-alpha"];
+        Assert.Equal("v0.15.2-alpha", SelfUpdater.PickRelease(newestFirst, "0.15.2"));
+        Assert.Equal("v0.16.0-nightly.20261012", SelfUpdater.PickRelease(newestFirst, "0.16.0-nightly.20261011"));
+    }
+
+    [Fact]
+    public async Task FindRelease_ReadsPastAPageOfNightlies_ToTheNewestStable()
+    {
+        // GitHub pages the release list; a page that holds only nightlies must not hide an older stable release.
+        string[][] pages = [[.. Enumerable.Range(1, 100).Select(i => $"v0.16.0-nightly.2026{i:D4}")], ["v0.16.0-nightly.20260001", "v0.15.4"], []];
+        var asked = new List<int>();
+        string? found = await SelfUpdater.FindReleaseAsync<string>(p => { asked.Add(p); return Task.FromResult<IReadOnlyList<string>?>(pages[p - 1]); },
+            t => t, "0.15.3");
+        Assert.Equal("v0.15.4", found);
+        Assert.Equal([1, 2], asked);
+        // A nightly build still takes the newest nightly from the first page.
+        Assert.Equal("v0.16.0-nightly.20260001", await SelfUpdater.FindReleaseAsync<string>(
+            p => Task.FromResult<IReadOnlyList<string>?>(pages[p - 1]), t => t, "0.16.0-nightly.20250101"));
+        // Reading only the first page (the old single request) finds nothing for a stable build.
+        Assert.Null(await SelfUpdater.FindReleaseAsync<string>(p => Task.FromResult<IReadOnlyList<string>?>(pages[p - 1]), t => t, "0.15.3", maxPages: 1));
+        // The page cap ends the search when every page is nightlies.
+        asked.Clear();
+        Assert.Null(await SelfUpdater.FindReleaseAsync<string>(p => { asked.Add(p); return Task.FromResult<IReadOnlyList<string>?>(pages[0]); },
+            t => t, "0.15.3", maxPages: 3));
+        Assert.Equal([1, 2, 3], asked);
+    }
+
     [Fact]
     public void IsNewer_EqualCore_SameTag_IsNotNewer()
     {
