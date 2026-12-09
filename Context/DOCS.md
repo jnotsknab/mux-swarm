@@ -479,8 +479,9 @@ transcription (Whisper) is an optional extra: add `--extra voice` before the scr
 
 ### Telegram
 
-Required env var: `TELEGRAM_BOT_TOKEN`
-Optional: `WHISPER_MODEL` (default: base), `ALLOWED_CHAT_IDS` (comma-separated, empty = open access)
+Required env var: `TELEGRAM_BOT_TOKEN` (create a bot with @BotFather).
+Optional: `ALLOWED_CHAT_IDS` (comma-separated), `MUX_BRIDGE_ALLOW_ALL=1` (let any chat in; not recommended),
+`MUX_BRIDGE_STATE` (paired-chats file), `WHISPER_MODEL` (with `--extra voice`).
 
 ```json
 {
@@ -488,11 +489,28 @@ Optional: `WHISPER_MODEL` (default: base), `ALLOWED_CHAT_IDS` (comma-separated, 
   "type": "bridge",
   "command": "uv",
   "args": "run --project Runtime Runtime/telegram_bridge.py",
-  "env": { "WHISPER_MODEL": "base" },
   "restart": true,
   "interval": 10
 }
 ```
+
+- **Access is closed by default.** Unknown chats get a "this bot is private" reply. To add your phone, find the
+  one-time pairing code Mux shows when the bridge starts (`[telegram-bridge] pairing code: XXXXXX`; also in `/logs`) and send
+  `/pair XXXXXX` to the bot. Paired chats are remembered across restarts.
+- **Questions come as buttons:** `ask_user`, approvals and confirms show as Telegram buttons ("Type my own" and
+  "Cancel" when the prompt allows them); multi-select takes numbers (`1,3`); text prompts take your next message.
+  Secret prompts (API keys) are refused over the bridge.
+- **Clean rendering:** answers are converted to Telegram HTML (bold, italics, code, links); tables and code blocks
+  become monospace blocks; long answers split without breaking a code block. Thinking text is not sent; sub-agent
+  output is labelled with the agent's name.
+- **Mux commands and menus work from the chat:** any slash command (`/agent`, `/resume`, `/status`, `/help`, `/qc`, ...)
+  is passed to Mux and its answer is posted back. A message sent while Mux is at its main menu gets a menu offering
+  to start an agent with that message. `/menu` shows quick actions as buttons; common commands are registered in Telegram's command menu.
+- **Attachments:** Photos and documents are uploaded to Mux like the web app's attachments (`/api/upload` into the sandbox
+  `uploads` folder) and handed to the agent as `[file: <path>]`; images go to its vision tool. Over 20 MB is refused with a reply.
+- **Quiet by default:** Mux's terminal session chrome (banners, `Type /qc` hints, tool counts, `Loaded session`, `[AGENT SESSION] Saved to`, `Total Tokens`, `[Hook:...]` lines) is not posted to the chat. `/settings` switches between quiet and verbose (saved in the bridge state file).
+- Commands: `/stop` interrupts the running agent, `/cancel` dismisses a pending question when Mux offers a cancel,
+  `/pair <code>`. A secret prompt, or one with no cancel, must be answered in Mux (the terminal or the web app).
 
 ### Discord
 
