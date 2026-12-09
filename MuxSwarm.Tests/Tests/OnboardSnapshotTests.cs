@@ -1,4 +1,4 @@
-using MuxSwarm.Engine;
+﻿using MuxSwarm.Engine;
 using Xunit;
 
 namespace MuxSwarm.Tests.Tests;
@@ -77,6 +77,15 @@ public sealed class OnboardSnapshotTests : IDisposable
     [InlineData(64_000, 64_000)]
     public void OnboardSession_CompactsAt200k_UnlessTheUserSetAThreshold(int? configured, int expected) =>
         Assert.Equal(expected, CliCmdUtils.OnboardCompactThreshold(configured));   // the general fallback is 80k
+
+    [Theory]
+    [InlineData(null, 128_000, 128_000)]      // a smaller model: compact before its window is full
+    [InlineData(null, 64_000, 64_000)]
+    [InlineData(null, 1_000_000, 200_000)]    // a bigger model: still 200k
+    [InlineData(null, null, 200_000)]         // window unknown: 200k
+    [InlineData(80_000, 64_000, 80_000)]      // the user's own threshold always wins
+    public void OnboardFallback_IsCappedAtTheModelsContextWindow(int? configured, int? modelContext, int expected) =>
+        Assert.Equal(expected, CliCmdUtils.OnboardCompactThreshold(configured, modelContext));
 
     [Fact]
     public void OnboardSession_HasTheNormalTurnBudget() =>
