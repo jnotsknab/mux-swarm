@@ -526,13 +526,14 @@ Optional: `DISCORD_CHANNEL_ID` (also listen in that server channel; DMs to the b
 
 ### Signal
 
-Required env vars: `SIGNAL_NUMBER` (E.164 format), `SIGNAL_API_URL`
-Optional: `WHISPER_MODEL`, `ALLOWED_NUMBERS` (comma-separated E.164)
+Required env var: `SIGNAL_NUMBER` (E.164). Optional: `SIGNAL_API_URL` (default `http://127.0.0.1:8080`),
+`ALLOWED_NUMBERS` (comma-separated E.164), `MUX_BRIDGE_ALLOW_ALL=1` (not recommended), `MUX_BRIDGE_STATE`,
+`WHISPER_MODEL` (with `--extra voice`).
 
-Requires a self-hosted signal-cli-rest-api container:
+Requires a self-hosted signal-cli-rest-api container in **json-rpc** mode (the bridge receives over its WebSocket):
 
 ```bash
-docker run -d --name signal-api -p 8080:8080 -v signal-cli-data:/home/.local/share/signal-cli bbernhard/signal-cli-rest-api
+docker run -d --name signal-api -p 8080:8080 -e MODE=json-rpc -v signal-cli-data:/home/.local/share/signal-cli bbernhard/signal-cli-rest-api
 ```
 
 Link via QR code at `http://localhost:8080/v1/qrcodelink?device_name=mux-swarm`.
@@ -543,15 +544,26 @@ Link via QR code at `http://localhost:8080/v1/qrcodelink?device_name=mux-swarm`.
   "type": "bridge",
   "command": "uv",
   "args": "run --project Runtime Runtime/signal_bridge.py",
-  "env": {
-    "SIGNAL_NUMBER": "+1XXXXXXXXXX",
-    "SIGNAL_API_URL": "http://localhost:8080",
-    "WHISPER_MODEL": "base"
-  },
+  "env": { "SIGNAL_NUMBER": "+1XXXXXXXXXX" },
   "restart": true,
   "interval": 60
 }
 ```
+
+- **Closed by default:** your own **Note to Self** always works; other numbers must be in `ALLOWED_NUMBERS` or pair with
+  `/pair <code>` (the one-time code Mux shows when the bridge starts; also in `/logs`). Group chats are ignored.
+- **Questions** come as numbered lists (Signal has no buttons): reply with a number, numbers for multi-select, yes/no
+  for confirms, your own text when the prompt allows it, or `/cancel` when Mux offers a cancel. Secret prompts, and
+  `/cancel` on a prompt without one, are not sent: answer those in Mux (the terminal or the web app).
+- **Rendering:** styled text (bold, italic, strikethrough, monospace); code and tables as monospace lines; links as
+  `label (url)`; messages split under 1800 characters without leaving a style open.
+- **Mux commands and menus work from the chat:** any slash command (`/agent`, `/resume`, `/status`, `/help`, `/qc`, ...)
+  is passed to Mux and its answer is posted back. A message sent while Mux is at its main menu gets a menu offering
+  to start an agent with that message. `/menu` shows quick actions as a numbered list.
+- **Attachments:** Attachments are uploaded to Mux like the web app's attachments (`/api/upload` into the sandbox
+  `uploads` folder) and handed to the agent as `[file: <path>]`; images go to its vision tool. Over 25 MB is refused with a reply.
+- **Quiet by default:** Mux's terminal session chrome (banners, `Type /qc` hints, tool counts, `Loaded session`, `[AGENT SESSION] Saved to`, `Total Tokens`, `[Hook:...]` lines) is not posted to the chat. `/settings` switches between quiet and verbose (saved in the bridge state file).
+- `/stop` interrupts the running agent.
 
 ## Swarm.json Structure
 
