@@ -652,6 +652,10 @@ internal class App
             if (pendingFromSession is null) MuxConsole.ResetTuiTurnClock();
             string? userInput = pendingFromSession ?? MuxConsole.ReadInput();
 
+            // A wake line from the web model menu that arrived after its session ended: nothing to apply
+            // (Swarm.json already has the change), never a command.
+            if (userInput == ModelSwitch.WakeLine) { ModelSwitch.ClearQueued(); continue; }
+
             if (string.IsNullOrEmpty(userInput))
                 continue;
 
@@ -778,6 +782,8 @@ internal class App
                         showToolResultCalls: _showToolCallResults,
                         shouldPlan: ShouldPlan,
                         chatClientFactory: modelId => CreateChatClient(modelId),
+                        // A /setmodel switch rebuilds the lead with this, keeping the /insight wrapper.
+                        leadClientFactory: modelId => CreateLeadChatClient(modelId),
                         teamScope: teamScope
                     );
                     } finally { ServeMode.ActiveMode = "interactive"; TeamController.Clear(); }
@@ -837,9 +843,7 @@ internal class App
                     var agentHandle = InteractiveSessionRegistry.Create(
                         "agent", SingleAgentOrchestrator.AgentDef?.Name ?? "agent");
                     agentHandle.ChatTask = SingleAgentOrchestrator.ChatAgentAsync(
-                        client: CreateChatClient(singleAgentModel, null,
-                            wrapMidTurnReflection: true,
-                            reflectionAgentName: SingleAgentOrchestrator.AgentDef?.Name ?? "Agent"),
+                        client: CreateAgentLeadClient(singleAgentModel),
                         agentCts.Token,
                         maxIterations: 3,
                         mcpTools: McpTools,
@@ -852,6 +856,9 @@ internal class App
                         allowSubAgents: AllowSubagents,
                         allowParallelSubAgents: AllowParallelSubAgents,
                         interactiveHandle: agentHandle,
+                        // A /setmodel switch rebuilds the lead with this; keep the steer (Ctrl+N) and
+                        // mid-turn reflection wrappers the launch client has.
+                        leadClientFactory: modelId => CreateAgentLeadClient(modelId),
                         deferMcp: true
                     );
                     await PumpSessionAsync(agentHandle);   // returns when the session parks or finishes
@@ -923,6 +930,7 @@ internal class App
                         allowSubAgents: AllowSubagents,
                         allowParallelSubAgents: AllowParallelSubAgents,
                         interactiveHandle: statelessHandle,
+                        leadClientFactory: modelId => CreateLeadChatClient(modelId),
                         deferMcp: true
                     );
                     await PumpSessionAsync(statelessHandle);
@@ -1026,7 +1034,7 @@ internal class App
                         ServeMode.ActiveMode = "agent";
                         try {
                         await SingleAgentOrchestrator.ChatAgentAsync(
-                            client: CreateLeadChatClient(resumeModel),
+                            client: CreateAgentLeadClient(resumeModel),
                             resumeCts.Token,
                             maxIterations: 3,
                             mcpTools: McpTools,
@@ -1040,6 +1048,7 @@ internal class App
                             resumedSessionDir: resumeData.Value.sessionDir,
                             allowSubAgents: AllowSubagents,
                             allowParallelSubAgents: AllowParallelSubAgents,
+                            leadClientFactory: modelId => CreateAgentLeadClient(modelId),
                             deferMcp: true
                         );
                         } finally { ServeMode.ActiveMode = "interactive"; }
@@ -1051,6 +1060,10 @@ internal class App
                     break;
                 case "/setmodel":
                     CliCmdUtils.HandleModelSwap();
+                    break;
+                case var smCmd when smCmd.StartsWith("/setmodel ", StringComparison.OrdinalIgnoreCase):
+                    // "/setmodel [agent] <model>" at the menu: save it; nothing is live, so it applies next run.
+                    ModelSwitch.Report(await ModelSwitch.RunAsync(smCmd, null, SingleAgentOrchestrator.AgentDef?.Name), leadNote: null);
                     break;
                 case "/plan":
                     ShouldPlan = !ShouldPlan;
@@ -1722,6 +1735,7 @@ internal class App
                         allowSubAgents: AllowSubagents,
                         allowParallelSubAgents: AllowParallelSubAgents,
                         interactiveHandle: handle,
+                        leadClientFactory: modelId => CreateLeadChatClient(modelId),
                         deferMcp: true);
                     await handle.ChatTask;
                 }
@@ -2754,6 +2768,12 @@ internal class App
     public static IChatClient CreateChatClient(string modelId, ChatOptions? chatOptions = null)
         => CreateChatClient(modelId, chatOptions, wrapMidTurnReflection: false, reflectionAgentName: null);
 
+    /// <summary>The /agent (and /resume) lead's client: mid-turn steer (Ctrl+N), reflection and /insight wrappers.
+    /// Used at launch and when a model switch rebuilds the lead.</summary>
+    internal static IChatClient CreateAgentLeadClient(string modelId)
+        => CreateChatClient(modelId, null, wrapMidTurnReflection: true,
+            reflectionAgentName: SingleAgentOrchestrator.AgentDef?.Name ?? "Agent", insight: true);
+
     /// <summary>
     /// Chat client for a lead single-agent session other than /agent (/teams lead, stateless, resume, ACP,
     /// --agent): the plain client plus the /insight line and the mid-turn steer (Ctrl+N). The session checks the client for
@@ -2901,7 +2921,8 @@ internal class App
                 persistIntervalSeconds: parsed.PersistInterval,
                 sessionRetention: parsed.SessionRetention,
                 allowSubAgents: AllowSubagents,
-                allowParallelSubAgents: AllowParallelSubAgents
+                allowParallelSubAgents: AllowParallelSubAgents,
+                leadClientFactory: modelId => CreateLeadChatClient(modelId)
                 );
             return Environment.ExitCode;
         }
