@@ -140,6 +140,18 @@ internal static class ExtensionHostApi
     internal static string? CheckInjectedPrompt(string prompt) =>
         CheckPrompt(prompt) ?? (InSession ? null : "no session is running (prompts need /agent, /swarm or /pswarm)");
 
+    /// <summary>
+    /// The lead agent of the running session: the /agent or /stateless agent, the Orchestrator in /swarm and
+    /// /pswarm. Null at the menu and where the lead is not known here (e.g. /teams), so the field is omitted
+    /// rather than wrong.
+    /// </summary>
+    internal static string? SessionAgent() => ServeMode.ActiveMode?.ToLowerInvariant() switch
+    {
+        "agent" or "stateless" => SingleAgentOrchestrator.AgentDef?.Name ?? App.SwarmConfig?.SingleAgent?.Name,
+        "swarm" or "pswarm" => "Orchestrator",
+        _ => null,
+    };
+
     /// <summary>The <c>session/info</c> result.</summary>
     internal static object SessionInfo()
     {
