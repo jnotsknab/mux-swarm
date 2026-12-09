@@ -185,6 +185,22 @@ internal sealed class ExtensionProcess : IDisposable
     /// <summary>True when the extension subscribed to <paramref name="eventName"/> (or to "*").</summary>
     internal bool Wants(string eventName) => IsRunning && (_subscriptions.Contains(eventName) || _subscriptions.Contains("*"));
 
+    /// <summary>Agents this process is limited to (<c>extensions.agents</c>), or null = every agent.</summary>
+    internal IReadOnlySet<string>? Scope { get; set; }
+
+    /// <summary>
+    /// True when work by <paramref name="agent"/> (delegated by <paramref name="parentAgent"/>, below
+    /// <paramref name="ancestors"/>) concerns this process: unscoped, or any of those names is in <see cref="Scope"/>,
+    /// so sub-agents at any depth and background jobs of a scoped agent stay in scope. An unknown caller (no names)
+    /// counts as in scope, so a scoped gate never silently skips a call it cannot attribute.
+    /// </summary>
+    internal bool InScope(string? agent, string? parentAgent, IReadOnlyList<string>? ancestors = null) =>
+        Scope is null
+        || (agent is null && parentAgent is null && ancestors is not { Count: > 0 })
+        || (agent is not null && Scope.Contains(agent))
+        || (parentAgent is not null && Scope.Contains(parentAgent))
+        || (ancestors?.Any(Scope.Contains) ?? false);
+
     /// <summary>Queue an <c>event</c> notification. Dropped (never blocks) when the queue is full.</summary>
     internal void PostEvent(HookEvent e) => _outbox.Writer.TryWrite(Message("event", e, id: null));
 

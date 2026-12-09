@@ -62,7 +62,7 @@ public static class HookWorker
     {
         e.GoalId ??= _goalId.Value;
         e.Agent ??= _agent.Value;
-        if (_flow.Value is { } flow) { e.ParentAgent ??= flow.Parent; e.FlowId ??= flow.Id; }
+        if (_flow.Value is { } flow) { e.ParentAgent ??= flow.Parent; e.FlowId ??= flow.Id; e.Ancestors ??= flow.Ancestors; }
         Observed?.Invoke(e);
         Channel.Writer.TryWrite(e);
         Engine.Extensions.ExtensionHost.Publish(e);
@@ -119,7 +119,9 @@ public static class HookWorker
     /// <summary>Test seam: sees every enqueued event (after stamping). Null in production.</summary>
     internal static Action<HookEvent>? Observed;
 
-    private sealed record Flow(string? Parent, string Id);
+    // Ancestors: every agent above this flow (outer flows' ancestors, the agent running when it began, its parent),
+    // so a scope check sees the whole delegation chain, also for background jobs and nested delegations.
+    private sealed record Flow(string? Parent, string Id, IReadOnlyList<string> Ancestors);
     private static readonly AsyncLocal<Flow?> _flow = new();
 
     /// <summary>
@@ -130,9 +132,15 @@ public static class HookWorker
     public static IDisposable BeginFlow(string? parent, string id)
     {
         var prior = _flow.Value;
-        _flow.Value = new Flow(parent, id);
+        var ancestors = new List<string>(prior?.Ancestors ?? []);
+        foreach (var a in new[] { _agent.Value, parent })
+            if (!string.IsNullOrWhiteSpace(a) && !ancestors.Contains(a, StringComparer.OrdinalIgnoreCase)) ancestors.Add(a);
+        _flow.Value = new Flow(parent, id, ancestors);
         return new FlowScope(prior);
     }
+
+    /// <summary>Every agent above the current flow (delegators, outermost first; empty at the top level).</summary>
+    internal static IReadOnlyList<string> Ancestors() => _flow.Value?.Ancestors ?? [];
 
     private sealed class FlowScope(Flow? prior) : IDisposable
     {

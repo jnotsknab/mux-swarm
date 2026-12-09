@@ -39,6 +39,10 @@ public class HookEvent
     [JsonPropertyName("flowId")]
     public string? FlowId { get; set; }
 
+    /// <summary>Every agent above the flow this event came from (for extension scopes); not serialized.</summary>
+    [JsonIgnore]
+    internal IReadOnlyList<string>? Ancestors { get; set; }
+
     /// <summary>
     /// Event-specific structured fields (ids, names, counts, durations; never secrets). Absent when
     /// unset; each event's keys are listed in DOCS.md <c>## Event Hooks</c>.

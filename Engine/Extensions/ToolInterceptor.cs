@@ -24,9 +24,13 @@ internal static class ToolInterceptor
     internal static async ValueTask<object?> InvokeAsync(FunctionInvocationContext context, CancellationToken ct)
     {
         var tool = context.Function.Name;
+        // Who is calling: lets an extension apply per-agent rules (null when not known). A scoped extension
+        // (extensions.agents) only gates its agents' calls; an unknown caller still goes through it.
+        var (agent, parentAgent, flowId) = State.HookWorker.Caller();
         // Exited processes stay in the chain: their requests return no answer, so each rule's onTimeout
         // applies (a crashed deny guard keeps blocking until /refresh instead of silently letting calls through).
         var chain = ExtensionHost.Running
+            .Where(p => p.InScope(agent, parentAgent, State.HookWorker.Ancestors()))
             .SelectMany(p => p.Intercepts.Where(i => i.Matches(tool)).Select(i => (Process: p, Rule: i)))
             .ToList();
         // During /refresh the old guards are stopped and the new ones not started yet: apply each stopped
@@ -37,8 +41,6 @@ internal static class ToolInterceptor
                     return $"[BLOCKED by extension {name}] {why}";
         if (chain.Count == 0) return await context.Function.InvokeAsync(context.Arguments, ct);
 
-        // Who is calling: lets an extension apply per-agent rules (null when not known).
-        var (agent, parentAgent, flowId) = State.HookWorker.Caller();
         foreach (var (process, rule) in chain.Where(c => c.Rule.Before))
         {
             var reply = await process.RequestAsync("tool/before",
