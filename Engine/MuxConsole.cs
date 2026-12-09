@@ -1589,6 +1589,9 @@ public static partial class MuxConsole
 
     private static readonly Queue<(string Level, string Text, DateTime At)> _noticeLog = new();
 
+    /// <summary>Add a line to the in-memory notice log only (shown by /logs; never printed, never written to disk).</summary>
+    internal static void LogOnly(string level, string message) => LogNotice(level, message);
+
     // Record a notice; true = hold it back from the screen (quiet startup, routine level).
     private static bool LogNotice(string level, string message)
     {
