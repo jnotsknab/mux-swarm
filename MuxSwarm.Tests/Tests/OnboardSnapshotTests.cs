@@ -79,9 +79,10 @@ public sealed class OnboardSnapshotTests : IDisposable
         Assert.Equal(expected, CliCmdUtils.OnboardCompactThreshold(configured));   // the general fallback is 80k
 
     [Theory]
-    [InlineData(null, 128_000, 128_000)]      // a smaller model: compact before its window is full
-    [InlineData(null, 64_000, 64_000)]
+    [InlineData(null, 128_000, 102_400)]      // a smaller model: compact at 80% of its window, before it is full
+    [InlineData(null, 64_000, 51_200)]
     [InlineData(null, 1_000_000, 200_000)]    // a bigger model: still 200k
+    [InlineData(null, 250_000, 200_000)]      // 80% of 250k is above 200k: 200k
     [InlineData(null, null, 200_000)]         // window unknown: 200k
     [InlineData(80_000, 64_000, 80_000)]      // the user's own threshold always wins
     public void OnboardFallback_IsCappedAtTheModelsContextWindow(int? configured, int? modelContext, int expected) =>

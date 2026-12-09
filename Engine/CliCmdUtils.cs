@@ -1155,8 +1155,12 @@ public static class CliCmdUtils
 
         var configured = App.SwarmConfig?.CompactionAgent?.AutoCompactTokenThreshold;
         int? modelContext = null;
-        if (configured is not > 0)   // only the fallback needs the model's window (best effort: unknown = 200k)
-            try { modelContext = (await ProviderModelCatalog.LoadContextLengthAsync(App.ActiveProvider, singleAgentModel, ct)).Tokens; }
+        if (configured is not > 0)   // only the fallback needs the model's window (best effort, up to 10 s: unknown = 200k)
+            try
+            {
+                await MuxConsole.WithSpinnerAsync("Checking the model's context window", async () =>
+                    modelContext = (await ProviderModelCatalog.LoadContextLengthAsync(App.ActiveProvider, singleAgentModel, ct)).Tokens);
+            }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) { }
 
         await SingleAgentOrchestrator.ChatAgentAsync(
@@ -1172,14 +1176,14 @@ public static class CliCmdUtils
 
     /// <summary>
     /// Context size at which the onboarding session auto-compacts: the user's
-    /// <c>compactionAgent.autoCompactTokenThreshold</c> when set, else 200k capped at the model's context window
-    /// (<paramref name="modelContext"/>, when the provider reports it). Onboarding reads DOCS.md sections and
-    /// several config files in one session, so the general 80k fallback would compact it mid-setup; the cap
-    /// keeps a smaller model from hitting its context limit before compacting.
+    /// <c>compactionAgent.autoCompactTokenThreshold</c> when set, else 200k capped at 80% of the model's context
+    /// window (<paramref name="modelContext"/>, when the provider reports it). Onboarding reads DOCS.md sections and
+    /// several config files in one session, so the general 80k fallback would compact it mid-setup; the cap leaves
+    /// headroom so a smaller model compacts before the provider rejects a request for its size.
     /// </summary>
     internal static int OnboardCompactThreshold(int? configured, int? modelContext = null) =>
         configured is > 0 ? configured.Value
-        : modelContext is > 0 ? Math.Min(OnboardDefaultCompactThreshold, modelContext.Value)
+        : modelContext is > 0 ? Math.Min(OnboardDefaultCompactThreshold, (int)(modelContext.Value * 0.8))
         : OnboardDefaultCompactThreshold;
 
     /// <summary>Onboarding's auto-compact threshold when the user has not set one.</summary>
