@@ -1094,15 +1094,28 @@ public static class CliCmdUtils
             MuxConsole.WriteError("One or more MCP servers failed to reconnect.");
     }
 
+    /// <summary>
+    /// <c>/onboard</c>: back up Config.json, Swarm.json, BRAIN.md and MEMORY.md, then run the onboarding session
+    /// (ONBOARD.md as the system prompt), which may apply the setup the user confirms. <c>/onboard undo</c>
+    /// restores the newest backup instead.
+    /// </summary>
     public static async Task HandleOnboard(
         Func<string, IChatClient> chatClientFactory,
         string singleAgentModel,
         IList<McpClientTool>? mcpTools,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? args = null)
     {
         var contextDirectory = PlatformContext.ContextDirectory;
-        var onboardPromptPath = Path.Combine(contextDirectory, "ONBOARD.md");
+        var backupRoot = PlatformContext.ConfigDirectory;
 
+        if (string.Equals(args?.Trim(), "undo", StringComparison.OrdinalIgnoreCase))
+        {
+            UndoOnboard(backupRoot);
+            return;
+        }
+
+        var onboardPromptPath = Path.Combine(contextDirectory, "ONBOARD.md");
         if (!File.Exists(onboardPromptPath))
         {
             MuxConsole.WriteError($"ONBOARD.md not found at: {onboardPromptPath}");
@@ -1113,34 +1126,98 @@ public static class CliCmdUtils
         var memoryPath = Path.Combine(contextDirectory, "MEMORY.md");
         bool existing = File.Exists(brainPath) || File.Exists(memoryPath);
 
-        if (existing)
+        if (existing && !MuxConsole.Confirm("Existing profile found. Re-run onboarding to update it?", defaultValue: true))
         {
-            var confirm = MuxConsole.Prompt("Existing BRAIN.md/MEMORY.md found. Update? (y/n): ");
-            if (!confirm.Trim().Equals("y", StringComparison.OrdinalIgnoreCase))
-            {
-                MuxConsole.WriteMuted("Onboarding cancelled.");
-                return;
-            }
+            MuxConsole.WriteMuted("Onboarding cancelled.");
+            return;
         }
 
-        var rawPrompt = File.ReadAllText(onboardPromptPath);
-        var resolvedPrompt = TokenInjector.InjectTokens(rawPrompt);
+        string? backup;
+        try
+        {
+            backup = OnboardSnapshot.Take(
+                OnboardSnapshot.Files(PlatformContext.ConfigPath, PlatformContext.SwarmPath, contextDirectory),
+                backupRoot, DateTime.UtcNow);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MuxConsole.WriteError($"Could not back up your config before onboarding ({ex.Message}); onboarding not started.");
+            return;
+        }
+
+        var resolvedPrompt = TokenInjector.InjectTokens(File.ReadAllText(onboardPromptPath));
 
         MuxConsole.WriteInfo("Starting onboarding session...");
-        MuxConsole.WriteMuted(existing
-            ? $"Updating existing profile in: {contextDirectory}"
-            : $"Files will be written to: {contextDirectory}");
+        if (backup != null)
+            MuxConsole.WriteMuted($"Backed up your config and profile to {backup} ('/onboard undo' restores it).");
 
         MuxConsole.InputOverride = new FallbackReader("Begin onboarding.", MuxConsole.InputOverride);
+
+        var configured = App.SwarmConfig?.CompactionAgent?.AutoCompactTokenThreshold;
+        int? modelContext = null;
+        if (configured is not > 0)   // only the fallback needs the model's window (best effort, up to 10 s: unknown = 200k)
+            try
+            {
+                await MuxConsole.WithSpinnerAsync("Checking the model's context window", async () =>
+                    modelContext = (await ProviderModelCatalog.LoadContextLengthAsync(App.ActiveProvider, singleAgentModel, ct)).Tokens);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) { }
 
         await SingleAgentOrchestrator.ChatAgentAsync(
             client: chatClientFactory(singleAgentModel),
             ct,
-            maxIterations: 3,
+            maxIterations: OnboardMaxIterations,
             mcpTools: mcpTools,
             continuous: false,
-            systemPromptOverride: resolvedPrompt
+            systemPromptOverride: resolvedPrompt,
+            autoCompactTokenThreshold: OnboardCompactThreshold(configured, modelContext)
         );
+    }
+
+    /// <summary>
+    /// Context size at which the onboarding session auto-compacts: the user's
+    /// <c>compactionAgent.autoCompactTokenThreshold</c> when set, else 200k capped at 80% of the model's context
+    /// window (<paramref name="modelContext"/>, when the provider reports it). Onboarding reads DOCS.md sections and
+    /// several config files in one session, so the general 80k fallback would compact it mid-setup; the cap leaves
+    /// headroom so a smaller model compacts before the provider rejects a request for its size.
+    /// </summary>
+    internal static int OnboardCompactThreshold(int? configured, int? modelContext = null) =>
+        configured is > 0 ? configured.Value
+        : modelContext is > 0 ? Math.Min(OnboardDefaultCompactThreshold, (int)(modelContext.Value * 0.8))
+        : OnboardDefaultCompactThreshold;
+
+    /// <summary>Onboarding's auto-compact threshold when the user has not set one.</summary>
+    internal const int OnboardDefaultCompactThreshold = 200_000;
+
+    /// <summary>
+    /// Per-turn round cap for the onboarding session. Onboarding detects tools, writes several files and verifies
+    /// them in one turn, so it needs the normal agent budget (it was 3, which cut the session short).
+    /// </summary>
+    internal const int OnboardMaxIterations = 15;
+
+    private static void UndoOnboard(string backupRoot)
+    {
+        var latest = OnboardSnapshot.Latest(backupRoot);
+        if (latest is null)
+        {
+            MuxConsole.WriteMuted("No onboarding backup found.");
+            return;
+        }
+        if (!MuxConsole.Confirm($"Restore your config and profile from {Path.GetFileName(latest)}?", defaultValue: false))
+        {
+            MuxConsole.WriteMuted("Undo cancelled.");
+            return;
+        }
+        IReadOnlyList<string> restored;
+        try { restored = OnboardSnapshot.Restore(latest); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A locked or unreadable file must not take Mux down; files restored before it stay restored.
+            MuxConsole.WriteError($"Could not restore from {latest}: {ex.Message}. Close whatever holds the file and run /onboard undo again.");
+            return;
+        }
+        MuxConsole.WriteSuccess($"Restored {restored.Count} file(s) from {latest}.");
+        MuxConsole.WriteMuted("Run /refresh (or restart Mux) to load the restored config.");
     }
 
     /// <summary>
