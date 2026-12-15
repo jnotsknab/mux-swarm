@@ -1245,6 +1245,7 @@ internal static class TuiComponents
     /// </summary>
     internal static string? VoicePromptGlyph()
     {
+        if (SpeechPromptGlyph() is { } speech) return speech;
         var st = Voice.VoiceSession.State;
         if (st == Voice.VoiceState.Off) return null;
         long ms = Environment.TickCount64;
@@ -1255,6 +1256,25 @@ internal static class TuiComponents
             Voice.VoiceState.Hearing      => PulsingDot((int)(ms / 120), Accent),
             Voice.VoiceState.Transcribing => $"[{Warn}]{Spinner[(int)(ms / 100) % Spinner.Length]}[/]",
             Voice.VoiceState.Error        => $"[{Err}]\u2717[/]",
+            _ => null,
+        };
+    }
+
+    /// <summary>The <c>/speech live</c> caret: connecting = dim blink, listening = steady dot, user speaking = pulse,
+    /// Mux speaking = accent ring, agent working = spinner, error = red cross. Null when speech is off.</summary>
+    internal static string? SpeechPromptGlyph()
+    {
+        var st = Speech.SpeechCommand.State;
+        if (st == Speech.LiveState.Off) return null;
+        long ms = Environment.TickCount64;
+        return st switch
+        {
+            Speech.LiveState.Connecting => (ms / 600) % 2 == 0 ? $"[{Dim}]\u25cf[/]" : $"[{Dim}]\u00b7[/]",
+            Speech.LiveState.Listening  => $"[{Accent}]\u25cf[/]",
+            Speech.LiveState.Hearing    => PulsingDot((int)(ms / 120), Accent),
+            Speech.LiveState.Speaking   => PulsingDot((int)(ms / 200), Accent, "\u25c9"),
+            Speech.LiveState.Working    => $"[{Warn}]{Spinner[(int)(ms / 100) % Spinner.Length]}[/]",
+            Speech.LiveState.Error      => $"[{Err}]\u2717[/]",
             _ => null,
         };
     }

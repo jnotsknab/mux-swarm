@@ -37,6 +37,7 @@ namespace MuxSwarm.Engine;
 ///   GET /api/themes                  extension themes mapped to the web UI's CSS variables (+ web block CSS/fonts/variants)
 ///   GET /ext/{name}/{**path}         static CSS/font/image assets from an enabled extension's web folder
 ///   POST /api/voice/transcribe       raw audio body -> { text, ms, model } via local whisper.cpp
+///   WS   /api/speech/live            realtime voice (web Live mode): PCM16 24 kHz binary frames both ways + JSON status
 ///   GET /api/file, /api/file/meta    file bytes / metadata under sandbox, sessions or allowedPaths (ServeMode.Files.cs)
 ///   GET  /api/ext/panels             open extension panels (element trees, see DOCS Extension panels)
 ///   POST /api/ext/panels/event       { extension, id, key?, type, value? } -> a user action on a panel (ui/event)
@@ -100,6 +101,7 @@ public static partial class ServeMode
         app.MapGet("/api/update", HandleUpdateCheck);
         app.MapPost("/api/update", HandleUpdateApply);
         app.MapPost("/api/voice/transcribe", Voice.VoiceTranscribeEndpoint.Handle);
+        app.Map("/api/speech/live", Speech.SpeechLiveRelay.Handle);
     }
 
     // Inbound webhook: POST /api/hook/{id} -> fires the matching daemon "webhook" trigger's goal

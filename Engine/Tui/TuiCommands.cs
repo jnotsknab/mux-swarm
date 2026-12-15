@@ -106,6 +106,7 @@ internal static class TuiCommands
         new("/puppet",       "Computer use: let the agent see and use the desktop (/puppet step|off|status; needs puppet.enabled)", Scope.Both),
         new("/detach",       "Detach this session to the background (re-attach with /attach)", Scope.SessionOnly),
         new("/voice",        "Voice dictation into the compose field (/voice [auto|off|vol <1-10>]) - TUI only", Scope.SessionOnly),
+        new("/speech",       "Realtime voice: talk with Mux (/speech live|off|status) - TUI only", Scope.Both),
         new("/unhide",       "Restore a hidden sub-agent to the viewport (/unhide <agent>; hide via \\ Agent View 'h')", Scope.SessionOnly),
         new("/qc",           "Quit the session loop", Scope.SessionOnly),
         new("/qm",           "Quit the session loop", Scope.SessionOnly),

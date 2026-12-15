@@ -3,9 +3,9 @@
 namespace MuxSwarm.Engine.Voice;
 
 /// <summary>
-/// Minimal cross-platform microphone capture producing 16kHz 16-bit mono PCM - the exact input
-/// whisper.cpp expects. Windows uses NAudio's WaveInEvent (managed WASAPI/winmm wrapper); Linux
-/// spawns arecord (ALSA, present on virtually every desktop distro) and reads raw PCM off its
+/// Minimal cross-platform microphone capture producing 16-bit mono PCM: 16kHz by default (the exact input
+/// whisper.cpp expects), or the rate passed to the constructor (realtime voice uses 24kHz). Windows uses
+/// NAudio's WaveInEvent (managed WASAPI/winmm wrapper); Linux spawns arecord (ALSA, present on virtually every desktop distro) and reads raw PCM off its
 /// stdout. Buffers are handed to the consumer as-is on a capture-owned thread; the consumer
 /// (VoiceSession) does VAD/segmentation. Stop() is idempotent.
 /// </summary>
@@ -15,6 +15,7 @@ internal sealed class MicCapture : IDisposable
     public const int BytesPerSample = 2;
 
     private readonly Action<byte[], int> _onPcm;
+    private readonly int _rate;
     private NAudio.Wave.WaveInEvent? _waveIn;   // windows
     private Process? _arecord;                  // linux
     private Thread? _pipeThread;
@@ -22,7 +23,15 @@ internal sealed class MicCapture : IDisposable
 
     public string? Error { get; private set; }
 
-    public MicCapture(Action<byte[], int> onPcm) => _onPcm = onPcm;
+    /// <summary>Capture at <paramref name="sampleRate"/> Hz (default <see cref="SampleRate"/>).</summary>
+    public MicCapture(Action<byte[], int> onPcm, int sampleRate = SampleRate)
+    {
+        _onPcm = onPcm;
+        _rate = sampleRate;
+    }
+
+    /// <summary>The capture sample rate in Hz.</summary>
+    public int Rate => _rate;
 
     /// <summary>Begin capture. Returns false (with <see cref="Error"/> set) when no device/backend.</summary>
     public bool Start()
@@ -48,7 +57,7 @@ internal sealed class MicCapture : IDisposable
     {
         _waveIn = new NAudio.Wave.WaveInEvent
         {
-            WaveFormat = new NAudio.Wave.WaveFormat(SampleRate, 16, 1),
+            WaveFormat = new NAudio.Wave.WaveFormat(_rate, 16, 1),
             BufferMilliseconds = 40,
         };
         _waveIn.DataAvailable += (_, e) => { if (_running) _onPcm(e.Buffer, e.BytesRecorded); };
@@ -60,7 +69,7 @@ internal sealed class MicCapture : IDisposable
         var psi = new ProcessStartInfo
         {
             FileName = "arecord",
-            Arguments = $"-q -f S16_LE -r {SampleRate} -c 1 -t raw -",
+            Arguments = $"-q -f S16_LE -r {_rate} -c 1 -t raw -",
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -71,7 +80,7 @@ internal sealed class MicCapture : IDisposable
         // Dedicated thread for the blocking pipe read (never the thread pool - see BRAIN reflexes).
         _pipeThread = new Thread(() =>
         {
-            var buf = new byte[3200]; // 100ms
+            var buf = new byte[_rate * BytesPerSample / 10]; // 100ms
             try
             {
                 var s = _arecord.StandardOutput.BaseStream;

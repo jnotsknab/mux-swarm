@@ -1,0 +1,186 @@
+﻿using System.Diagnostics;
+using MuxSwarm.Engine.Proxy;
+using MuxSwarm.Engine.Voice;
+
+namespace MuxSwarm.Engine.Speech;
+
+/// <summary>
+/// <c>/speech</c>: realtime voice. <c>/speech live</c> (or <c>/speech on</c> with <c>speech.mode</c> live) starts a
+/// conversation with a realtime voice model that hands work to the lead agent; <c>/speech off</c> stops it;
+/// <c>/speech status</c> (or bare <c>/speech</c>) shows it. One app-wide session; it and <c>/voice</c> exclude each other.
+/// </summary>
+internal static class SpeechCommand
+{
+    private static readonly object Gate = new();
+    private static CancellationTokenSource? _cts;
+    private static LiveSpeechSession? _live;
+    private static Task? _run;
+    private static string _detail = "";
+    private static readonly Stopwatch Uptime = new();
+    private static volatile LiveState _state = LiveState.Off;
+
+    /// <summary>Current state for the TUI indicator (Off when no session).</summary>
+    internal static LiveState State => _live?.State is { } s && _state is not (LiveState.Off or LiveState.Error) ? s : _state;
+
+    /// <summary>True while a speech session runs (or failed and has not been dismissed).</summary>
+    internal static bool IsActive => _state != LiveState.Off;
+
+    /// <summary>True for <c>/speech</c> and <c>/speech &lt;arg&gt;</c>.</summary>
+    internal static bool Matches(string? input)
+    {
+        var t = (input ?? "").Trim();
+        return t.Equals("/speech", StringComparison.OrdinalIgnoreCase) || t.StartsWith("/speech ", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>What a <c>/speech</c> line asks for.</summary>
+    internal enum Action { Status, Live, Off, Usage }
+
+    /// <summary>Parse the argument of a <c>/speech</c> line (<paramref name="mode"/> is what <c>on</c> means).</summary>
+    internal static Action Parse(string input, string mode)
+    {
+        var arg = input.Trim().Length > "/speech".Length ? input.Trim()["/speech".Length..].Trim().ToLowerInvariant() : "";
+        return arg switch
+        {
+            "" or "status" => Action.Status,
+            "live" => Action.Live,
+            "on" => string.Equals(mode, "live", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(mode) ? Action.Live : Action.Usage,
+            "off" or "stop" => Action.Off,
+            _ => Action.Usage,
+        };
+    }
+
+    /// <summary>Handle a <c>/speech</c> line.</summary>
+    internal static void Run(string input)
+    {
+        var cfg = App.Config.Speech ?? new SpeechConfig();
+        switch (Parse(input, cfg.Mode))
+        {
+            case Action.Off: MuxConsole.WriteInfo(Stop()); return;
+            case Action.Status: MuxConsole.WriteInfo(Status(cfg)); return;
+            case Action.Usage:
+                MuxConsole.WriteMuted("Usage: /speech live | /speech off | /speech status  (live = talk with Mux; a realtime voice model hands work to the agent)");
+                return;
+        }
+        if (!MuxConsole.IsTui)
+        {
+            MuxConsole.WriteWarning(MuxConsole.StdioMode
+                ? "/speech live runs in the terminal UI, not over --serve/--stdio."
+                : "/speech live needs the terminal UI (/tui).");
+            return;
+        }
+        MuxConsole.WriteInfo(Start(cfg));
+    }
+
+    /// <summary>Status line: mode, model, provider, duplex, state and minutes.</summary>
+    internal static string Status(SpeechConfig cfg)
+    {
+        string prov = string.IsNullOrWhiteSpace(cfg.Provider) ? (App.ActiveProvider?.Name ?? "active provider") : cfg.Provider;
+        string head = IsActive
+            ? $"Speech: {State.ToString().ToLowerInvariant()} ({Uptime.Elapsed:mm\\:ss}){(_detail.Length > 0 ? " - " + _detail : "")}"
+            : "Speech: off";
+        return $"{head}. Model {cfg.Model}, voice {(cfg.Voice.Length > 0 ? cfg.Voice : "default")}, provider {prov}, " +
+               $"{(cfg.Duplex ? "duplex (talk over Mux)" : "half-duplex (mic muted while Mux speaks)")}. /speech live | off.";
+    }
+
+    /// <summary>Start the live session in the background. Returns a status line.</summary>
+    internal static string Start(SpeechConfig cfg)
+    {
+        lock (Gate)
+        {
+            if (_state is not (LiveState.Off or LiveState.Error)) return "Speech is already live. /speech off to stop.";
+            if (VoiceSession.IsActive) MuxConsole.WriteInfo(VoiceSession.Stop());   // /voice and /speech share the mic
+            _cts?.Dispose();
+            _cts = new CancellationTokenSource();
+            _detail = "";
+            _state = LiveState.Connecting;
+            Uptime.Restart();
+            var ct = _cts.Token;
+            _run = Task.Run(() => RunAsync(cfg, ct), CancellationToken.None);
+        }
+        MuxConsole.TuiRepaintSoon();
+        return $"Speech live: connecting to {cfg.Model}... Talk when the dot turns solid; /speech off to stop.";
+    }
+
+    /// <summary>Stop the session. Returns a status line.</summary>
+    internal static string Stop()
+    {
+        Task? run;
+        lock (Gate)
+        {
+            if (_state == LiveState.Off) return "Speech is not on.";
+            _cts?.Cancel();
+            run = _run;
+            _state = LiveState.Off;
+        }
+        try { run?.Wait(TimeSpan.FromSeconds(3)); } catch { }
+        MuxConsole.TuiRepaintSoon();
+        return "Speech off.";
+    }
+
+    private static async Task RunAsync(SpeechConfig cfg, CancellationToken ct)
+    {
+        MicCapture? mic = null;
+        AudioPlayback? speaker = null;
+        try
+        {
+            var target = RealtimeSession.ResolveTarget(cfg, App.Config.LlmProviders, App.ActiveProvider);
+            // The local sidecar exports its key when it starts; make sure it runs, then re-read the key.
+            if (string.Equals(target.KeyEnvVar, CliProxyManager.ClientKeyEnvVar, StringComparison.Ordinal))
+            {
+                try { await CliProxyManager.EnsureRunningAsync(ct).ConfigureAwait(false); } catch (Exception ex) when (ex is not OperationCanceledException) { }
+                target = RealtimeSession.ResolveTarget(cfg, App.Config.LlmProviders, App.ActiveProvider);
+            }
+            var rt = await RealtimeSession.ConnectAsync(target, ct).ConfigureAwait(false);
+
+            speaker = new AudioPlayback(RealtimeProtocol.SampleRate);
+            if (!speaker.Start()) { await rt.DisposeAsync(); throw new RealtimeConnectException($"speaker unavailable ({speaker.Error})"); }
+
+            using var agent = new LeadAgent();
+            var live = new LiveSpeechSession(rt, speaker, agent, cfg.Duplex,
+                notice: m => MuxConsole.WriteMuted(m), onState: s => { if (_state != LiveState.Off) _state = s; MuxConsole.TuiRepaintSoon(); });
+            _live = live;
+            await using (live)
+            {
+                mic = new MicCapture(live.OnMicPcm, RealtimeProtocol.SampleRate);
+                if (!mic.Start()) throw new RealtimeConnectException($"microphone unavailable ({mic.Error})");
+                _detail = target.ProviderName;
+                await live.RunAsync(SingleAgentOrchestrator.LeadName ?? "agent", cfg.Voice, ct).ConfigureAwait(false);
+            }
+            if (!ct.IsCancellationRequested) Fail("the provider closed the realtime session");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (RealtimeConnectException ex) { Fail(ex.Message); }
+        catch (Exception ex) { Fail(ex.Message); }
+        finally
+        {
+            mic?.Dispose();
+            speaker?.Dispose();
+            _live = null;
+            if (ct.IsCancellationRequested && _state != LiveState.Error) _state = LiveState.Off;
+            MuxConsole.TuiRepaintSoon();
+        }
+    }
+
+    private static void Fail(string message)
+    {
+        _detail = message;
+        _state = LiveState.Error;
+        MuxConsole.WriteWarning($"[speech] {message} - /speech off to dismiss.");
+    }
+
+    /// <summary>The real lead agent: a spoken request becomes a typed line at the idle prompt, or a mid-turn steer.</summary>
+    internal sealed class LeadAgent : ILiveAgent, IDisposable
+    {
+        public LeadAgent() => SingleAgentOrchestrator.TurnAnswered += Relay;
+        public void Dispose() => SingleAgentOrchestrator.TurnAnswered -= Relay;
+        public bool Busy => SingleAgentOrchestrator.TurnRunning;
+        public string? Submit(string request)
+        {
+            if (SingleAgentOrchestrator.LeadName is null) return "no agent session is open (start one with /agent)";
+            return MuxConsole.TryInjectInput("speech", request);
+        }
+        public void Steer(string request) => SingleAgentOrchestrator.EnqueueSteer(request);
+        public event Action<string, string, string>? Answered;
+        private void Relay(string goal, string answer, string outcome) => Answered?.Invoke(goal, answer, outcome);
+    }
+}
