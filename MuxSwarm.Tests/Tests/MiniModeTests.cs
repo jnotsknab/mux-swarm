@@ -45,11 +45,11 @@ public class MiniModeTests
         try
         {
             MiniMode.Enabled = true;
-            Assert.True(MiniMode.AppliesTo(null, null));
-            Assert.False(MiniMode.AppliesTo("onboarding brief", null));   // /onboard, agent-creation helper
-            Assert.False(MiniMode.AppliesTo(null, new object()));         // daemon/webhook per-call agent
+            Assert.True(MiniMode.AppliesTo(null, daemonRun: false));
+            Assert.False(MiniMode.AppliesTo("onboarding brief", daemonRun: false));   // /onboard, agent-creation helper
+            Assert.False(MiniMode.AppliesTo(null, daemonRun: true));                  // daemon/webhook run
             MiniMode.Enabled = false;
-            Assert.False(MiniMode.AppliesTo(null, null));
+            Assert.False(MiniMode.AppliesTo(null, daemonRun: false));
         }
         finally { MiniMode.Enabled = prev; }
     }
@@ -108,6 +108,18 @@ public class MiniModeTests
         int apply = app.IndexOf("MiniMode.Enabled = _cliMini || Config.Minimal;", StringComparison.Ordinal);
         Assert.True(parse > 0 && apply > parse, "MiniMode.Enabled must be set after ParseArgs");
         Assert.Contains("case \"--mini\":", app);
+    }
+
+    [Fact]
+    public void DaemonRuns_AreMarked_EvenWithoutANamedAgent()
+    {
+        // An agent-mode trigger without "agent" passes agentDef: null, so the daemon signal must be explicit.
+        var daemon = File.ReadAllText(Path.Combine(RepoRoot(), "State", "DaemonRunner.cs"));
+        int call = daemon.IndexOf("SingleAgentOrchestrator.ChatAgentAsync(", StringComparison.Ordinal);
+        Assert.True(call > 0);
+        Assert.Contains("daemonRun: true", daemon.Substring(call, 1200));
+        var orch = File.ReadAllText(Path.Combine(RepoRoot(), "Engine", "SingleAgentOrchestrator.cs"));
+        Assert.Contains("MiniMode.AppliesTo(systemPromptOverride, daemonRun)", orch);
     }
 
     private static string RepoRoot()

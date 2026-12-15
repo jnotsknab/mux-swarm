@@ -22,10 +22,10 @@ public static class MiniMode
 
     /// <summary>
     /// Whether mini mode replaces this session's prompt and tools: only a user's own lead session. A session with a
-    /// prompt override (onboarding, the agent-creation helper) or a per-call agent (daemon/webhook runs) is left as is.
+    /// prompt override (onboarding, the agent-creation helper) or a daemon/webhook run is left as is.
     /// </summary>
-    public static bool AppliesTo(string? systemPromptOverride, object? perCallAgent) =>
-        Enabled && systemPromptOverride is null && perCallAgent is null;
+    public static bool AppliesTo(string? systemPromptOverride, bool daemonRun) =>
+        Enabled && systemPromptOverride is null && !daemonRun;
 
     /// <summary>Menu commands that start a multi-agent interface (refused while mini mode is on).</summary>
     public static bool BlocksCommand(string input)
