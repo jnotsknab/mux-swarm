@@ -154,6 +154,14 @@ Controls background trigger loops. Requires `--daemon` flag to activate.
 Puppet is Mux's computer use: the agent sees the whole desktop (or one monitor) and operates the real mouse and
 keyboard. It is **off** until `puppet.enabled` is true, and the first use asks once for consent.
 
+With `puppet.enabled`, the lead agent gets two tools: `puppet_screenshot` (optionally zoomed into a region) and
+`puppet_act`, an ordered batch of up to 16 actions in the OpenAI/Anthropic computer-use vocabulary (`click`,
+`double_click`, `right_click`, `move`, `type`, `keypress`, `scroll`, `drag`, `wait`, `wait_for` change|stable). A batch
+stops at the first action that fails or is refused, or when the window in front is no longer the one in the last
+screenshot (stale target); it returns per-action status, what changed (window in front, changed region) and a new
+screenshot. They act only after `/puppet step` (in or outside a session); `/puppet off` stops. Only the latest 3
+screenshots are sent to the model.
+
 ```json
 "puppet": { "enabled": false, "monitor": "all", "approval": "risky", "liveModel": "gpt-realtime-2.1", "liveProvider": "",
             "fps": 2, "maxEdge": 1280, "maxActionsPerMinute": 120, "stopHotkey": "ctrl+alt+end" }
@@ -1075,6 +1083,8 @@ Flags can be combined. Common stacks:
 /undo           Drop the last exchange from history
 /retry, /redo   Re-run the last turn
 /wipe           Clear the session history
+/puppet step    Computer use: the agent sees the desktop and acts with puppet_screenshot / puppet_act (needs puppet.enabled)
+/puppet off     Stop Puppet and release the desktop; /puppet status (or bare /puppet) shows area, policy and actions
 /tag <text>     Tag the live session for easy resume/search
 /detach         Park the live session to the background (re-enter with /attach)
 /speech local   Talk with Mux through your own speech-to-text, narrator and text-to-speech (first use runs the setup)
