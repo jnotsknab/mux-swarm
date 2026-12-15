@@ -3028,7 +3028,12 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
     rec.stream.getTracks().forEach(t => t.stop());
     const blob = new Blob(_recChunks, { type: rec.mimeType || 'audio/webm' });
     const r = await fetch(_apiUrl('/api/voice/transcribe'), { method: 'POST', headers: { 'Content-Type': (blob.type || 'audio/webm').split(';')[0] }, body: blob });
-    if (!r.ok) throw new Error(r.status === 429 ? 'busy, try again' : ('transcribe failed (' + r.status + ')'));
+    if (!r.ok) {
+      // The server says why (whisper not installed yet, needs ffmpeg for this format, busy, ...): show that.
+      let why = '';
+      try { why = (await r.json()).error || ''; } catch (_) {}
+      throw new Error(r.status === 429 ? 'busy, try again' : (why || ('transcribe failed (' + r.status + ')')));
+    }
     return (await r.json()).text || '';
   }
   function syncMicAvailability() {
@@ -3075,13 +3080,15 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
         micBtn.classList.remove('recording');
         micBtn.classList.add('transcribing');
         const text = await stopCapture();
-        if (!appendTranscript(text)) console.log('No speech detected');
+        if (!appendTranscript(text)) showToast('Voice: no speech detected', 'error');
         input.focus();
       }
     } catch (e) {
       isRecording = false;
       micBtn.classList.remove('recording');
-      console.error('Voice: ' + (e && e.message ? e.message : e));
+      const why = 'Voice: ' + (e && e.message ? e.message : e);
+      console.error(why);
+      showToast(why, 'error');   // a failed recording is never silent
     } finally {
       if (!isRecording) { _voiceBusy = false; micBtn.classList.remove('transcribing'); }
     }
@@ -4535,7 +4542,6 @@ const icons = {
       case 'model_changed': {
         const slot = _modelSlots.find(s => s && ev.agent && String(s.name).toLowerCase() === String(ev.agent).toLowerCase());
         if (slot) slot.model = ev.model;
-        if (_activeAgentName && ev.agent && String(ev.agent).toLowerCase() === _activeAgentName.toLowerCase()) _activeAgentModel = ev.model;
         refreshModelButton();
         break;
       }
@@ -5630,6 +5636,7 @@ const icons = {
   // /setmodel + /swap prompts. Nothing here touches the agent input stream, so
   // changing a model can never end or disturb a live session.
   let _modelSlots = [];
+  let _agentPaletteLoad = null;   // { done } of the one /api/agents fetch per /agent palette session
   let _modelCatalog = null;   // null = not fetched yet, [] = provider serves none
 
   async function loadModelSlots(force) {
@@ -6221,7 +6228,7 @@ const icons = {
           const blocks = output ? output.querySelectorAll('.stream-block') : [];
           const last = blocks && blocks.length ? blocks[blocks.length - 1] : null;
           const body = last ? (last.querySelector('.stream-body') || last) : null;
-          const copyText = body ? (body.innerText || '').trim() : '';
+          const copyText = body ? ((window.MuxFileChips && window.MuxFileChips.plainText) ? window.MuxFileChips.plainText(body) : (body.innerText || '')).trim() : '';
           if (!copyText) { appendText('Nothing to copy yet.', 'event-warning'); return; }
           (async () => {
             try {
@@ -6251,8 +6258,10 @@ const icons = {
     // Anything that isn't /qc, /compact, /skill, or a screen-clear counts.
     let _suppressUserCmdEcho = false;
     // /resume goes straight to the engine, which switches sessions itself (and asks first only when
-    // console.confirmResume is on), so the web never ends the session on its own for it.
-    if (activeSessionMode && firstTok.startsWith('/') && !IN_SESSION_SAFE_CMDS.has(firstTok) && firstTok !== '/resume') {
+    // console.confirmResume is on), so the web never ends the session on its own for it. A /stateless
+    // session is not saved, so it keeps the warning before it is ended.
+    const resumeSwitches = firstTok === '/resume' && activeSessionMode !== '/stateless';
+    if (activeSessionMode && firstTok.startsWith('/') && !IN_SESSION_SAFE_CMDS.has(firstTok) && !resumeSwitches) {
       const settings = _muxGetSettings();
       const warn = settings.warnSessionSwitch !== false; // default true
       if (warn) {
@@ -6549,8 +6558,15 @@ const icons = {
     if (agentMatch) {
       const sub = (agentMatch[1] || '').trim();
       if (!_modelSlots.length) {
-        loadModelSlots(false).then(() => { if (paletteOpen && /^\/agent\s/i.test(input.value)) { paletteItems = buildPalette(input.value); paletteActive = 0; renderPalette(); } });
-        return [{ cmd: '/agent ' + sub, desc: 'Loading agents\u2026 (Enter picks the closest match)' }];
+        // Fetch once per palette session: an empty or failed answer must not re-render into another fetch.
+        if (!_agentPaletteLoad) {
+          _agentPaletteLoad = { done: false };
+          const load = _agentPaletteLoad;
+          loadModelSlots(false).then(() => { load.done = true; if (paletteOpen && /^\/agent\s/i.test(input.value)) { paletteItems = buildPalette(input.value); paletteActive = 0; renderPalette(); } });
+        }
+        return [{ cmd: '/agent ' + sub, desc: _agentPaletteLoad.done
+          ? 'Agents not available \u2014 Enter picks the closest match'
+          : 'Loading agents\u2026 (Enter picks the closest match)' }];
       }
       const scored = _modelSlots
         .filter(s => s && s.name)
@@ -6614,6 +6630,7 @@ const icons = {
   function closePalette() {
     paletteOpen = false;
     cmdPalette.classList.remove('open');
+    _agentPaletteLoad = null;   // the next /agent palette may try /api/agents again
   }
 
   function shouldShowPalette() {
@@ -6737,7 +6754,15 @@ const icons = {
   statusMenu.className = 'mux-cpop mux-status-menu'; statusMenu.setAttribute('role', 'menu');
   statusMenu.innerHTML = '<button class="opt" type="button" data-act="reconnect">Reconnect</button>' +
     '<button class="opt" type="button" data-act="restart">Restart server\u2026</button>';
-  statusBtn.style.position = 'relative'; statusBtn.appendChild(statusMenu);
+  // On <body>, not inside the pill: the header clips its overflow (collapse animation), which hid the menu.
+  document.body.appendChild(statusMenu);
+  function placeStatusMenu(){
+    const r = statusBtn.getBoundingClientRect();
+    statusMenu.style.top = Math.round(r.bottom + 6) + 'px';
+    statusMenu.style.left = Math.round(Math.max(8, Math.min(r.left, window.innerWidth - 168))) + 'px';
+  }
+  function toggleStatusMenu(){ placeStatusMenu(); statusMenu.classList.toggle('open'); }
+  window.addEventListener('resize', () => { if (statusMenu.classList.contains('open')) placeStatusMenu(); });
   statusMenu.addEventListener('click', (e) => {
     const b = e.target.closest('.opt'); if (!b) return;
     e.stopPropagation(); statusMenu.classList.remove('open');
@@ -6745,10 +6770,9 @@ const icons = {
     restartServer();
   });
   statusBtn.addEventListener('click', (e) => {
-    if (e.target.closest('.mux-status-menu')) return;
-    e.stopPropagation(); statusMenu.classList.toggle('open');
+    e.stopPropagation(); toggleStatusMenu();
   });
-  statusBtn.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); statusMenu.classList.toggle('open'); } });
+  statusBtn.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleStatusMenu(); } });
   document.addEventListener('click', () => statusMenu.classList.remove('open'));
   function restartServer() {
     if (confirm('Are you sure you want to restart the server?')) {
@@ -6770,7 +6794,7 @@ const icons = {
 
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && ws && ws.readyState === WebSocket.OPEN && isAgentBusy) {
+    if (e.key === 'Escape' && !e.defaultPrevented && ws && ws.readyState === WebSocket.OPEN && isAgentBusy) {
       sendRaw('__CANCEL__');
       appendHTML(`<div class="event event-warning"><span style="margin-top:2px">${icons.stop}</span> <span>Cancel signal sent</span></div>`);
     }
@@ -8278,7 +8302,9 @@ const icons = {
     const f = document.createElement('iframe');
     if (opts.srcdoc) { f.srcdoc = opts.srcdoc; } else { f.src = src; }
     f.referrerPolicy = 'no-referrer';
-    f.sandbox = 'allow-scripts allow-forms allow-popups allow-same-origin allow-modals allow-downloads';
+    // A previewed HTML file (srcdoc) is untrusted content: its scripts run, but in an opaque origin, so they
+    // cannot reach the app's storage, token or API. External URLs (src) keep allow-same-origin so sites work.
+    f.sandbox = 'allow-scripts allow-forms allow-popups allow-modals allow-downloads' + (opts.srcdoc ? '' : ' allow-same-origin');
     f.allow = 'fullscreen; clipboard-read; clipboard-write; autoplay; encrypted-media; picture-in-picture';
     body.appendChild(f);
     // Detect X-Frame-Options / frame-ancestors refusal: if iframe never loads, show CTA.
@@ -8313,21 +8339,12 @@ const icons = {
         img.className = 'mux-preview-media'; img.src = src; img.alt = '';
         body.appendChild(img);
       } else if (kind === 'svg') {
-        // Fetch SVG text and render inline so it scales nicely; fall back to <img>.
-        try {
-          const resp = await fetch(src);
-          const txt = await resp.text();
-          body.innerHTML = '';
-          const wrap = document.createElement('div');
-          wrap.className = 'mux-preview-svg';
-          wrap.innerHTML = txt;
-          body.appendChild(wrap);
-        } catch (_) {
-          body.innerHTML = '';
-          const img = document.createElement('img');
-          img.className = 'mux-preview-media'; img.src = src; img.alt = '';
-          body.appendChild(img);
-        }
+        // Always as an image: an SVG drawn through <img> never runs its scripts or event handlers
+        // (markup inlined into the page would run them as the app).
+        body.innerHTML = '';
+        const img = document.createElement('img');
+        img.className = 'mux-preview-media'; img.src = src; img.alt = '';
+        body.appendChild(img);
       } else if (kind === 'video') {
         body.innerHTML = '';
         const v = document.createElement('video');
@@ -8357,10 +8374,13 @@ const icons = {
         // Render the HTML file in an isolated iframe via srcdoc so scripts/styles execute.
         const resp = await fetch(src);
         const txt = await resp.text();
-        // Inject a <base> so relative resources resolve against the source URL.
+        // Inject a <base> so relative resources resolve against the source URL. The base never carries the
+        // auth token: the file's scripts can read document.baseURI.
         let docHtml = txt;
         try {
-          const baseHref = new URL(src, window.location.href).href;
+          const base = new URL(src, window.location.href);
+          base.searchParams.delete('token');
+          const baseHref = base.href;
           const baseTag = '<base href="' + baseHref.replace(/"/g, '&quot;') + '">';
           if (/<head[^>]*>/i.test(docHtml)) {
             docHtml = docHtml.replace(/<head([^>]*)>/i, '<head$1>' + baseTag);
@@ -8439,13 +8459,13 @@ const icons = {
     renderInto(fetchUrl, kind);
   }
 
-  function openPanel() {
+  function openPanel(focus) {
     if (!isMobile() && !panel.style.left) {
       panel.style.left = Math.max(40, (window.innerWidth - 720) / 2) + 'px';
       panel.style.top  = Math.max(40, (window.innerHeight - 540) / 2) + 'px';
     }
     panel.classList.add('open');
-    setTimeout(() => urlIn.focus(), 50);
+    if (focus !== false) setTimeout(() => urlIn.focus(), 50);
   }
   function closePanel() { panel.classList.remove('open'); }
 
@@ -8826,7 +8846,8 @@ const icons = {
   })();
 
   window.MuxPreview = {
-    show(src, opts) { openPanel(); load(src, opts); },
+    // opts.focus === false: open without taking keyboard focus (programmatic opens while the user types).
+    show(src, opts) { openPanel(opts && opts.focus); load(src, opts); },
     open: openPanel, close: closePanel, load: load
   };
 })();
@@ -9636,6 +9657,7 @@ const icons = {
     b.classList.toggle('tool-group-autocollapse-off', !state.toolGroupAutoCollapse);
     b.dataset.toolGroupCollapseAt = String(state.toolGroupCollapseAt || 1);
     b.classList.toggle('hide-capability-hints', !!state.hideCapabilityHints);
+    b.classList.toggle('hide-file-chips',        state.fileChips === false);
     b.dataset.flowsAutoActivity = state.flowsAutoActivity === false ? '0' : '1';
     b.dataset.showReasoning = state.showReasoning || 'show';
     b.classList.toggle('hide-reasoning', state.showReasoning === 'hide');
@@ -14432,7 +14454,8 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   .mux-fchip:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
   .mux-fchip .mux-fchip-ico { color: var(--accent); flex: 0 0 auto; display: inline-flex; }
   .mux-fchip .mux-fchip-name { overflow: hidden; text-overflow: ellipsis; }
-  .mux-fchip .mux-fchip-act { opacity: 0; color: var(--muted); padding: 0 1px; border: 0; background: none; cursor: pointer; font: inherit; }
+  .mux-fchip .mux-fchip-act { opacity: 0; color: var(--muted); padding: 0 1px; border: 0; background: none; cursor: pointer; font: inherit;
+    -webkit-user-select: none; user-select: none; }
   .mux-fchip:hover .mux-fchip-act, .mux-fchip:focus-within .mux-fchip-act { opacity: 1; }
   .mux-fchip .mux-fchip-act:hover { color: var(--text); }
   .mux-fthumb { display: block; margin: 8px 0; max-width: min(100%, 480px); max-height: 320px; border: 1px solid var(--border);
@@ -14473,6 +14496,29 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
     el.querySelector('.mux-fchip-name').textContent = label;
     return el;
   }
+  // Text of a node with every chip read back as its full path (not the label + button glyphs), so copying a
+  // reply (/copy, or a mouse selection) gives what the agent wrote.
+  // `ws`: the source's white-space; the off-screen clone loses its block's pre-wrap, which would fold line breaks.
+  function plainText(node, ws){
+    if (!node || !node.querySelector || !node.querySelector('.mux-fchip')) return node ? (node.innerText || node.textContent || '') : '';
+    var c = node.cloneNode(true);
+    c.querySelectorAll('.mux-fchip').forEach(function(ch){ ch.replaceWith(document.createTextNode(ch.dataset.path || '')); });
+    c.style.position = 'fixed'; c.style.left = '-99999px'; c.style.top = '0';
+    c.style.whiteSpace = ws || (node.isConnected ? getComputedStyle(node).whiteSpace : '') || 'normal';
+    document.body.appendChild(c);
+    var t = c.innerText; c.remove();
+    return t;
+  }
+  document.addEventListener('copy', function(e){
+    var sel = window.getSelection && window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount || !e.clipboardData) return;
+    var range = sel.getRangeAt(0), frag = range.cloneContents();
+    if (!frag.querySelector || !frag.querySelector('.mux-fchip')) return;
+    var anc = range.commonAncestorContainer; if (anc && anc.nodeType !== 1) anc = anc.parentElement;
+    var box = document.createElement('div'); box.appendChild(frag);
+    e.clipboardData.setData('text/plain', plainText(box, anc ? getComputedStyle(anc).whiteSpace : ''));
+    e.preventDefault();
+  });
   // Desktop shell (mux-desktop) can open files with their default app; browsers cannot.
   function hasOpen(){ var h = window.muxHost; return !!(h && typeof h.openPath === 'function' && (h.capabilities || []).indexOf('openPath') >= 0); }
   // The async clipboard API needs a secure context (https or localhost); a tailnet/LAN http origin falls back.
@@ -14591,7 +14637,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
     out.querySelectorAll(BLOCKS).forEach(later);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
-  window.MuxFileChips = { scan: scan, lookup: lookup, fileUrl: fileUrl };
+  window.MuxFileChips = { scan: scan, lookup: lookup, fileUrl: fileUrl, plainText: plainText };
 })();
 </script>
 <!-- ===== /File chips ===== -->
@@ -14656,7 +14702,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
     document.body.classList.toggle('mux-ws-docked', !!st.docked && panel.classList.contains('open'));
     dockBtn.classList.toggle('on', !!st.docked);
     followBtn.classList.toggle('on', !!st.follow);
-    if (st.width) document.documentElement.style.setProperty('--mux-workspace-width', st.width + 'px');
+    if (st.width) document.documentElement.style.setProperty('--mux-workspace-width', st.width + 'px');   // capped in CSS
   }
   // The panel opens/closes from many places (FAB, file browser, chips); keep the page margin in sync.
   new MutationObserver(applyDock).observe(panel, { attributes: true, attributeFilter: ['class'] });
@@ -14687,18 +14733,23 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   }
   var PREVIEW_KIND = { image: 'image', video: 'video', audio: 'audio', pdf: 'iframe', markdown: 'markdown', html: 'html', json: 'json', table: 'table', text: 'text' };
   var urlIn = document.getElementById('muxPreviewUrl');
-  function show(t){
+  // auto: opened by Follow, not by the user. It never takes keyboard focus, and a file that would run
+  // script when rendered (HTML, SVG) opens as text; clicking its tab renders it.
+  function show(t, auto){
     active = t.path; renderTabs();
     var k = PREVIEW_KIND[t.kind]; if (t.kind === 'image' && /\.svg$/i.test(t.path)) k = 'svg';
-    window.MuxPreview.show('/api/file?path=' + encodeURIComponent(t.path), k ? { kind: k } : undefined);
+    if (auto && (k === 'html' || k === 'svg')) k = 'text';
+    var opts = k ? { kind: k } : {};
+    if (auto) opts.focus = false;
+    window.MuxPreview.show('/api/file?path=' + encodeURIComponent(t.path), opts);
     if (urlIn) urlIn.title = t.path; // full path on hover; the bar keeps the loadable /api/file URL
   }
-  function open(path, kind){
+  function open(path, kind, auto){
     var t = tabs.find(function(o){ return o.path === path; });
     if (!t) { t = { path: path, kind: kind || 'text' }; tabs.push(t); if (tabs.length > MAX_TABS) tabs.shift(); }
     if (kind) t.kind = kind;
-    if (t.kind === 'binary') { window.open((window.MuxFileChips ? window.MuxFileChips.fileUrl(path, 'download') : '/api/file?as=download&path=' + encodeURIComponent(path)), '_blank', 'noopener'); return; }
-    show(t);
+    if (t.kind === 'binary') { if (!auto) window.open((window.MuxFileChips ? window.MuxFileChips.fileUrl(path, 'download') : '/api/file?as=download&path=' + encodeURIComponent(path)), '_blank', 'noopener'); return; }
+    show(t, auto);
   }
 
   // Follow agent: open the file the agent last created/changed, whatever tool wrote it. The engine
@@ -14713,8 +14764,8 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
       look.then(function(meta){
         if (!meta) return;
         var t = tabs.find(function(o){ return o.path === meta.path; });
-        if (t && active === t.path) { show(t); return; } // refresh the open file
-        open(meta.path, meta.kind);
+        if (t && active === t.path) { show(t, true); return; } // refresh the open file
+        open(meta.path, meta.kind, true);
       });
     }, 400);
   }
@@ -15017,7 +15068,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   .mux-cpop { position: absolute; bottom: calc(100% + 8px); right: 0; min-width: 180px; z-index: 80; padding: 6px; display: none;
     background: var(--mux-surface-solid); border: 1px solid var(--border); border-radius: var(--radius, 8px); box-shadow: var(--mux-shadow-md, 0 12px 34px rgba(0,0,0,.4)); }
   .mux-cpop.open { display: block; }
-  .mux-cpop.mux-status-menu { bottom: auto; top: calc(100% + 6px); left: 0; right: auto; min-width: 160px; }
+  .mux-cpop.mux-status-menu { position: fixed; bottom: auto; right: auto; min-width: 160px; z-index: 10050; }
   .mux-cpop .opt { display: flex; width: 100%; justify-content: space-between; gap: 12px; border: 0; background: none; color: var(--text); font: inherit;
     font-size: calc(12.5px * var(--ui-font-scale, 1)); padding: 6px 8px; border-radius: 4px; cursor: pointer; text-align: left; }
   .mux-cpop .opt:hover { background: rgba(var(--mux-tint-rgb), .06); }
@@ -15308,7 +15359,18 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
       drawMessages(svBody, msgs, PAGE); svBody.scrollTop = svBody.scrollHeight;
     }).catch(function(e){ svBody.innerHTML = ''; var d = document.createElement('div'); d.className = 'error-msg'; d.textContent = 'Could not load the session: ' + e.message; svBody.appendChild(d); });
   }
-  function resume(n){ closeView(); current = n; render(); send('/resume ' + n); }
+  // /api/sessions lists every saved session; only single-agent ones can be resumed (the engine's own rule,
+  // reported by /api/sessions/{id}). An error or an older engine without the route lets /resume decide.
+  function resumable(n){
+    return fetch(apiUrl('/api/sessions/' + encodeURIComponent(n))).then(function(r){ return r.ok ? r.json() : { resumable: true }; })
+      .then(function(d){ return !!(d && d.resumable); }).catch(function(){ return true; });
+  }
+  function resume(n){
+    resumable(n).then(function(ok){
+      if (!ok) { if (window.muxToast) window.muxToast('This session cannot be resumed (only single-agent sessions can)'); return; }
+      closeView(); current = n; render(); send('/resume ' + n);
+    });
+  }
   sv.addEventListener('click', function(e){
     var b = e.target.closest && e.target.closest('[data-act]'); if (!b || !viewing) return;
     var n = viewing, a = b.dataset.act;
@@ -15341,13 +15403,17 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   function replay(n){
     if (!SV) return;
     var out = document.getElementById('output'); if (!out) return;
+    // Once per session per page: a socket reconnect re-sends the recent broadcast lines (including the
+    // "/resume <id>" echo), which must not draw the history again.
+    if (out.querySelector('.mux-replay[data-session="' + CSS.escape(n) + '"]')) return;
     // Placeholder now, so the history lands above the echoed "/resume" and anything the engine prints next.
     var box = document.createElement('div'); box.className = 'mux-replay'; box.dataset.session = n;
     var last = out.lastElementChild;
     if (last && last.classList && last.classList.contains('user-msg')) out.insertBefore(box, last); else out.appendChild(box);
-    sessionJson(n).then(function(j){
-      var msgs = SV.messages(j);
-      if (!msgs.length) { box.remove(); return; }
+    // A typed /resume of a session the engine will not resume draws nothing (it prints why).
+    Promise.all([resumable(n), sessionJson(n)]).then(function(res){
+      var ok = res[0], msgs = SV.messages(res[1]);
+      if (!ok || !msgs.length) { box.remove(); return; }
       var from = Math.max(0, msgs.length - PAGE);
       if (from > 0) {
         var note = document.createElement('div'); note.className = 'mux-replay-div';
@@ -15607,7 +15673,7 @@ body.mux-xp-docked .input-area { --composer-right-inset: var(--mux-xp-dock); }
     var sash = document.createElement('div'); sash.className = 'mux-xp-sash'; sash.title = 'Drag to resize (double-click to reset)';
     root.appendChild(sash); s.sash = sash;
     root.addEventListener('keydown', function(e){
-      if (e.key === 'Escape') { e.preventDefault(); var p = panels.get(s.active);
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); var p = panels.get(s.active);
         if (p && p.placement !== 'screen' && !root.classList.contains('mux-xp-overlay')) { document.activeElement && document.activeElement.blur(); return; }
         if (s.active) close(s.active, true); return; }
       var t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA') || e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
@@ -15730,9 +15796,23 @@ body.mux-xp-docked .input-area { --composer-right-inset: var(--mux-xp-dock); }
     drawer.root.classList.toggle('docked', docked);
     drawer.root.classList.toggle('mux-xp-overlay', !docked);
     document.body.classList.toggle('mux-xp-docked', docked);
-    var ia = document.querySelector('.input-area');
-    if (ia) document.documentElement.style.setProperty('--mux-xp-band-bottom', (window.innerHeight - ia.getBoundingClientRect().top + 8) + 'px');
+    placeBand();
   }
+  // Keep the band just above the composer and leave room for it in the transcript, so the newest
+  // lines are never under it. Re-run whenever the composer or band changes size or moves.
+  function placeBand(){
+    var ia = document.querySelector('.input-area'), out = document.getElementById('output');
+    if (ia) document.documentElement.style.setProperty('--mux-xp-band-bottom', (window.innerHeight - ia.getBoundingClientRect().top + 8) + 'px');
+    if (!out) return;
+    var open = band.root.classList.contains('open');
+    var pad = open ? Math.ceil(window.innerHeight - band.root.getBoundingClientRect().top + 16) + 'px' : '';
+    if (out.style.paddingBottom === pad) return;
+    var atEnd = out.scrollHeight - out.scrollTop - out.clientHeight < 40;
+    out.style.paddingBottom = pad;   // '' = the stylesheet's composer-only reserve
+    if (atEnd) out.scrollTop = out.scrollHeight;
+  }
+  var placeQueued = 0;
+  function schedulePlace(){ if (!placeQueued) placeQueued = requestAnimationFrame(function(){ placeQueued = 0; placeBand(); }); }
   function upsert(m){
     var key = k(m), old = panels.get(key);
     panels.set(key, { extension: m.extension, id: m.id, title: m.title, version: m.version, view: m.view, placement: m.placement || 'screen',
@@ -15745,6 +15825,12 @@ body.mux-xp-docked .input-area { --composer-right-inset: var(--mux-xp-dock); }
     panels.delete(key); if (tell) send(p, { type: 'close' }); renderAll();
   }
   window.addEventListener('resize', function(){ applySize(); if (panels.size) renderAll(); });
+  // The composer grows with its text and rides the mobile keyboard (--kb-inset, set from visualViewport),
+  // neither of which fires a window resize.
+  var ro = window.ResizeObserver ? new ResizeObserver(schedulePlace) : null, ia0 = document.querySelector('.input-area');
+  if (ro) ro.observe(band.root);
+  if (ia0) { if (ro) ro.observe(ia0, { box: 'border-box' }); ia0.addEventListener('transitionend', schedulePlace); }   // --kb-inset animates its bottom: a move, not a resize
+  if (window.visualViewport) { visualViewport.addEventListener('resize', schedulePlace); visualViewport.addEventListener('scroll', schedulePlace); }
   window.MuxExtPanels = {
     /** An ext_panel event from the engine (op = open | update | close). */
     event: function(m){ if (!m || !m.extension || !m.id) return; if (m.op === 'close') close(k(m), false); else upsert(m); },

@@ -103,7 +103,7 @@ public sealed class ExtensionCatalogTests : IDisposable
     {
         var entry = Assert.Single(TuiCommands.All, e => e.Cmd == "/extensions");
         Assert.Equal(TuiCommands.Scope.Both, entry.Scope);
-        Assert.True(TuiCommands.IsSessionNative("/extensions"));
+        Assert.True(TuiCommands.IsAvailableInSession("/extensions"));
 
         // A "y" on stdin would accept the old "only runs at the main menu. End this session?" offer.
         bool stdio = MuxConsole.StdioMode;
@@ -125,7 +125,7 @@ public sealed class ExtensionCatalogTests : IDisposable
 
         var single = File.ReadAllText(Path.Combine(SourceRoot(), "Engine", "SingleAgentOrchestrator.cs"));
         int ext = single.IndexOf("CliCmdUtils.HandleExtensions(metaCmd", StringComparison.Ordinal);
-        Assert.True(ext >= 0 && ext < single.IndexOf("Tui.TuiCommands.IsReplOnly(metaCmd.Split(' ', 2)[0])", StringComparison.Ordinal));
+        Assert.True(ext >= 0 && ext < single.IndexOf("Tui.TuiCommands.IsAvailableInRepl(metaCmd.Split(' ', 2)[0])", StringComparison.Ordinal));
     }
 
     private static string SourceRoot([System.Runtime.CompilerServices.CallerFilePath] string path = "")

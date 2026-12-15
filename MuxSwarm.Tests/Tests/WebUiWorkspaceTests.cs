@@ -22,6 +22,30 @@ public class WebUiWorkspaceTests
     }
 
     [Fact]
+    public void Follow_NeverRendersActiveFiles_OrStealsFocus()
+    {
+        int a = Html.IndexOf("<!-- ===== Workspace:", StringComparison.Ordinal), b = Html.IndexOf("<!-- ===== /Workspace", a, StringComparison.Ordinal);
+        var ws = Html[a..b];
+        // A file the agent writes (maybe a downloaded page) opens as text under Follow; the user's click renders it.
+        Assert.Contains("if (auto && (k === 'html' || k === 'svg')) k = 'text';", ws);
+        Assert.Contains("if (auto) opts.focus = false;", ws);
+        Assert.Contains("open(meta.path, meta.kind, true);", ws);
+        Assert.Contains("show(src, opts) { openPanel(opts && opts.focus);", Html);
+        Assert.Contains("if (focus !== false) setTimeout(() => urlIn.focus(), 50);", Html);
+    }
+
+    [Fact]
+    public void DockWidth_IsCappedEverywhereItIsUsed()
+    {
+        // A width saved on a wide window must not push the chat and composer off a narrower one.
+        // One clamped value (also leaving room for the open sessions rail) feeds the panel width, the chat margin and the composer.
+        Assert.Contains("body.mux-ws-docked { --mux-ws-dock: max(320px, min(var(--mux-workspace-width, 44vw), calc(100vw - var(--mux-rail-dock, 0px) - 420px), 80vw)); }", Html);
+        Assert.Contains("body.mux-ws-docked .app { margin-right: var(--mux-ws-dock); }", Html);
+        Assert.Contains("body.mux-ws-docked .input-area { --composer-right-inset: var(--mux-ws-dock); }", Html);
+        Assert.DoesNotContain("margin-right: var(--mux-workspace-width, 44vw);", Html);
+    }
+
+    [Fact]
     public void EventTap_FiresAfterTheTranscriptHandler()
     {
         int handled = Html.IndexOf("try { _ev = JSON.parse(line); handleEvent(_ev); }", StringComparison.Ordinal);

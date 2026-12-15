@@ -232,6 +232,17 @@ public sealed class ExtensionTuiStyleTests : IDisposable
     }
 
     [Fact]
+    public void AsciiGlyphSet_NeverStripsOrdinaryTextFromCopy()
+    {
+        AddExtension("plain", """{ "tui": { "glyphs": "ascii", "regions": { "notice": { "warnMark": "!" } } } }""");
+        Assert.Empty(LoadEnabled().Problems);
+        // Quoted text, shell prompts, pipe tables, diff lines and bullets copy exactly as shown.
+        foreach (var row in new[] { "> quoted", "| a | b |", "+ added line", "* bullet", "  ! warning text" })
+            Assert.Equal(row.Trim(), TuiComponents.ClipboardText(row)!.Trim());
+        Assert.Equal("hello", TuiComponents.ClipboardText("  \u2713 hello"));   // built-in chrome still goes
+    }
+
+    [Fact]
     public void Cards_Footer_Input_TakeTheirRegionStyles()
     {
         AddExtension("cards", """
@@ -324,6 +335,10 @@ public sealed class ExtensionTuiStyleTests : IDisposable
         Assert.StartsWith("  # skills", rows[0]);
         Assert.StartsWith("  > s00", rows[1]);
         Assert.StartsWith("    v ", rows[^1]);
+        var agents = TuiComponents.AgentsPreview("", Enumerable.Range(0, 14).Select(i => ($"a{i:00}", "d")).ToList(), 60, 0).Select(Plain).ToList();
+        Assert.StartsWith("  # agents", agents[0]);
+        Assert.StartsWith("  > a00", agents[1]);
+        Assert.StartsWith("    v ", agents[^1]);
         var modal = new PromptModalView();
         modal.Open(PromptModalView.Kind.MultiSelect, "Pick", ["a", "b"], null, false);
         modal.ToggleChecked();

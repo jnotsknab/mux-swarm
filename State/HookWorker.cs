@@ -62,7 +62,7 @@ public static class HookWorker
     {
         e.GoalId ??= _goalId.Value;
         e.Agent ??= _agent.Value;
-        if (_flow.Value is { } flow) { e.ParentAgent ??= flow.Parent; e.FlowId ??= flow.Id; }
+        if (_flow.Value is { } flow) { e.ParentAgent ??= flow.Parent; e.FlowId ??= flow.Id; e.Ancestors ??= flow.Ancestors; }
         Observed?.Invoke(e);
         Channel.Writer.TryWrite(e);
         Engine.Extensions.ExtensionHost.Publish(e);
@@ -119,7 +119,9 @@ public static class HookWorker
     /// <summary>Test seam: sees every enqueued event (after stamping). Null in production.</summary>
     internal static Action<HookEvent>? Observed;
 
-    private sealed record Flow(string? Parent, string Id);
+    // Ancestors: every agent above this flow (outer flows' ancestors, the agent running when it began, its parent),
+    // so a scope check sees the whole delegation chain, also for background jobs and nested delegations.
+    private sealed record Flow(string? Parent, string Id, IReadOnlyList<string> Ancestors);
     private static readonly AsyncLocal<Flow?> _flow = new();
 
     /// <summary>
@@ -130,9 +132,15 @@ public static class HookWorker
     public static IDisposable BeginFlow(string? parent, string id)
     {
         var prior = _flow.Value;
-        _flow.Value = new Flow(parent, id);
+        var ancestors = new List<string>(prior?.Ancestors ?? []);
+        foreach (var a in new[] { _agent.Value, parent })
+            if (!string.IsNullOrWhiteSpace(a) && !ancestors.Contains(a, StringComparer.OrdinalIgnoreCase)) ancestors.Add(a);
+        _flow.Value = new Flow(parent, id, ancestors);
         return new FlowScope(prior);
     }
+
+    /// <summary>Every agent above the current flow (delegators, outermost first; empty at the top level).</summary>
+    internal static IReadOnlyList<string> Ancestors() => _flow.Value?.Ancestors ?? [];
 
     private sealed class FlowScope(Flow? prior) : IDisposable
     {
@@ -512,6 +520,18 @@ public static class HookWorker
         }
     }
 
+    /// <summary>Waits for the hook process itself to exit. <see cref="Process.WaitForExitAsync"/> also waits for the
+    /// redirected output to reach EOF, which never happens while a background child the hook started still holds
+    /// the pipes (e.g. <c>notify &amp;</c>), so a finished blocking hook would be held until its timeout.</summary>
+    internal static async Task WaitForProcessExitAsync(Process process, CancellationToken ct)
+    {
+        var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        process.EnableRaisingEvents = true;
+        process.Exited += (_, _) => exited.TrySetResult();
+        if (process.HasExited) exited.TrySetResult();
+        await exited.Task.WaitAsync(ct).ConfigureAwait(false);
+    }
+
     private static async Task DispatchHook(HookConfig hook, string payload, CancellationToken ct)
     {
         Process? process = null;
@@ -535,7 +555,7 @@ public static class HookWorker
 
                 try
                 {
-                    await process.WaitForExitAsync(timeoutCts.Token);
+                    await WaitForProcessExitAsync(process, timeoutCts.Token);
                     ProcessCleanup.Instance.Untrack(process.Id);
 
                     if (process.ExitCode != 0)
@@ -554,7 +574,7 @@ public static class HookWorker
 
                 try
                 {
-                    await process.WaitForExitAsync(exitCheckCts.Token);
+                    await WaitForProcessExitAsync(process, exitCheckCts.Token);
                     ProcessCleanup.Instance.Untrack(process.Id);
 
                     if (process.ExitCode != 0)

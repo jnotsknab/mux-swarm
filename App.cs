@@ -21,7 +21,7 @@ internal class App
 {
     /// <summary>Product version string surfaced by <c>--version</c>, the splash, <c>/api/health</c> and the updater.
     /// A const so it can be read before <see cref="App"/> (and its config-loading static state) is touched.</summary>
-    public const string Version = "0.16.0-nightly.20261106";
+    public const string Version = "0.15.4";
     /// <summary>Local debug/build tag shown next to the version on the splash. Empty string = release (no tag rendered). Bump per local test build.</summary>
     public static readonly string DebugTag = "";
     
@@ -89,6 +89,8 @@ internal class App
     // v0.12.0 M6 Giga mode: a superset of /ultra that also grants dynamic orchestration tools
     // (spawn_team / run_team / write_workflow / run_workflow). Public so orchestrators + /api can read it.
     public static bool GigaMode = false;
+    // --mini: start in mini mode for this run (config "minimal" persists it; see MiniMode).
+    private static bool _cliMini;
     private static bool _gigaPriorPlan = false;
     private static bool _gigaPriorParaSub = false;
     private static bool _gigaPriorUltra = false;
@@ -347,6 +349,7 @@ internal class App
 
         args = MergeStartupArgs(Config.StartupArgs, args);
         var parsed = ParseArgs(args);
+        MiniMode.Enabled = _cliMini || Config.Minimal;   // after ParseArgs: --mini is set there
 
         // Auto-allow the workspace: add the resolved workspace root (the launch dir / @-index root,
         // possibly set by --workspace above) to the native Filesystem tools' AllowedPaths so the
@@ -700,6 +703,13 @@ internal class App
                 userInput = "/agent";
             }
 
+            // Mini mode is a single-agent harness: the multi-agent interfaces need orchestration tools it strips.
+            if (MiniMode.Enabled && MiniMode.BlocksCommand(userInput))
+            {
+                MuxConsole.WriteWarning($"'{userInput.Split(' ')[0]}' is not available in mini mode (single-agent only). Run /mini off first.");
+                continue;
+            }
+
             switch (userInput)
             {
                 case "/help":
@@ -782,6 +792,8 @@ internal class App
                         showToolResultCalls: _showToolCallResults,
                         shouldPlan: ShouldPlan,
                         chatClientFactory: modelId => CreateChatClient(modelId),
+                        // A /setmodel switch rebuilds the lead with this, keeping the /insight wrapper.
+                        leadClientFactory: modelId => CreateLeadChatClient(modelId),
                         teamScope: teamScope
                     );
                     } finally { ServeMode.ActiveMode = "interactive"; TeamController.Clear(); }
@@ -928,6 +940,7 @@ internal class App
                         allowSubAgents: AllowSubagents,
                         allowParallelSubAgents: AllowParallelSubAgents,
                         interactiveHandle: statelessHandle,
+                        leadClientFactory: modelId => CreateLeadChatClient(modelId),
                         deferMcp: true
                     );
                     await PumpSessionAsync(statelessHandle);
@@ -1308,6 +1321,10 @@ internal class App
                     Engine.Insight.InsightCommand.Run(userInput);
                     break;
 
+                case var mini when MiniCommand.Matches(mini):
+                    MiniCommand.Run(userInput);
+                    break;
+
                 case "/reloadskills":
                     CliCmdUtils.ReloadSkills();
                     break;
@@ -1337,8 +1354,7 @@ internal class App
                     break;
 
                 case "/sessions":
-                    // Alias of /history: the full-screen viewer in the TUI, the session list elsewhere.
-                    CliCmdUtils.HandleHistory();
+                    CliCmdUtils.ListSessions();
                     break;
 
                 case "/config":
@@ -1627,7 +1643,7 @@ internal class App
                         // no live session to act on. Warn that it needs an active session instead
                         // of the generic "unknown command", so the user knows to launch one first.
                         var menuCmd = userInput.Split(' ', 2)[0];
-                        if (TuiCommands.IsSessionNative(menuCmd))
+                        if (TuiCommands.IsAvailableInSession(menuCmd))
                             MuxConsole.WriteWarning($"'{menuCmd}' only runs inside an active session. Launch one first (e.g. /agent, /swarm, /teams).");
                         else
                         {
@@ -1733,6 +1749,7 @@ internal class App
                         allowSubAgents: AllowSubagents,
                         allowParallelSubAgents: AllowParallelSubAgents,
                         interactiveHandle: handle,
+                        leadClientFactory: modelId => CreateLeadChatClient(modelId),
                         deferMcp: true);
                     await handle.ChatTask;
                 }
@@ -2014,6 +2031,9 @@ internal class App
                 case "--plan":
                     ShouldPlan = true;
                     break;
+                case "--mini":
+                    _cliMini = true;
+                    break;
                 case "--ultra":
                 case "--ultraplan":
                     UltraMode = true;
@@ -2155,10 +2175,12 @@ internal class App
                         ? args[++i] : "all";
                     break;
                 case "--register":
+                    MuxConsole.EndQuietStartup();   // do-and-exit: show its result
                     ServiceRegistration.Register(args);
                     Environment.Exit(0);
                     break;
                 case "--remove":
+                    MuxConsole.EndQuietStartup();
                     ServiceRegistration.Remove();
                     Environment.Exit(0);
                     break;
@@ -2637,32 +2659,7 @@ internal class App
         {
             var apiKeyValue = Environment.GetEnvironmentVariable(provider.ApiKeyEnvVar);
             if (string.IsNullOrWhiteSpace(apiKeyValue))
-            {
-                MuxConsole.WriteWarning($"API key env var '{provider.ApiKeyEnvVar}' is not set.");
-
-                MuxConsole.WriteBody("You can:");
-                if (PlatformContext.IsWindows)
-                {
-                    MuxConsole.WriteMuted($"  1. Set permanently (PowerShell):  [Environment]::SetEnvironmentVariable(\"{provider.ApiKeyEnvVar}\", \"your-key\", \"User\")");
-                    MuxConsole.WriteMuted($"     Or (cmd):  setx {provider.ApiKeyEnvVar} \"your-key\"");
-                }
-                else
-                {
-                    MuxConsole.WriteMuted($"  1. Set permanently:  echo 'export {provider.ApiKeyEnvVar}=\"your-key\"' >> ~/.{(PlatformContext.IsMac ? "zshrc" : "bashrc")}");
-                }
-                MuxConsole.WriteBody("  2. Set it for this session only:");
-                var input = MuxConsole.Prompt("Paste API key (hidden) or press Enter if no key is necessary", secret: true);
-                if (!string.IsNullOrEmpty(input))
-                {
-                    Environment.SetEnvironmentVariable(provider.ApiKeyEnvVar, input, EnvironmentVariableTarget.Process);
-                    apiKeyValue = input;
-                    MuxConsole.WriteSuccess("API key set for this session.");
-                }
-                else
-                {
-                    MuxConsole.WriteWarning("No API key provided. LLM Invocations may fail unless no key is needed.");
-                }
-            }
+                PromptForApiKey(provider.ApiKeyEnvVar);
 
             // MuxConsole.WriteMuted($"API key: {MaskSecret(apiKeyValue)}");
         }
@@ -2673,6 +2670,39 @@ internal class App
         MuxConsole.WriteInfo($"Provider: {provider.Name}");
         MuxConsole.WriteInfo($"Endpoint: {normalizedEndpoint}");
         OtelLogger.Info($"Initialized LLM Provider: {provider.Name}, endpoint is {normalizedEndpoint}");
+    }
+
+    /// <summary>The missing-API-key prompt: how to set it, then a hidden prompt for this session. Shown in full even
+    /// during quiet startup (it is interactive); quiet startup resumes afterwards.</summary>
+    internal static void PromptForApiKey(string envVar)
+    {
+        // An interactive prompt: show every instruction line and the confirmation, then resume quiet startup.
+        bool quiet = MuxConsole.QuietStartup;
+        MuxConsole.EndQuietStartup();
+        MuxConsole.WriteWarning($"API key env var '{envVar}' is not set.");
+
+        MuxConsole.WriteBody("You can:");
+        if (PlatformContext.IsWindows)
+        {
+            MuxConsole.WriteMuted($"  1. Set permanently (PowerShell):  [Environment]::SetEnvironmentVariable(\"{envVar}\", \"your-key\", \"User\")");
+            MuxConsole.WriteMuted($"     Or (cmd):  setx {envVar} \"your-key\"");
+        }
+        else
+        {
+            MuxConsole.WriteMuted($"  1. Set permanently:  echo 'export {envVar}=\"your-key\"' >> ~/.{(PlatformContext.IsMac ? "zshrc" : "bashrc")}");
+        }
+        MuxConsole.WriteBody("  2. Set it for this session only:");
+        var input = MuxConsole.Prompt("Paste API key (hidden) or press Enter if no key is necessary", secret: true);
+        if (!string.IsNullOrEmpty(input))
+        {
+            Environment.SetEnvironmentVariable(envVar, input, EnvironmentVariableTarget.Process);
+            MuxConsole.WriteSuccess("API key set for this session.");
+        }
+        else
+        {
+            MuxConsole.WriteWarning("No API key provided. LLM Invocations may fail unless no key is needed.");
+        }
+        MuxConsole.QuietStartup = quiet;
     }
 
     private static string NormalizeOpenAiEndpoint(string endpoint)
@@ -2908,7 +2938,8 @@ internal class App
                 persistIntervalSeconds: parsed.PersistInterval,
                 sessionRetention: parsed.SessionRetention,
                 allowSubAgents: AllowSubagents,
-                allowParallelSubAgents: AllowParallelSubAgents
+                allowParallelSubAgents: AllowParallelSubAgents,
+                leadClientFactory: modelId => CreateLeadChatClient(modelId)
                 );
             return Environment.ExitCode;
         }

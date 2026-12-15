@@ -1155,6 +1155,16 @@ public static class CliCmdUtils
 
         MuxConsole.InputOverride = new FallbackReader("Begin onboarding.", MuxConsole.InputOverride);
 
+        var configured = App.SwarmConfig?.CompactionAgent?.AutoCompactTokenThreshold;
+        int? modelContext = null;
+        if (configured is not > 0)   // only the fallback needs the model's window (best effort, up to 10 s: unknown = 200k)
+            try
+            {
+                await MuxConsole.WithSpinnerAsync("Checking the model's context window", async () =>
+                    modelContext = (await ProviderModelCatalog.LoadContextLengthAsync(App.ActiveProvider, singleAgentModel, ct)).Tokens);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) { }
+
         await SingleAgentOrchestrator.ChatAgentAsync(
             client: chatClientFactory(singleAgentModel),
             ct,
@@ -1162,16 +1172,21 @@ public static class CliCmdUtils
             mcpTools: mcpTools,
             continuous: false,
             systemPromptOverride: resolvedPrompt,
-            autoCompactTokenThreshold: OnboardCompactThreshold(App.SwarmConfig?.CompactionAgent?.AutoCompactTokenThreshold)
+            autoCompactTokenThreshold: OnboardCompactThreshold(configured, modelContext)
         );
     }
 
     /// <summary>
     /// Context size at which the onboarding session auto-compacts: the user's
-    /// <c>compactionAgent.autoCompactTokenThreshold</c> when set, else 200k. Onboarding reads DOCS.md sections
-    /// and several config files in one session, so the general 80k fallback would compact it mid-setup.
+    /// <c>compactionAgent.autoCompactTokenThreshold</c> when set, else 200k capped at 80% of the model's context
+    /// window (<paramref name="modelContext"/>, when the provider reports it). Onboarding reads DOCS.md sections and
+    /// several config files in one session, so the general 80k fallback would compact it mid-setup; the cap leaves
+    /// headroom so a smaller model compacts before the provider rejects a request for its size.
     /// </summary>
-    internal static int OnboardCompactThreshold(int? configured) => configured is > 0 ? configured.Value : OnboardDefaultCompactThreshold;
+    internal static int OnboardCompactThreshold(int? configured, int? modelContext = null) =>
+        configured is > 0 ? configured.Value
+        : modelContext is > 0 ? Math.Min(OnboardDefaultCompactThreshold, (int)(modelContext.Value * 0.8))
+        : OnboardDefaultCompactThreshold;
 
     /// <summary>Onboarding's auto-compact threshold when the user has not set one.</summary>
     internal const int OnboardDefaultCompactThreshold = 200_000;
@@ -1195,7 +1210,14 @@ public static class CliCmdUtils
             MuxConsole.WriteMuted("Undo cancelled.");
             return;
         }
-        var restored = OnboardSnapshot.Restore(latest);
+        IReadOnlyList<string> restored;
+        try { restored = OnboardSnapshot.Restore(latest); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A locked or unreadable file must not take Mux down; files restored before it stay restored.
+            MuxConsole.WriteError($"Could not restore from {latest}: {ex.Message}. Close whatever holds the file and run /onboard undo again.");
+            return;
+        }
         MuxConsole.WriteSuccess($"Restored {restored.Count} file(s) from {latest}.");
         MuxConsole.WriteMuted("Run /refresh (or restart Mux) to load the restored config.");
     }
@@ -1209,6 +1231,12 @@ public static class CliCmdUtils
     {
         string path = Tui.KeyBinds.FilePath;
         bool init = sub == "init";
+        if (sub == "" && MuxConsole.CanUseSettingsPicker)
+        {
+            // The panel saves its complete set: start from the file as it is now, so hand edits made since the
+            // last load are shown (and kept) instead of being overwritten by F4.
+            foreach (var warning in Tui.KeyBinds.Load()) MuxConsole.WriteWarning(warning);
+        }
         var panel = new Tui.KeybindsPanelView();
         if (sub == "" && MuxConsole.TryKeybindsPanel(panel, out bool saved))
         {
@@ -1223,7 +1251,7 @@ public static class CliCmdUtils
         }
         if (init)
         {
-            if (File.Exists(path)) { MuxConsole.WriteWarning($"{path} already exists; edit it, then run /keybinds."); return; }
+            if (File.Exists(path)) { MuxConsole.WriteWarning($"{path} already exists; edit it, then run /keybinds reload."); return; }
             try { File.WriteAllText(path, Tui.KeyBinds.DefaultJson() + Environment.NewLine); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { MuxConsole.WriteError($"Could not write {path}: {ex.Message}"); return; }
             MuxConsole.WriteSuccess($"Wrote {path}");
@@ -2159,7 +2187,11 @@ public static class CliCmdUtils
             return;
         }
         // Already in effect (from your config or an extension; also Esc on the picker): change nothing.
-        if (pick == active || !Extensions.LayoutCommand.Apply(App.Config.Console, pick)) { MuxConsole.WriteMuted($"Layout is already {pick}."); return; }
+        if (pick == active || !Extensions.LayoutCommand.Apply(App.Config.Console, pick, Extensions.LayoutCommand.ExtensionShape()))
+        {
+            MuxConsole.WriteMuted($"Layout is already {pick}.");
+            return;
+        }
         try { Common.SaveConfig(App.Config); }
         catch (Exception ex) { MuxConsole.WriteWarning($"Layout changed for this session, but config.json could not be saved: {ex.Message}"); }
         App.LoadExtensions(announce: false, quiet: true);   // re-applies console.tui over the extensions

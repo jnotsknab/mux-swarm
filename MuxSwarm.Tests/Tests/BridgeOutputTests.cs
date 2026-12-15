@@ -5,8 +5,9 @@ using Xunit;
 
 namespace MuxSwarm.Tests.Tests;
 
-// What a daemon bridge process writes must not print into the TUI (it clobbered the transcript): it goes to the
-// runtime log shown by /logs, at the level the line carries. Only a new pairing code is shown, once.
+// What a daemon bridge process writes must not print into the TUI (it clobbered the transcript) and must not be
+// persisted (bridges log chat details): it goes to the in-memory notice log /logs shows, at the level the line
+// carries. Only a new pairing code is shown, once.
 // Console state (StdioMode + Console.Out) and the trace store are process-global, hence ConsoleState.
 [Collection("ConsoleState")]
 public sealed class BridgeOutputTests : IDisposable
@@ -32,11 +33,11 @@ public sealed class BridgeOutputTests : IDisposable
         try { Directory.Delete(_dir, true); } catch { }
     }
 
-    private IReadOnlyList<TraceStore.Rec> Logs(string id) =>
-        TraceStore.ListLogs(100).Where(r => (r.Text ?? "").Contains($"[Bridge:{id}]")).ToList();
+    private static List<(string Level, string Text)> Logs(string id) =>
+        MuxConsole.NoticeLog.Where(n => n.Text.Contains($"[Bridge:{id}]")).Select(n => (n.Level, n.Text)).ToList();
 
     [Fact]
-    public void BridgeOutput_GoesToTheRuntimeLog_NotTheScreen()
+    public void BridgeOutput_GoesToTheNoticeLog_NotTheScreen_NorToDisk()
     {
         string id = "tg-" + Guid.NewGuid().ToString("N")[..6];
         DaemonRunner.HandleBridgeLine(id, "2026-10-28 01:01:50,850 [INFO] connected to Mux", isStderr: true);
@@ -47,7 +48,8 @@ public sealed class BridgeOutputTests : IDisposable
         DaemonRunner.HandleBridgeLine(id, "   ", isStderr: true);
 
         Assert.Equal("", _screen.ToString());                      // nothing reached the transcript
-        var levels = Logs(id).OrderBy(r => r.TsUtc).Select(r => (r.Level, (r.Text ?? "").Split("] ", 2)[1])).ToList();
+        Assert.DoesNotContain(TraceStore.ListLogs(100), r => (r.Text ?? "").Contains($"[Bridge:{id}]"));   // nothing persisted
+        var levels = Logs(id).Select(r => (r.Level, r.Text.Split("] ", 2)[1])).ToList();
         Assert.Equal(5, levels.Count);
         Assert.Contains(("info", "2026-10-28 01:01:50,850 [INFO] connected to Mux"), levels);
         Assert.Contains(("warn", "2026-10-28 01:01:51,000 [WARNING] Mux connection error: refused"), levels);

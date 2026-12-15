@@ -71,6 +71,33 @@ public class WebUiSessionsComposerTests
     }
 
     [Fact]
+    public void Resume_RedrawsOncePerPage_NotOnEverySocketReconnect()
+    {
+        // The server re-sends its recent broadcast lines (incl. the /resume echo) to every new socket.
+        int a = Html.IndexOf("function replay(n){", StringComparison.Ordinal);
+        int b = Html.IndexOf("sessionJson(n)", a, StringComparison.Ordinal);
+        Assert.True(a > 0 && b > a);
+        Assert.Contains(".mux-replay[data-session=\"' + CSS.escape(n) + '\"]')) return;", Html[a..b]);
+    }
+
+    [Fact]
+    public void Resume_OnlyForSessionsTheEngineCanResume()
+    {
+        // /api/sessions lists every saved session, but /resume only accepts single-agent ones (the `resumable`
+        // flag uses the engine's own rule). The rail must not send /resume for others, and an echoed /resume
+        // (rail or typed) must not draw saved history + the "Resumed" divider unless the session is resumable.
+        Assert.Contains("fetch(apiUrl('/api/sessions/' + encodeURIComponent(n)))", Html);
+        Assert.Contains("return !!(d && d.resumable);", Html);
+        int r = Html.IndexOf("function resume(n){", StringComparison.Ordinal);
+        Assert.True(r > 0);
+        Assert.Contains("resumable(n).then(function(ok){", Html[r..Html.IndexOf("sv.addEventListener('click'", r, StringComparison.Ordinal)]);
+        int a = Html.IndexOf("function replay(n){", StringComparison.Ordinal);
+        var replay = Html[a..Html.IndexOf("// ── Composer: effort chip", a, StringComparison.Ordinal)];
+        Assert.Contains("Promise.all([resumable(n), sessionJson(n)])", replay);
+        Assert.True(replay.IndexOf("if (!ok || !msgs.length) { box.remove(); return; }", StringComparison.Ordinal) < replay.IndexOf("Resumed \\u00b7", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Composer_Collapses_AndComesBackForQuestions()
     {
         Assert.Contains("document.body.classList.toggle('mux-composer-collapsed', cst.collapsed);", Html);

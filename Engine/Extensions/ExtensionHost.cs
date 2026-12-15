@@ -13,6 +13,16 @@ internal static class ExtensionHost
     /// <summary>The running extension processes.</summary>
     internal static IReadOnlyList<ExtensionProcess> Running => _running;
 
+    // Intercept rules of the processes a Restart stopped, until the new set is installed; null otherwise.
+    private static volatile (string Name, IReadOnlyList<InterceptRule> Rules)[]? _restarting;
+
+    /// <summary>While a <see cref="Restart"/> runs: the stopped processes' intercept rules. Tool calls in that
+    /// window resolve them like a dead process (each rule's <c>onTimeout</c>), so a deny guard never lapses.</summary>
+    internal static IReadOnlyList<(string Name, IReadOnlyList<InterceptRule> Rules)>? Restarting => _restarting;
+
+    /// <summary>Test seam: runs inside <see cref="Restart"/> after the old processes stop, before new ones start.</summary>
+    internal static Action? BeforeStart;
+
     /// <summary>
     /// Stop every running process, then start the trusted process extensions in
     /// <paramref name="extensions"/>. Returns problems (untrusted, failed to start).
@@ -23,7 +33,16 @@ internal static class ExtensionHost
     internal static IReadOnlyList<string> Restart(IReadOnlyList<ExtensionRegistry.Extension> extensions, ICollection<string> trusted,
         ICollection<string>? unsandboxed = null, SandboxConfig? sandbox = null, IReadOnlyDictionary<string, List<string>>? scopes = null)
     {
+        _restarting = [.. _running.Where(p => p.Intercepts.Count > 0).Select(p => (p.Name, p.Intercepts))];
+        try { return StartAll(extensions, trusted, unsandboxed, sandbox, scopes); }
+        finally { _restarting = null; }
+    }
+
+    private static IReadOnlyList<string> StartAll(IReadOnlyList<ExtensionRegistry.Extension> extensions, ICollection<string> trusted,
+        ICollection<string>? unsandboxed, SandboxConfig? sandbox, IReadOnlyDictionary<string, List<string>>? scopes)
+    {
         StopAll();
+        BeforeStart?.Invoke();
         NativeTools.SandboxSpec? spec = null;
         string? sandboxError = null;
         if (sandbox is not null)
@@ -79,7 +98,7 @@ internal static class ExtensionHost
         var running = _running;
         if (running.Length == 0) return;
         foreach (var p in running)
-            if (p.Wants(e.Event) && p.InScope(e.Agent, e.ParentAgent)) p.PostEvent(e);
+            if (p.Wants(e.Event) && p.InScope(e.Agent, e.ParentAgent, e.Ancestors)) p.PostEvent(e);
     }
 
     /// <summary>The agents <paramref name="extension"/> is limited to, or null when it is not scoped (or the list is empty).</summary>

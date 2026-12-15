@@ -37,6 +37,21 @@ public class LeadClientSteerTests
         Assert.Contains("leadClientFactory: modelId => CreateAgentLeadClient(modelId)", call);
     }
 
+    [Fact]
+    public void EveryLeadLaunch_PassesTheFactoryOfItsOwnClient_ForModelSwitches()
+    {
+        // A /setmodel switch rebuilds the lead with leadClientFactory; without it the lead falls back to the plain
+        // client and loses its wrappers (the /insight line for /teams, /stateless, ACP and --agent).
+        string app = File.ReadAllText(Path.Combine(SourceRoot(), "App.cs")).Replace("\r\n", "\n");
+        var launches = System.Text.RegularExpressions.Regex.Matches(app, @"client:\s*(CreateLeadChatClient|CreateAgentLeadClient)\(");
+        Assert.True(launches.Count >= 6);
+        foreach (System.Text.RegularExpressions.Match m in launches)
+        {
+            string call = app[m.Index..app.IndexOf(");", m.Index, StringComparison.Ordinal)];
+            Assert.Contains($"leadClientFactory: modelId => {m.Groups[1].Value}(modelId)", call);
+        }
+    }
+
     private static string SourceRoot([System.Runtime.CompilerServices.CallerFilePath] string path = "")
         => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, "..", ".."));
 }

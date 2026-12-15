@@ -8,6 +8,7 @@ namespace MuxSwarm.Engine;
 internal static class OnboardSnapshot
 {
     internal const string Prefix = ".onboard-backup-";
+    private const string Manifest = "manifest.tsv";
 
     /// <summary>Files covered: the two config files and the two memory files. Missing ones are skipped.</summary>
     internal static IReadOnlyList<string> Files(string configPath, string swarmPath, string contextDir) =>
@@ -23,21 +24,30 @@ internal static class OnboardSnapshot
         if (present.Count == 0) return null;
         var dir = Path.Combine(backupRoot, Prefix + utcNow.ToString("yyyyMMdd-HHmmss-fff"));
         Directory.CreateDirectory(dir);
-        var manifest = new List<string>();
-        for (int i = 0; i < present.Count; i++)
+        try
         {
-            var copyName = $"{i}-{Path.GetFileName(present[i])}";
-            File.Copy(present[i], Path.Combine(dir, copyName), overwrite: false);
-            manifest.Add(copyName + "\t" + Path.GetFullPath(present[i]));
+            var manifest = new List<string>();
+            for (int i = 0; i < present.Count; i++)
+            {
+                var copyName = $"{i}-{Path.GetFileName(present[i])}";
+                File.Copy(present[i], Path.Combine(dir, copyName), overwrite: false);
+                manifest.Add(copyName + "\t" + Path.GetFullPath(present[i]));
+            }
+            File.WriteAllLines(Path.Combine(dir, Manifest), manifest);   // written last: a folder with it is complete
         }
-        File.WriteAllLines(Path.Combine(dir, "manifest.tsv"), manifest);
+        catch
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { /* best effort; Latest skips it anyway */ }
+            throw;
+        }
         return dir;
     }
 
-    /// <summary>The newest backup folder under <paramref name="backupRoot"/>, or null.</summary>
+    /// <summary>The newest complete backup folder (one with a manifest) under <paramref name="backupRoot"/>, or null.</summary>
     internal static string? Latest(string backupRoot) =>
         Directory.Exists(backupRoot)
-            ? Directory.GetDirectories(backupRoot, Prefix + "*").OrderByDescending(Path.GetFileName, StringComparer.Ordinal).FirstOrDefault()
+            ? Directory.GetDirectories(backupRoot, Prefix + "*").Where(d => File.Exists(Path.Combine(d, Manifest)))
+                .OrderByDescending(Path.GetFileName, StringComparer.Ordinal).FirstOrDefault()
             : null;
 
     /// <summary>
@@ -47,7 +57,7 @@ internal static class OnboardSnapshot
     internal static IReadOnlyList<string> Restore(string backupDir)
     {
         var restored = new List<string>();
-        foreach (var line in File.ReadAllLines(Path.Combine(backupDir, "manifest.tsv")))
+        foreach (var line in File.ReadAllLines(Path.Combine(backupDir, Manifest)))
         {
             var tab = line.IndexOf('\t');
             if (tab <= 0) continue;

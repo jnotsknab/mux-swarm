@@ -1,4 +1,4 @@
-using MuxSwarm.Engine;
+﻿using MuxSwarm.Engine;
 using Xunit;
 
 namespace MuxSwarm.Tests.Tests;
@@ -78,6 +78,16 @@ public sealed class OnboardSnapshotTests : IDisposable
     public void OnboardSession_CompactsAt200k_UnlessTheUserSetAThreshold(int? configured, int expected) =>
         Assert.Equal(expected, CliCmdUtils.OnboardCompactThreshold(configured));   // the general fallback is 80k
 
+    [Theory]
+    [InlineData(null, 128_000, 102_400)]      // a smaller model: compact at 80% of its window, before it is full
+    [InlineData(null, 64_000, 51_200)]
+    [InlineData(null, 1_000_000, 200_000)]    // a bigger model: still 200k
+    [InlineData(null, 250_000, 200_000)]      // 80% of 250k is above 200k: 200k
+    [InlineData(null, null, 200_000)]         // window unknown: 200k
+    [InlineData(80_000, 64_000, 80_000)]      // the user's own threshold always wins
+    public void OnboardFallback_IsCappedAtTheModelsContextWindow(int? configured, int? modelContext, int expected) =>
+        Assert.Equal(expected, CliCmdUtils.OnboardCompactThreshold(configured, modelContext));
+
     [Fact]
     public void OnboardSession_HasTheNormalTurnBudget() =>
         Assert.True(CliCmdUtils.OnboardMaxIterations >= 15);   // 3 ended onboarding mid-setup
@@ -101,5 +111,26 @@ public sealed class OnboardSnapshotTests : IDisposable
     {
         var resolved = TokenInjector.InjectTokens("read {{paths.docs}}");
         Assert.Equal("read " + Path.Combine(PlatformContext.ContextDirectory, "DOCS.md"), resolved);
+    }
+
+    [Fact]
+    public void AFailedBackup_LeavesNothing_AndUndoUsesTheLastCompleteOne()
+    {
+        File.WriteAllText(Cfg, "good");
+        var good = OnboardSnapshot.Take(OnboardSnapshot.Files(Cfg, Swarm, Ctx), BackupRoot, new DateTime(2026, 10, 27, 0, 0, 0, DateTimeKind.Utc));
+
+        // A later backup fails mid-copy (here: its first copy target already exists).
+        var when = new DateTime(2026, 10, 28, 0, 0, 0, DateTimeKind.Utc);
+        var failing = Path.Combine(BackupRoot, OnboardSnapshot.Prefix + when.ToString("yyyyMMdd-HHmmss-fff"));
+        Directory.CreateDirectory(failing);
+        File.WriteAllText(Path.Combine(failing, "0-Config.json"), "in the way");
+        Assert.ThrowsAny<IOException>(() => OnboardSnapshot.Take(OnboardSnapshot.Files(Cfg, Swarm, Ctx), BackupRoot, when));
+        Assert.False(Directory.Exists(failing));                       // the partial folder is removed
+
+        // Even a manifest-less folder left by a crash is never picked.
+        var crashed = Path.Combine(BackupRoot, OnboardSnapshot.Prefix + "20261029-000000-000");
+        Directory.CreateDirectory(crashed);
+        File.WriteAllText(Path.Combine(crashed, "0-Config.json"), "partial");
+        Assert.Equal(good, OnboardSnapshot.Latest(BackupRoot));
     }
 }

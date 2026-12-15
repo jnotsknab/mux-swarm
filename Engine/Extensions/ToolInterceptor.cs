@@ -27,10 +27,18 @@ internal static class ToolInterceptor
         // Who is calling: lets an extension apply per-agent rules (null when not known). A scoped extension
         // (extensions.agents) only gates its agents' calls; an unknown caller still goes through it.
         var (agent, parentAgent, flowId) = State.HookWorker.Caller();
+        // Exited processes stay in the chain: their requests return no answer, so each rule's onTimeout
+        // applies (a crashed deny guard keeps blocking until /refresh instead of silently letting calls through).
         var chain = ExtensionHost.Running
-            .Where(p => p.IsRunning && p.InScope(agent, parentAgent))
+            .Where(p => p.InScope(agent, parentAgent, State.HookWorker.Ancestors()))
             .SelectMany(p => p.Intercepts.Where(i => i.Matches(tool)).Select(i => (Process: p, Rule: i)))
             .ToList();
+        // During /refresh the old guards are stopped and the new ones not started yet: apply each stopped
+        // rule's onTimeout, exactly as for a dead process, so a deny guard has no gap.
+        foreach (var (name, rules) in ExtensionHost.Restarting ?? [])
+            foreach (var rule in rules.Where(r => r.Before && r.Matches(tool)))
+                if (Decide(default, rule, out var why, out _) == Decision.Deny)
+                    return $"[BLOCKED by extension {name}] {why}";
         if (chain.Count == 0) return await context.Function.InvokeAsync(context.Arguments, ct);
 
         foreach (var (process, rule) in chain.Where(c => c.Rule.Before))

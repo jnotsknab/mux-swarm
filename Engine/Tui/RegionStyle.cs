@@ -102,6 +102,7 @@ internal static class RegionStyle
         ["footer.separator"] = "|", ["footer.rule"] = "-", ["input.prompt"] = ">", ["input.continuation"] = "|", ["input.rail"] = "|",
         ["palette.selected"] = ">", ["palette.titleMark"] = "|", ["palette.up"] = "^", ["palette.down"] = "v",
         ["modal.title"] = ">", ["modal.selected"] = ">", ["modal.checked"] = "*", ["modal.unchecked"] = "o", ["panel.rule"] = "-", ["panel.bar"] = "|", ["block.rail"] = "|",
+        ["compose.rule"] = "-", ["compose.capLeft"] = "[", ["compose.capRight"] = "]", ["compose.rail"] = "|", ["compose.border"] = "ascii",
     };
 
     /// <summary>Section names a <c>splash.layout</c> row may place (see the splash docs in DOCS.md).</summary>
@@ -143,9 +144,11 @@ internal static class RegionStyle
         Interlocked.Increment(ref _version);
     }
 
-    /// <summary>Overridden glyphs that lead a transcript row (bars and marks), for clipboard and hang-indent rules.</summary>
+    /// <summary>Overridden glyphs that lead a transcript row (bars and marks), for clipboard and hang-indent rules.
+    /// Plain-ASCII glyphs (the <c>ascii</c> set, or a key set to <c>|</c>, <c>&gt;</c>, ...) are left out: they look
+    /// like ordinary text (quotes, prompts, diff lines, bullets), so copy must not strip them.</summary>
     internal static IEnumerable<string> LeadGlyphs(params string[] keys) =>
-        keys.Where(_overrides.ContainsKey).Select(Raw);
+        keys.Where(_overrides.ContainsKey).Select(Raw).Where(g => g.Any(c => c > '\x7f'));
 
     /// <summary>True when an extension (or a glyph set) overrides <paramref name="key"/>.</summary>
     internal static bool IsSet(string key) => _overrides.ContainsKey(key);

@@ -4,6 +4,7 @@ using Xunit;
 namespace MuxSwarm.Tests.Tests;
 
 /// <summary>/api/status names the active single agent + model; the web picker reflects it.</summary>
+[Collection("ConsoleState")]   // assigns the process-wide SingleAgentOrchestrator.AgentDef
 public class WebUiActiveAgentTests
 {
     private static readonly string Html = File.ReadAllText(Path.Combine(RepoRoot(), "Runtime", "mux-web-app", "index.html"));

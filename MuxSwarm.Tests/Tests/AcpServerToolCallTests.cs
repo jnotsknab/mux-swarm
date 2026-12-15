@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -25,6 +25,7 @@ public class AcpServerToolCallTests
     {
         private readonly TextWriter _prevOut = Console.Out;
         private readonly StringWriter _out = new();
+        private readonly TextWriter _syncOut;   // TextWriter.Synchronized locks on itself
         private readonly SemaphoreSlim _turnDone = new(0);
         private readonly AcpServer _server;
         public AcpServer Server => _server;
@@ -36,7 +37,8 @@ public class AcpServerToolCallTests
 
         public Harness()
         {
-            Console.SetOut(TextWriter.Synchronized(_out));
+            _syncOut = TextWriter.Synchronized(_out);
+            Console.SetOut(_syncOut);
             _server = new AcpServer("test", async (reader, resume) =>
             {
                 _reader = reader;
@@ -75,11 +77,16 @@ public class AcpServerToolCallTests
                 Thread.Sleep(10);
         }
 
-        public List<JsonElement> Messages() =>
-            // Console.Out is process-global; tests in other collections may write to it in parallel.
-            _out.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries)
+        public List<JsonElement> Messages()
+        {
+            // Console.Out is process-global; tests in other collections may write to it in parallel. Snapshot under
+            // the synchronized writer's own lock: StringBuilder.ToString races a concurrent append otherwise.
+            string text;
+            lock (_syncOut) text = _out.ToString();
+            return text.Split('\n', StringSplitOptions.RemoveEmptyEntries)
                 .Where(l => l.StartsWith("{\"jsonrpc\""))
                 .Select(l => JsonDocument.Parse(l).RootElement.Clone()).ToList();
+        }
 
         public List<JsonElement> Updates() =>
             Messages().Where(m => m.TryGetProperty("method", out var me) && me.GetString() == "session/update")
@@ -257,6 +264,19 @@ public class AcpServerToolCallTests
         WaitPermissionRequest(h);
         h.Send("""{"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"x"}}""");
         Assert.True(task.Wait(5000), "session/cancel must release the pending ask");
+        Assert.Contains("cancelled", task.Result);
+        h.EndTurn();
+    }
+
+    [Fact]
+    public void AskUser_Released_By_SessionClose()
+    {
+        using var h = new Harness();
+        h.StartTurn();
+        var task = Ask(h, "Go?", "confirm", Array.Empty<string>());
+        WaitPermissionRequest(h);
+        h.Send("""{"jsonrpc":"2.0","id":77,"method":"session/close","params":{"sessionId":"x"}}""");
+        Assert.True(task.Wait(5000), "session/close must release the pending ask");
         Assert.Contains("cancelled", task.Result);
         h.EndTurn();
     }

@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Text.Json;
 using System.Threading.Channels;
 
@@ -39,14 +39,17 @@ internal sealed class ExtensionProcess : IDisposable
     /// <summary>True until the process exits or is disposed.</summary>
     internal bool IsRunning { get; private set; } = true;
 
+    /// <summary>Receives <c>command/output</c> text while an extension command runs; null otherwise.</summary>
+    internal volatile Action<string>? CommandOutput;
+
+    /// <summary>OS process id (diagnostics and tests).</summary>
+    internal int ProcessId => _process.Id;
+
     /// <summary>Tool-call interceptors this process serves (from its manifest).</summary>
     internal IReadOnlyList<InterceptRule> Intercepts { get; }
 
     /// <summary>Where the process runs: <c>host</c>, or the sandbox backend name (e.g. <c>bwrap</c>, <c>docker</c>).</summary>
     internal string Isolation { get; }
-
-    /// <summary>Receives <c>command/output</c> text while an extension command runs; null otherwise.</summary>
-    internal volatile Action<string>? CommandOutput;
 
     private ExtensionProcess(string name, Process process, IEnumerable<string> events, NativeTools.ISessionSandbox? sandbox, string isolation,
         IReadOnlyList<InterceptRule> intercepts)
@@ -104,7 +107,7 @@ internal sealed class ExtensionProcess : IDisposable
         // dir = the extension folder as the process sees it; dataDir = where it may write (sandboxed only).
         string seenDir = sandbox is { Kind: NativeTools.SandboxKind.Oci or NativeTools.SandboxKind.Sbx } ? GuestExtensionDir : dir;
         string? dataDir = sandbox is null ? null
-            : sandbox.Kind is NativeTools.SandboxKind.Oci or NativeTools.SandboxKind.Sbx ? NativeTools.OciSandbox.GuestWorkDir : workDir;
+            : sandbox.Kind is NativeTools.SandboxKind.Oci or NativeTools.SandboxKind.Sbx ? NativeTools.OciSandbox.GuestWorkDir : DataDirectory(name);
         ext.Notify("initialize", new { protocolVersion = ProtocolVersion, muxVersion = App.Version, name, dir = seenDir, dataDir });
         return ext;
     }
@@ -114,7 +117,7 @@ internal sealed class ExtensionProcess : IDisposable
 
     /// <summary>
     /// The private writable folder of a sandboxed extension: <c>&lt;local data&gt;/Mux-Swarm/extensions/&lt;name&gt;</c>
-    /// (<c>%LOCALAPPDATA%</c> on Windows, <c>~/.local/share</c> elsewhere). Its working directory in the sandbox.
+    /// (<c>%LOCALAPPDATA%</c> on Windows, <c>~/.local/share</c> elsewhere), sent as <c>dataDir</c> in <c>initialize</c>.
     /// </summary>
     internal static string DataDirectory(string name)
     {
@@ -125,9 +128,10 @@ internal sealed class ExtensionProcess : IDisposable
     }
 
     /// <summary>
-    /// How to start the process. Host: the command itself in the extension folder (args via
-    /// ArgumentList, <c>Args</c> null). Sandboxed: the extension folder is read-only and the process
-    /// works in its private <see cref="DataDirectory"/>. Wrapper backends (bwrap, firejail,
+    /// How to start the process. It always starts in the extension folder, so relative paths in the
+    /// manifest (e.g. <c>main.py</c>) resolve there. Host: the command itself (args via ArgumentList,
+    /// <c>Args</c> null). Sandboxed: the extension folder is read-only and the process may write only its
+    /// private <see cref="DataDirectory"/>. Wrapper backends (bwrap, firejail,
     /// sandbox-exec) wrap the command; container/microVM backends get a dedicated sandbox for this
     /// extension (data dir at /work, extension folder at <see cref="GuestExtensionDir"/>, plus the usual
     /// allowed-path mounts) and <c>exec -i</c> into it. A custom backend needs <c>sandbox.replStdio</c>.
@@ -144,14 +148,14 @@ internal sealed class ExtensionProcess : IDisposable
         {
             case NativeTools.SandboxKind.Wrapper:
             {
-                var (file, wrapped) = NativeTools.SandboxBackend.WrapProcess(sandbox, argv, data, [dir]);
-                return (file, wrapped, data, null);
+                var (file, wrapped) = NativeTools.SandboxBackend.WrapProcess(sandbox, argv, data, [dir], chdir: dir);
+                return (file, wrapped, dir, null);
             }
             case NativeTools.SandboxKind.Custom when sandbox.CustomReplStdio:
             {
                 var (file, wrapped) = NativeTools.SandboxBackend.WrapShellCommand(sandbox,
                     string.Join(' ', argv.Select(NativeTools.SandboxBackend.ArgvToken)), data);
-                return (file, wrapped, data, null);
+                return (file, wrapped, dir, null);   // the template runs from the extension folder; {workdir} = data dir
             }
             case NativeTools.SandboxKind.Custom:
                 throw new NativeTools.SandboxException("the custom sandbox backend cannot host a long-running stdio process; " +
@@ -168,8 +172,8 @@ internal sealed class ExtensionProcess : IDisposable
                 try
                 {
                     session.EnsureStarted();
-                    var (file, exec) = session.ExecInteractive(argv.Select(Guest).ToList());
-                    return (file, exec, data, session);
+                    var (file, exec) = session.ExecInteractive(argv.Select(Guest).ToList(), GuestExtensionDir);
+                    return (file, exec, dir, session);
                 }
                 catch { session.Dispose(); throw; }
             }
@@ -185,15 +189,17 @@ internal sealed class ExtensionProcess : IDisposable
     internal IReadOnlySet<string>? Scope { get; set; }
 
     /// <summary>
-    /// True when work by <paramref name="agent"/> (delegated by <paramref name="parentAgent"/>) concerns this
-    /// process: unscoped, or either name is in <see cref="Scope"/>. An unknown caller (both null) counts as in
-    /// scope, so a scoped gate never silently skips a call it cannot attribute.
+    /// True when work by <paramref name="agent"/> (delegated by <paramref name="parentAgent"/>, below
+    /// <paramref name="ancestors"/>) concerns this process: unscoped, or any of those names is in <see cref="Scope"/>,
+    /// so sub-agents at any depth and background jobs of a scoped agent stay in scope. An unknown caller (no names)
+    /// counts as in scope, so a scoped gate never silently skips a call it cannot attribute.
     /// </summary>
-    internal bool InScope(string? agent, string? parentAgent) =>
+    internal bool InScope(string? agent, string? parentAgent, IReadOnlyList<string>? ancestors = null) =>
         Scope is null
-        || (agent is null && parentAgent is null)
+        || (agent is null && parentAgent is null && ancestors is not { Count: > 0 })
         || (agent is not null && Scope.Contains(agent))
-        || (parentAgent is not null && Scope.Contains(parentAgent));
+        || (parentAgent is not null && Scope.Contains(parentAgent))
+        || (ancestors?.Any(Scope.Contains) ?? false);
 
     /// <summary>Queue an <c>event</c> notification. Dropped (never blocks) when the queue is full.</summary>
     internal void PostEvent(HookEvent e) => _outbox.Writer.TryWrite(Message("event", e, id: null));
@@ -270,13 +276,19 @@ internal sealed class ExtensionProcess : IDisposable
     /// </summary>
     private void OnMessage(JsonElement msg)
     {
+        // Stopped (Dispose ran): ignore late messages, or a chip set while the process winds down
+        // would come back after Dispose cleared it and never go away.
+        if (!IsRunning) return;
         if (msg.ValueKind != JsonValueKind.Object || !msg.TryGetProperty("method", out var m) || m.ValueKind != JsonValueKind.String) return;
         msg.TryGetProperty("params", out var p);
         if (msg.TryGetProperty("id", out var reqId))
         {
             // Never handled on the stdout reader: a handler may wait on the console lock.
             var (id, method, args) = (reqId.Clone(), m.GetString()!, p.ValueKind == JsonValueKind.Undefined ? default : p.Clone());
-            _ = Task.Run(() => Respond(id, ExtensionHostApi.Handle(Name, method, args)));
+            // prompt/submit and command/run only queue a line: handle them here, in arrival order, so
+            // back-to-back requests reach the session in the order the extension sent them.
+            if (method is "prompt/submit" or "command/run") Respond(id, ExtensionHostApi.Handle(Name, method, args));
+            else _ = Task.Run(() => Respond(id, ExtensionHostApi.Handle(Name, method, args)));
             return;
         }
         string? Str(string key) => p.ValueKind == JsonValueKind.Object && p.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
@@ -341,9 +353,12 @@ internal sealed class ExtensionProcess : IDisposable
         ExtensionPanels.CloseAll(Name);
         _outbox.Writer.TryComplete();
         _rpc.CancelAll();
+        // Close stdin on its own: it throws when a write to a process that stopped reading is in flight,
+        // and that must not skip the wait/kill below (the process would outlive /refresh).
+        try { _process.StandardInput.Close(); }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException) { }
         try
         {
-            _process.StandardInput.Close();
             if (!_process.WaitForExit(2000)) _process.Kill(entireProcessTree: true);
             ProcessCleanup.Instance.Untrack(_process.Id);
         }

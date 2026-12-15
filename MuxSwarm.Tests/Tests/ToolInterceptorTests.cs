@@ -162,6 +162,43 @@ public sealed class ToolInterceptorTests : IDisposable
     }
 
     [Fact]
+    public async Task DeadGuardProcess_AppliesOnTimeout_DenyBlocks_AllowRuns()
+    {
+        StartGuard(Rule("guarded", deny: true), Rule("open"));
+        var guard = Assert.Single(ExtensionHost.Running);
+        System.Diagnostics.Process.GetProcessById(guard.ProcessId).Kill();
+        for (int i = 0; i < 50 && guard.IsRunning; i++) await Task.Delay(100);
+        Assert.False(guard.IsRunning);
+
+        int runs = 0;
+        var guarded = AIFunctionFactory.Create(() => { runs++; return "ran"; }, "guarded");
+        Assert.StartsWith("[BLOCKED by extension guard]", (await Invoke(guarded))?.ToString());   // fails closed
+        Assert.Equal(0, runs);
+        Assert.Equal("ran", (await Invoke(AIFunctionFactory.Create(() => "ran", "open")))?.ToString());
+    }
+
+    [Fact]
+    public async Task Restart_InFlight_StoppedDenyGuardStillBlocks()
+    {
+        StartGuard(Rule("guarded", deny: true));
+        var ext = new ExtensionRegistry.Extension("guard", null, null, _dir, [])
+        {
+            Process = new ExtensionProcessSpec { Command = Python, Args = ["-u", "guard.py"] },
+            Intercepts = [Rule("guarded", deny: true)],
+        };
+        int runs = 0;
+        var guarded = AIFunctionFactory.Create(() => { runs++; return "ran"; }, "guarded");
+        object? during = null;
+        ExtensionHost.BeforeStart = () => during = Invoke(guarded).GetAwaiter().GetResult();   // old stopped, new not started
+        try { Assert.Empty(ExtensionHost.Restart([ext], new HashSet<string> { "guard" })); }
+        finally { ExtensionHost.BeforeStart = null; }
+
+        Assert.StartsWith("[BLOCKED by extension guard]", during?.ToString());
+        Assert.Equal(0, runs);
+        Assert.Null(ExtensionHost.Restarting);   // cleared once the new set is installed
+    }
+
+    [Fact]
     public async Task Pipeline_ModelSeesTheDenial()
     {
         StartGuard(Rule("Shell_*"));

@@ -41,6 +41,28 @@ public class SelfUpdaterTests
     }
 
     [Fact]
+    public async Task FindRelease_ReadsPastAPageOfNightlies_ToTheNewestStable()
+    {
+        // GitHub pages the release list; a page that holds only nightlies must not hide an older stable release.
+        string[][] pages = [[.. Enumerable.Range(1, 100).Select(i => $"v0.16.0-nightly.2026{i:D4}")], ["v0.16.0-nightly.20260001", "v0.15.4"], []];
+        var asked = new List<int>();
+        string? found = await SelfUpdater.FindReleaseAsync<string>(p => { asked.Add(p); return Task.FromResult<IReadOnlyList<string>?>(pages[p - 1]); },
+            t => t, "0.15.3");
+        Assert.Equal("v0.15.4", found);
+        Assert.Equal([1, 2], asked);
+        // A nightly build still takes the newest nightly from the first page.
+        Assert.Equal("v0.16.0-nightly.20260001", await SelfUpdater.FindReleaseAsync<string>(
+            p => Task.FromResult<IReadOnlyList<string>?>(pages[p - 1]), t => t, "0.16.0-nightly.20250101"));
+        // Reading only the first page (the old single request) finds nothing for a stable build.
+        Assert.Null(await SelfUpdater.FindReleaseAsync<string>(p => Task.FromResult<IReadOnlyList<string>?>(pages[p - 1]), t => t, "0.15.3", maxPages: 1));
+        // The page cap ends the search when every page is nightlies.
+        asked.Clear();
+        Assert.Null(await SelfUpdater.FindReleaseAsync<string>(p => { asked.Add(p); return Task.FromResult<IReadOnlyList<string>?>(pages[0]); },
+            t => t, "0.15.3", maxPages: 3));
+        Assert.Equal([1, 2, 3], asked);
+    }
+
+    [Fact]
     public void IsNewer_EqualCore_SameTag_IsNotNewer()
     {
         // Identical core AND identical tag text (ignoring a leading v) is NOT an update.

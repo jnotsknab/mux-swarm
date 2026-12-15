@@ -72,7 +72,7 @@ internal static class ExtensionHostApi
                 {
                     if (Str("id") is not { Length: > 0 } id) return Fail("id");
                     var view = p.ValueKind == JsonValueKind.Object && p.TryGetProperty("view", out var v) ? v : default;
-                    int? Int(string k) => p.TryGetProperty(k, out var n) && n.TryGetInt32(out var i) ? i : null;
+                    int? Int(string k) => p.TryGetProperty(k, out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetInt32(out var i) ? i : null;
                     var err = method == "ui/open"
                         ? ExtensionPanels.Open(ext, id, Str("title"), view, Str("placement"), Int("columns"), Int("rows"))
                         : ExtensionPanels.Update(ext, id, view);
@@ -131,9 +131,26 @@ internal static class ExtensionHostApi
 
     private static bool InSession => !string.Equals(ServeMode.ActiveMode, "interactive", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The lead agent of the running session, or null at the menu (no session).</summary>
-    internal static string? SessionAgent() =>
-        InSession ? SingleAgentOrchestrator.AgentDef?.Name ?? App.SwarmConfig?.SingleAgent?.Name : null;
+    /// <summary>
+    /// Why a prompt an extension wants queued as input (an immediate command's reply) must not be: the
+    /// <c>prompt/submit</c> rules (no <c>/</c> or <c>!</c>, size cap) plus "a session must be running".
+    /// Null when it can be injected. Injected lines are dispatched like typed ones, so a <c>!</c> would run
+    /// a host shell outside the extension's sandbox.
+    /// </summary>
+    internal static string? CheckInjectedPrompt(string prompt) =>
+        CheckPrompt(prompt) ?? (InSession ? null : "no session is running (prompts need /agent, /swarm or /pswarm)");
+
+    /// <summary>
+    /// The lead agent of the running session: the /agent or /stateless agent, the Orchestrator in /swarm and
+    /// /pswarm. Null at the menu and where the lead is not known here (e.g. /teams), so the field is omitted
+    /// rather than wrong.
+    /// </summary>
+    internal static string? SessionAgent() => ServeMode.ActiveMode?.ToLowerInvariant() switch
+    {
+        "agent" or "stateless" => SingleAgentOrchestrator.AgentDef?.Name ?? App.SwarmConfig?.SingleAgent?.Name,
+        "swarm" or "pswarm" => "Orchestrator",
+        _ => null,
+    };
 
     /// <summary>The <c>session/info</c> result.</summary>
     internal static object SessionInfo()

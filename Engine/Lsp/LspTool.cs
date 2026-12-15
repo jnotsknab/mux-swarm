@@ -22,6 +22,9 @@ internal static class LspTool
 
     internal const int MaxDiagnostics = 50, MaxReferences = 50, MaxSymbols = 200;
 
+    /// <summary>Longest wait for one navigation or symbol answer; a busy or stuck server never holds the turn.</summary>
+    internal static TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
+
     /// <summary>The tool, or nothing when LSP is off.</summary>
     internal static IEnumerable<AITool> Build()
     {
@@ -48,6 +51,7 @@ internal static class LspTool
             return await WorkspaceSymbolsAsync(query!, ct);
         if (string.IsNullOrWhiteSpace(file)) return $"[lsp] '{action}' needs a file.";
         var path = Path.GetFullPath(file, LspManager.WorkspaceRoot());
+        if (NativeTools.FilesystemTools.ReadGate(path) is { } blocked) return blocked;   // same read policy as the Filesystem tools
         if (!File.Exists(path)) return $"[lsp] {path} does not exist.";
 
         var (client, languageId, why) = await LspManager.ClientForAsync(path, ct);
@@ -65,7 +69,7 @@ internal static class LspTool
                         : LspDiagnostics.Format(path, diags.Value, MaxDiagnostics, errorsOnly: false) is { Length: > 0 } text ? text : $"{Rel(path)}: no problems reported by {client.Name}.";
                 case "symbols":
                     if (!string.IsNullOrWhiteSpace(query)) return await WorkspaceSymbolsAsync(query!, ct, client);
-                    return FormatDocumentSymbols(path, await client.RequestAsync("textDocument/documentSymbol", Doc(uri), ct));
+                    return FormatDocumentSymbols(path, await RequestAsync(client, "textDocument/documentSymbol", Doc(uri), ct));
                 case "definition":
                 case "references":
                 case "hover":
@@ -77,9 +81,9 @@ internal static class LspTool
                     var pos = Doc(uri);
                     pos["position"] = new JsonObject { ["line"] = ln - 1, ["character"] = col };
                     if (action == "hover")
-                        return HoverText(await client.RequestAsync("textDocument/hover", pos, ct)) is { Length: > 0 } h ? h : $"No hover information for '{symbol}'.";
+                        return HoverText(await RequestAsync(client, "textDocument/hover", pos, ct)) is { Length: > 0 } h ? h : $"No hover information for '{symbol}'.";
                     if (action == "references") pos["context"] = new JsonObject { ["includeDeclaration"] = true };
-                    var result = await client.RequestAsync(action == "definition" ? "textDocument/definition" : "textDocument/references", pos, ct);
+                    var result = await RequestAsync(client, action == "definition" ? "textDocument/definition" : "textDocument/references", pos, ct);
                     return FormatLocations(Locations(result), action == "definition" ? 20 : MaxReferences, $"No {action} found for '{symbol}'.");
                 default:
                     return "[lsp] unknown action. Use diagnostics, definition, references, hover, symbols or status.";
@@ -98,7 +102,7 @@ internal static class LspTool
         {
             try
             {
-                var res = await c.RequestAsync("workspace/symbol", new JsonObject { ["query"] = query }, ct);
+                var res = await RequestAsync(c, "workspace/symbol", new JsonObject { ["query"] = query }, ct);
                 if (res.ValueKind != JsonValueKind.Array) continue;
                 foreach (var s in res.EnumerateArray())
                 {
@@ -109,6 +113,7 @@ internal static class LspTool
                 }
             }
             catch (LspException) { }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }   // that server did not answer in time
         }
         return lines.Count == 0 ? $"No workspace symbols match '{query}'." : string.Join("\n", lines);
     }
@@ -204,9 +209,18 @@ internal static class LspTool
                       "null", "enum-member", "struct", "event", "operator", "type-param" }[n - 1]
             : "symbol";
 
-    /// <summary>Line <paramref name="line"/> (0-based) of a file, trimmed and capped, or null.</summary>
+    /// <summary>One request with <see cref="RequestTimeout"/>; a timeout surfaces as OperationCanceledException with <paramref name="ct"/> not cancelled.</summary>
+    private static async Task<JsonElement> RequestAsync(LspClient client, string method, JsonNode? args, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(RequestTimeout);
+        return await client.RequestAsync(method, args, timeout.Token);
+    }
+
+    /// <summary>Line <paramref name="line"/> (0-based) of a file, trimmed and capped, or null (also when the read policy refuses the file).</summary>
     internal static string? SourceLine(string path, int line)
     {
+        if (NativeTools.FilesystemTools.ReadGate(path) is not null) return null;
         try
         {
             var text = File.ReadLines(path).Skip(line).FirstOrDefault()?.Trim();

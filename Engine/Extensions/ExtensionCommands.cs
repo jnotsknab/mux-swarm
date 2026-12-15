@@ -109,8 +109,10 @@ internal static class ExtensionCommands
             var reply = await proc.RequestAsync("command/run",
                 new { name = cmd.Name, args, cwd = PlatformContext.WorkspaceRoot, mode = ServeMode.ActiveMode, immediate = true, agent = ExtensionHostApi.SessionAgent() },
                 TimeSpan.FromSeconds(cmd.TimeoutSeconds));
-            if (Interpret(cmd, reply, cancelled: false, running: proc.IsRunning).Prompt is { } prompt
-                && ExtensionHostApi.Inject(cmd.Extension, prompt) is { } why)
+            // The prompt is dispatched like a typed line (trimmed, then '!'/'/' checked), so check and send
+            // the trimmed text: " !cmd" must not pass the check as a prompt and then run as a shell escape.
+            if (Interpret(cmd, reply, cancelled: false, running: proc.IsRunning).Prompt?.Trim() is { } prompt
+                && (ExtensionHostApi.CheckInjectedPrompt(prompt) ?? ExtensionHostApi.Inject(cmd.Extension, prompt)) is { } why)
                 MuxConsole.WriteWarning($"{cmd.Cmd}: prompt not sent ({why}).");
         });
         return true;
@@ -139,7 +141,7 @@ internal static class ExtensionCommands
         {
             string? Str(string k) => open.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
             var view = open.TryGetProperty("view", out var v) ? v : default;
-            int? Int(string k) => open.TryGetProperty(k, out var n) && n.TryGetInt32(out var i) ? i : null;
+            int? Int(string k) => open.TryGetProperty(k, out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetInt32(out var i) ? i : null;
             if (ExtensionPanels.Open(cmd.Extension, Str("id") ?? "", Str("title"), view, Str("placement"), Int("columns"), Int("rows")) is { } err)
                 MuxConsole.WriteWarning($"{cmd.Cmd}: panel not opened: {err}");
         }

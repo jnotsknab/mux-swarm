@@ -1,4 +1,4 @@
-# Mux-Swarm System Reference
+﻿# Mux-Swarm System Reference
 
 Source repository: https://github.com/jnotsknab/mux-swarm
 
@@ -112,7 +112,7 @@ Optional. Injected into the preamble for all agents.
 
 ```json
 "userInfo": {
-  "name": "Jonathan",
+  "name": "Alex",
   "role": "admin",
   "timezone": "America/New_York",
   "locale": "en-US",
@@ -170,7 +170,7 @@ runtime **zero-auth-by-design** behind an nginx perimeter.
 |-----|---------|---------|
 | `configExposed` | `false` | When true, the native config-editor endpoints (`GET`/`PUT /api/config-files/{config\|swarm}`) are enabled, letting the web app read and edit `Config.json` / `Swarm.json` in the browser (Monaco). Server-side validates JSON before writing (a parse error returns 422, file untouched). Independent of `editable`. |
 | `editable` | `false` | When true, IDE write endpoints (`POST /api/save`, `POST /api/fs`) are enabled for the **sandbox** root only. Sessions stay read-only. When false they return `403`. |
-| `fileEvents` | `true` | When true, files created, modified, renamed or deleted while a tool call runs (any tool: file tools, REPL, shell, MCP servers) are reported as `file_changed` events `{path, change, tool}` on the serve/stdio stream. They never reach the model. Watched: workspace, sandbox, `filesystem.allowedPaths` (skips `.git`, `bin`, `obj`, `node_modules`, `.venv`, temp files, `fileEventsIgnore` matches, and Mux's own state: `Telemetry`, `repl`, `delegations`, `Runtime/browser`, `Runtime/whisper`, `cliproxy`, `Backups`, the browser profiles, the vector store and the knowledge-graph file; max 50 per tool call). The web UI's Follow agent mode uses them. False disables the watchers and the event. |
+| `fileEvents` | `true` | When true, files created, modified, renamed or deleted while a tool call runs (any tool: file tools, REPL, shell, MCP servers) are reported as `file_changed` events `{path, change, tool}` on the serve/stdio stream. They never reach the model. Watched: workspace, sandbox, `filesystem.allowedPaths` (skips `.git`, `bin`, `obj`, `node_modules`, `.venv`, temp files, `fileEventsIgnore` matches, and Mux's own state: `Telemetry`, `repl`, `delegations`, `Runtime/browser`, `Runtime/whisper`, `cliproxy`, `Backups`, the browser profiles, the vector store and the knowledge-graph file; max 50 per tool call; a background job does not use up a later call's budget). The watchers run while serving; a home folder or drive root is never watched, and a watcher error (e.g. the Linux inotify limit) is reported once. The web UI's Follow agent mode uses them. False disables the watchers and the event. |
 | `fileEventsIgnore` | `["*.log", "*.lock"]` | Glob patterns for changes that are never reported (so Follow skips them). No `/` = match the file name (`*.log`); with `/` = match the end of the path (`docs/generated/**`); `*` and `?` stay in one folder, `**` crosses folders; case-insensitive on Windows/macOS. Setting the key replaces the defaults, so `[]` follows logs too. Build/VCS folders, editor temp files and Mux's own state are always skipped. |
 | `browser.enabled` | `true` | Built-in browser in the preview panel (globe button): tabs, address bar, back/forward/reload, live view with mouse/keyboard input. Uses an installed Chromium browser by default (`engine`); otherwise a pinned Chrome for Testing build (~200 MB, SHA-256 checked) is downloaded from Google on first use into `Runtime/browser/<version>`; Mux does not ship it. Runs with a loopback-only DevTools port; the panel talks to it through `/api/browser` + `/api/browser/ws` (behind `serve.auth`). |
 | `browser.engine` | `"auto"` | Which browser runs. `auto` = the first installed Chrome, Edge, Brave or Chromium, falling back to managed (no download when one is installed; an installed browser measured ~40% less memory than the managed build). `managed` = the pinned Chrome for Testing build above, downloaded on first use. `chrome` / `edge` / `brave` / `chromium` = that installed browser; starting fails with a clear message if it is missing. Installed browsers run as a separate headless instance with their own profile (`BrowserProfiles/<engine>` in the install folder), never your everyday profile. Firefox and Safari are not supported (no DevTools screencast). |
@@ -465,7 +465,7 @@ Required fields: `command`
 | `restart` | bool | Whether to restart the process if it exits |
 | `interval` | uint | Restart delay in seconds (default 30) |
 
-Behavior: starts the process with `UseShellExecute=false`, sends everything the bridge writes (stdout and stderr) to the runtime log shown by `/logs`, prefixed `[Bridge:id]`, at the level the line carries (Python logging `[INFO]`/`[WARNING]`/`[ERROR]`; tracebacks and exceptions as errors; other stderr as warnings), never into the TUI. A line containing `Pairing code: XXXXXX` is also shown once as a notice. Start/restart lines go to the runtime log; a bridge exit or error still shows as a warning. Working directory is set to the mux-swarm base directory. The runtime auto-injects `MUX_WS_URL` (the address serve bound, e.g. `ws://127.0.0.1:6723/ws`; loopback when bound to `0.0.0.0`) and, when `serve.auth` is on, `MUX_SERVE_TOKEN` into the process environment (a trigger's own `env` wins). Bridges should connect to `/ws?replay=0` so a reconnect does not resend old output. If the process exits and `restart` is true, waits `interval` seconds then restarts. On daemon shutdown, all bridge processes are killed with `entireProcessTree: true`.
+Behavior: starts the process with `UseShellExecute=false`, sends everything the bridge writes (stdout and stderr) to the in-memory notice log shown by `/logs` (never written to disk: bridges log chat details), prefixed `[Bridge:id]`, at the level the line carries (Python logging `[INFO]`/`[WARNING]`/`[ERROR]`; tracebacks and exceptions as errors; other stderr as warnings), never into the TUI. A line containing `Pairing code: XXXXXX` is also shown once as a notice. Start/restart lines go to the runtime log; a bridge exit or error still shows as a warning. Working directory is set to the mux-swarm base directory. The runtime auto-injects `MUX_WS_URL` (the address serve bound, e.g. `ws://127.0.0.1:6723/ws`; loopback when bound to `0.0.0.0`) and, when `serve.auth` is on, `MUX_SERVE_TOKEN` into the process environment (a trigger's own `env` wins). Bridges should connect to `/ws?replay=0` so a reconnect does not resend old output. If the process exits and `restart` is true, waits `interval` seconds then restarts. On daemon shutdown, all bridge processes are killed with `entireProcessTree: true`.
 
 IMPORTANT: The `type` field MUST be `bridge`. Not `discord_bridge`, not `telegram_bridge`, just `bridge`. The bridge type is generic; what makes it a Telegram or Discord bridge is the `command` and `args` pointing to the appropriate Python script.
 
@@ -487,8 +487,9 @@ setup they confirm**, instead of only writing notes. `/setup` offers it at the e
 - **Rules it follows:** nothing the user didn't choose is imposed (no forced sandbox); config keys come from this
   file; secrets go to user env vars referenced as `${NAME}`; it uses only the tools the onboarding agent (the
   `singleAgent`) actually has and lists the rest as steps for the user.
-- The session uses the normal agent turn budget (15 rounds) and auto-compacts at 200k tokens unless you set
-  `compactionAgent.autoCompactTokenThreshold` (then yours applies). Prompt token `{{paths.docs}}` resolves to this file.
+- The session uses the normal agent turn budget (15 rounds) and auto-compacts at 200k tokens, or at 80% of the
+  model's context window when the provider reports a smaller one, unless you set `compactionAgent.autoCompactTokenThreshold`
+  (then yours applies). Prompt token `{{paths.docs}}` resolves to this file.
 
 ## Bridge Setup
 
@@ -528,7 +529,8 @@ Optional: `ALLOWED_CHAT_IDS` (comma-separated), `MUX_BRIDGE_ALLOW_ALL=1` (let an
 - **Attachments:** Photos and documents are uploaded to Mux like the web app's attachments (`/api/upload` into the sandbox
   `uploads` folder) and handed to the agent as `[file: <path>]`; images go to its vision tool. Over 20 MB is refused with a reply.
 - **Quiet by default:** Mux's terminal session chrome (banners, `Type /qc` hints, tool counts, `Loaded session`, `[AGENT SESSION] Saved to`, `Total Tokens`, `[Hook:...]` lines) is not posted to the chat. `/settings` switches between quiet and verbose (saved in the bridge state file).
-- Commands: `/stop` interrupts the running agent, `/cancel` dismisses a pending question, `/pair <code>`.
+- Commands: `/stop` interrupts the running agent, `/cancel` dismisses a pending question when Mux offers a cancel,
+  `/pair <code>`. A secret prompt, or one with no cancel, must be answered in Mux (the terminal or the web app).
 
 ### Discord
 
@@ -560,7 +562,8 @@ Optional: `DISCORD_CHANNEL_ID` (also listen in that server channel; DMs to the b
 - **Attachments:** Images and files are uploaded to Mux like the web app's attachments (`/api/upload` into the sandbox
   `uploads` folder) and handed to the agent as `[file: <path>]`; images go to its vision tool. Over 25 MB is refused with a reply.
 - **Quiet by default:** Mux's terminal session chrome (banners, `Type /qc` hints, tool counts, `Loaded session`, `[AGENT SESSION] Saved to`, `Total Tokens`, `[Hook:...]` lines) is not posted to the chat. `/settings` switches between quiet and verbose (saved in the bridge state file).
-- `/stop` interrupts the running agent; `/cancel` dismisses a pending question.
+- `/stop` interrupts the running agent; `/cancel` dismisses a pending question when Mux offers a cancel. A secret
+  prompt, or one with no cancel, must be answered in Mux (the terminal or the web app); the bridge says so.
 
 ### Signal
 
@@ -591,7 +594,8 @@ Link via QR code at `http://localhost:8080/v1/qrcodelink?device_name=mux-swarm`.
 - **Closed by default:** your own **Note to Self** always works; other numbers must be in `ALLOWED_NUMBERS` or pair with
   `/pair <code>` (the one-time code Mux shows when the bridge starts; also in `/logs`). Group chats are ignored.
 - **Questions** come as numbered lists (Signal has no buttons): reply with a number, numbers for multi-select, yes/no
-  for confirms, your own text when the prompt allows it, or `/cancel`. Secret prompts are refused.
+  for confirms, your own text when the prompt allows it, or `/cancel` when Mux offers a cancel. Secret prompts, and
+  `/cancel` on a prompt without one, are not sent: answer those in Mux (the terminal or the web app).
 - **Rendering:** styled text (bold, italic, strikethrough, monospace); code and tables as monospace lines; links as
   `label (url)`; messages split under 1800 characters without leaving a style open.
 - **Mux commands and menus work from the chat:** any slash command (`/agent`, `/resume`, `/status`, `/help`, `/qc`, ...)
@@ -653,7 +657,7 @@ Any key may be omitted; missing keys inherit the built-in default shown above.
 - `delegationRetentionDays` - days spilled sub-agent raw outputs are kept under `<sandbox>/delegations` (or `%LOCALAPPDATA%/Mux-Swarm/delegations`) before a startup prune. 0 disables pruning.
 - `activityTimeoutSeconds` - deadman's-switch window for a turn: reset on every streamed update (text, tool call or tool result), and paused entirely while `ask_user` waits on you (a slow answer never times a turn out). A single tool call that blocks longer than the window with no updates still times out. Also the OpenAI client HTTP NetworkTimeout. NOT an idle-between-turns timeout. Default 3600 (1h). When it fires, the turn ends with a "timed out" warning and the session records your message plus a `[turn ended: ...]` note listing the tools that ran; any other mid-turn failure is recorded the same way (previously such a turn was dropped from the saved session).
 - `maxToolIterationsPerTurn` - max model->tool round-trips per turn before the invocation middleware stops looping (<= 0 = unlimited).
-- `maxAutoContinuesPerTurn` - how many times a turn may transparently continue itself after `finish_reason == length` (output/reasoning cap hit mid-generation). Default 100 (was 3); 0 disables.
+- `maxAutoContinuesPerTurn` - how many times a turn may transparently continue itself after `finish_reason == length` (output/reasoning cap hit mid-generation). Default 100 (was 3); 0 disables. The resume message tells the model that a tool call it was writing when the cap hit (e.g. a large file write) was cut off and not run, so it resends it in parts (`Filesystem_write_file` `append=true`). Two cut-offs in a row that produce nothing end the retries with a warning (raise `modelOpts.maxOutputTokens`, or ask for smaller parts).
 - `taskClaimTtlSeconds` - team TaskBoard claim time-to-live: a claimed task with no heartbeat past this window is reclaimed by the stale-reaper. Default 900.
 - `maxTaskAttempts` - bounded retry ceiling for a team task before the circuit-breaker marks it Failed. Default 3.
 - `midTurnCompaction` - compact mid-turn when the context crosses the threshold: the tools the model just requested run, then the turn is compacted (its tool calls appear in the tool manifest; their full output is in the pre-compaction snapshot) and continues. A crossing on the final answer is not cut; the next turn compacts first. Needs a compaction model. Default true; false = compact only between turns.
@@ -761,6 +765,7 @@ The per-member context ceiling lives on `compactionAgent` (next to `autoCompactT
   tokens, its history is summarized and reseeded (the same mechanism the single-agent loop uses).
   Members get their own knob so they can run tighter than the lead. `0` (default) falls back to
   200,000 tokens (never unbounded). Checked after each task, not mid-task.
+  Members on models with a context window under 200k should set this key lower.
 
 ### modelOpts
 
@@ -844,6 +849,7 @@ Pass-through for provider-specific parameters not covered by standard fields:
 --psub / --parasubagents   Enable parallel sub-agent delegation in the single-agent loop
 --giga                     Giga mode (agent can spawn teams + author/run workflows)
 --ultra / --ultraplan      Interactive deep-reasoning mode (plan + max reasoning + heavy delegation)
+--mini                     Mini mode: minimal system prompt + shell/file tools only (see Mini Mode)
 --verbose                  Verbose MCP/init logging
 --report [session-id]      Generate report(s) and exit
 --cfg <path>               Override config.json path (relative = launch dir; falls back to the current directory if the file is not found there)
@@ -882,6 +888,7 @@ Flags can be combined. Common stacks:
 /sub, /psub     Enable sub-agent / parallel sub-agent delegation in the single-agent loop
 /plan           Toggle plan mode (agent presents a plan + asks approval before executing)
 /ultra          Interactive deep-reasoning inside the single-agent loop (plan + max reasoning + heavy delegation)
+/mini           Mini mode for the next single-agent session: minimal prompt + shell/file tools (/mini on|off|status)
 /giga           Interactive giga mode (ultra + agent can spawn teams and author/run workflows on the fly)
 /continuous     Toggle autonomous execution (/cont shorthand)
 /workflow <f>   Run a deterministic, replayable workflow file
@@ -944,7 +951,7 @@ Flags can be combined. Common stacks:
 ```
 /resume         Resume a previous single-agent session (inside a session it switches straight away;
                 set console.confirmResume true to be asked first)
-/sessions       Alias of /history (classic/stdio: saved sessions with type + agent count)
+/sessions       List saved sessions with type + agent count
 /history        Browse past sessions full-screen (fuzzy find, open, scroll, search)
 /attach [id]    Re-enter a session parked via /detach (no id = pick from list)
 /background, /bg  Manage detached background jobs (alias of the old /detach job command)
@@ -1321,7 +1328,7 @@ while it captures are taken raw (your own bindings do not intercept them); a key
 another action in the same context is reported. Saving writes only actions that differ from the defaults.
 
 The file is optional, next to Config.json (follows `--cfg`), and lists only the actions you change; every
-other action keeps its default. Read at startup, on `/refresh`, and on `/keybinds reload`. `/keybinds init`
+other action keeps its default. Read at startup, on `/refresh`, on `/keybinds reload`, and each time the panel opens. `/keybinds init`
 writes the file with every action and its defaults (never overwrites). `/shortcuts` shows the keys in effect.
 
 ```json
@@ -1578,8 +1585,10 @@ Extensions customize Mux without rebuilding it. An extension is a folder holding
     "footer":  { "position": "border", "style": "pipe" }
   } }
   ```
-  `"glyphs": "ascii"` (next to `regions`) swaps every built-in glyph for plain ASCII (`+ * > | - #`) for terminals or
-  fonts without box drawing; region keys still override single glyphs on top. Default `unicode`.
+  `"glyphs": "ascii"` (next to `regions`) swaps the glyphs of the styled regions for plain ASCII (`+ * > | - #`) for
+  terminals or fonts without box drawing; region keys still override single glyphs on top. Default `unicode`. The
+  splash frame and art, `·` separators, scroll hints and the input placeholder's `…` keep their Unicode glyphs. Copying
+  transcript text never strips an ASCII glyph as chrome, so quoted `> ` lines, diff `+` lines and `* ` bullets copy intact.
   Your own `console.tui` in config.json (same schema, see TUI color themes) wins over every extension.
   A complete example that restyles every region (save as `Extensions/ember/extension.json`):
   ```json
@@ -1871,7 +1880,7 @@ permissions, so each one must be listed in `extensions.trusted` before Mux start
 ```
 
 A scoped extension's process still runs once, but it only intercepts tool calls made by those agents
-(including their delegated sub-agents), only receives their events plus events not tied to any agent
+(including sub-agents they delegate to at any depth and their background jobs), only receives their events plus events not tied to any agent
 (`mcp_server_connected`, `theme_changed`, ...), and its tools are offered only to them, whatever
 Swarm.json or the tool's own `agents` grant says. A call whose agent is unknown still goes through its
 interceptors, so a scoped gate never silently skips one. Commands, panels and footer chips stay global.
@@ -1924,7 +1933,7 @@ menu, on every interface (TUI, classic console, `--serve`, `--stdio`, ACP), and 
   only: `/contacts add Ann` still sends one `command/run` with `args: "add Ann"`.
 - `/stats some args` sends a `command/run` request with `{ name, args, cwd, mode, agent }` (`mode` is the
   running mode: `agent`, `swarm`, `pswarm`, `interactive` at the menu, ...; `agent` is the session's lead
-  agent, omitted at the menu).
+  agent: the /agent or /stateless agent, `Orchestrator` in /swarm and /pswarm, omitted at the menu and in /teams).
 - While it runs the process may send `command/output` notifications (`{ "text": "..." }`), shown live.
   Esc cancels the wait and Mux sends `$/cancelRequest` (`{ id }`). `timeoutSeconds`: default 60, max 3600.
 - Reply `result`: `{ "output": "...", "prompt": "...", "open": { "id", "title", "view" } }`, all optional;
@@ -1958,8 +1967,10 @@ or a JSON-RPC `error`). Requests are answered while a command, tool or event is 
 - `surface` is `tui`, `classic`, `web` (`--serve`), `stdio` or `acp`. `mode` is the running mode
   (`agent`, `swarm`, `pswarm`, `interactive` at the menu, ...).
 - `prompt/submit` and `command/run` queue the line as input: it runs when the session is idle (after the
-  current turn), and in the TUI only while your draft is empty. The transcript shows
-  `sent by extension <name>`. Not available in the classic renderer or over ACP.
+  current turn), and in the TUI only while your draft is empty. It is never taken as the answer to a
+  confirm, a choice or an `ask_user` question. Requests are handled in the order they arrive. The
+  transcript shows `sent by extension <name>`. Not available in the classic renderer or over ACP.
+- `command/run` also works at the main menu: the allowed command runs there like a typed one.
 - `prompt/submit` needs a running session (`/agent`, `/swarm`, `/pswarm`), max 64,000 characters, and
   cannot start with `/` (use `command/run`) or `!`.
 - `command/run` takes one line: any extension command, or one of these built-ins: `/compact`,
@@ -2047,19 +2058,19 @@ A trusted process can show live text in the TUI footer by sending a notification
 **Sandboxing.** When a sandbox backend is configured (`sandbox.backend` other than `host`), every
 extension process runs inside it, so it gets the same confinement as the agent's shell:
 
-- The extension folder is read-only. The process works in its own writable folder,
-  `<local data>/Mux-Swarm/extensions/<name>` (`%LOCALAPPDATA%` on Windows, `~/.local/share` elsewhere),
-  passed as `dataDir` in `initialize`.
+- The process starts in the extension folder (so relative paths such as `main.py` resolve there), but
+  that folder is read-only. It writes only to its own folder, `<local data>/Mux-Swarm/extensions/<name>`
+  (`%LOCALAPPDATA%` on Windows, `~/.local/share` elsewhere), passed as `dataDir` in `initialize`.
 - Wrapper backends (`bwrap`, `firejail`, `sandbox-exec`) wrap the process. Container and microVM
   backends (`docker`, `docker-container`, `podman`, `gvisor`, ...) start one sandbox per extension: the
-  data folder at `/work`, the extension folder at `/ext` (read-only), plus the usual allowed-path mounts.
-  The process then runs in Linux, so the image needs its runtime (e.g. python). The sandbox is removed
-  when the process stops. `custom` needs `sandbox.replStdio: true`.
+  data folder at `/work` (`dataDir`), the extension folder at `/ext` (read-only, the working directory),
+  plus the usual allowed-path mounts. The process then runs in Linux, so the image needs its runtime
+  (e.g. python). The sandbox is removed when the process stops. `custom` needs `sandbox.replStdio: true`
+  (its template runs from the extension folder; `{workdir}` is the data folder).
 - If the sandbox cannot be used, the process is not started (never a silent host fallback) and
   `/extensions` says why. `/extensions` also shows where each process runs.
 - Exempt a trusted extension with `"extensions": { "unsandboxed": ["name"] }`. Only your config can do
   this; a manifest cannot opt out. With `sandbox.backend: host` nothing changes.
-### Extension tools
 
 ```jsonc
 // extension.json (tools)
@@ -2103,7 +2114,9 @@ A trusted process can gate tool calls for every agent, team and daemon run:
   events). Each is omitted when unknown, e.g. a tool run outside any agent turn. Use them for per-agent
   rules (only gate `ConciergeAgent`, allow everyone else); parallel sub-agents each get their own.
 - No answer within `timeoutMs` (default 2000, max 30000), an `error` reply, or a dead process applies
-  `onTimeout`: `allow` (default) or `deny`. Interceptors from several extensions run in name order.
+  `onTimeout`: `allow` (default) or `deny`. During `/refresh` (old processes stopped,
+  new ones not started yet) matching calls get the same `onTimeout`, so a `deny` guard has no gap.
+  Interceptors from several extensions run in name order.
 - Match the real tool names: the native shell tools are `execute_command_async` and `repl_shell_exec`
   (MCP tools are `{server}_{tool}`). `/extensions` warns about patterns that match no loaded tool.
 
@@ -2271,6 +2284,27 @@ GitHub Copilot CLI agent panel, the Intelligent Terminal) drive a Mux single-age
   own tool layer (not rerouted through the ACP client) - this is spec-compliant (those
   client capabilities are optional).
 
+## Mini Mode (`/mini`, `--mini`)
+
+A minimal single-agent harness for strong models that need no extra guidance and for small local models with a tight
+context window. When on, the lead's whole system prompt is one short built-in prompt (about 170 words: role,
+OS/shell, working directory, date, how to work) and its tools are only:
+
+- `execute_command_async`, `wait_job_progress`, `check_job_status`, `send_command_input` (shell commands as jobs)
+- `Filesystem_read_text_file`, `Filesystem_list_directory`, `Filesystem_write_file` (`append=true` adds to the end),
+  `Filesystem_edit_file`
+
+Nothing else is injected: no BRAIN.md/MEMORY.md, user info, mode rules (plan/ultra/continuous), deep-memory
+reflections, the agent's prompt file, skills, MCP tools, extension tools, vision, `ask_user` or delegation.
+
+- Toggle with `/mini` (or `/mini on|off|status`); persisted as `"minimal": true` in config.json. `--mini` turns it on
+  for one run. Applies from the next session (`/agent`, `/stateless`, `--agent`, `--goal`, ACP, `--serve`). Not
+  changed by it: `/onboard` and other built-in prompts, and daemon/webhook agent runs.
+- Tools come from the agent's own swarm.json grants: an agent without `Shell`/`Filesystem` gets no tools in mini mode.
+- Single-agent only: `/swarm`, `/pswarm`, `/teams` and `/giga` are refused while it is on.
+- Still active: extension intercepts (they add no prompt text), hooks, sessions, `/cost`, steer (Ctrl+N),
+  compaction, the native filesystem/shell security gates, and the `/insight` line when insight is on.
+
 ## Native Tools & Size-Tiered Delegation
 
 **Native tools.** Filesystem, shell, and a persistent Python REPL are implemented natively
@@ -2326,6 +2360,9 @@ server list, so any language works the same way:
   server has not finished checking within `lsp.diagnosticsWaitMs` (default 1500). A change that lands
   while no tool call is running (a background job) is reported on the next tool result. When several
   agents have calls running at once, each of their results may report the same change.
+  Turning `lsp` on (or `diagnosticsOnWrite`) with `/refresh` or `mux_refresh` restarts the servers and starts the
+  file watchers, but the `[LSP]` block reaches only agents whose client is built afterwards (sub-agents, the
+  next session); the lead of a session that is already running gets it from its next session.
 
 **Size-tiered sub-agent context passing.** When a lead delegates work, the sub-agent's
 result is returned to the lead at a cost scaled to need:
@@ -2420,6 +2457,15 @@ Execute external commands on lifecycle events. Configure in swarm.json:
 
 Dispatch modes: `async` (fire and continue), `blocking` (wait with timeout). Add `"persistent": true` for long-lived consumers receiving NDJSON on stdin.
 
+`/createhook` (or `/hooks create`) asks for the id, script, events, filters and mode, saves the entry, and, for a new
+script, starts a normal `/agent` session (your model and settings) whose first message is a brief with those choices.
+
+- `when.event` is one event name or a list: `"event": ["turn_end", "task_complete"]` fires once per occurrence of any listed event. A single event still round-trips as a plain string.
+- `args` (optional string array): `command` becomes the executable and each entry is passed verbatim, so paths with spaces need no quoting: `"command": "python", "args": ["C:/My Hooks/notify.py"]`. Without `args`, `command` is split once at the first space (legacy; a quoted path with spaces in the executable position breaks).
+- Hook stdout/stderr are captured, not inherited (stdout is the protocol under `--stdio`/`--acp`, and would draw over the TUI). Each line is surfaced as a muted/debug line `[Hook:<id>] ...` (`[Hook:<id>:stderr] ...`).
+- A crashed persistent hook is restarted on its next event; repeated crashes back off 1s, 2s, 4s ... up to 60s (events for it are skipped meanwhile). Staying up 60s resets the backoff.
+- Payload: `tool_call` carries `args` (call arguments as JSON), `tool_result` carries `tool` and the result text in `summary`, and every event carries `goalId` when the run has one (`--goal-id`, or the id a continuous run generates).
+
 On an interactive start with hooks configured, Mux warns and asks "Proceed with hooks enabled?" (no = hooks muted for
 the session; `/hooks on` re-enables). To skip the warning and prompt and keep hooks enabled, set in config.json:
 
@@ -2429,15 +2475,6 @@ the session; `/hooks on` re-enables). To skip the warning and prompt and keep ho
 
 Default `false`. It only affects startup warnings; in-session prompts (security approvals, ask_user, delete/overwrite
 confirms) still show.
-
-`/createhook` (or `/hooks create`) asks for the id, script, events, filters and mode, saves the entry, and, for a new
-script, starts a normal `/agent` session (your model and settings) whose first message is a brief with those choices.
-
-- `when.event` is one event name or a list: `"event": ["turn_end", "task_complete"]` fires once per occurrence of any listed event. A single event still round-trips as a plain string.
-- `args` (optional string array): `command` becomes the executable and each entry is passed verbatim, so paths with spaces need no quoting: `"command": "python", "args": ["C:/My Hooks/notify.py"]`. Without `args`, `command` is split once at the first space (legacy; a quoted path with spaces in the executable position breaks).
-- Hook stdout/stderr are captured, not inherited (stdout is the protocol under `--stdio`/`--acp`, and would draw over the TUI). Each line is surfaced as a muted/debug line `[Hook:<id>] ...` (`[Hook:<id>:stderr] ...`).
-- A crashed persistent hook is restarted on its next event; repeated crashes back off 1s, 2s, 4s ... up to 60s (events for it are skipped meanwhile). Staying up 60s resets the backoff.
-- Payload: `tool_call` carries `args` (call arguments as JSON), `tool_result` carries `tool` and the result text in `summary`, and every event carries `goalId` when the run has one (`--goal-id`, or the id a continuous run generates).
 
 Every event carries `event` and `timestamp`, plus `goalId` when the run has one; the other fields
 depend on the event (absent = not set). These are the exact names emitted, for hooks

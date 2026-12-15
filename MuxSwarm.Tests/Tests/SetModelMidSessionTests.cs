@@ -185,8 +185,8 @@ public sealed class SetModelMidSessionTests : IDisposable
     [Fact]
     public void SetModel_IsAvailableInSessions_AndTheWebKeepsTheSession()
     {
-        Assert.True(MuxSwarm.Engine.Tui.TuiCommands.IsSessionNative("/setmodel"));
-        Assert.True(MuxSwarm.Engine.Tui.TuiCommands.IsReplOnly("/setmodel"));   // and still at the menu
+        Assert.True(MuxSwarm.Engine.Tui.TuiCommands.IsAvailableInSession("/setmodel"));
+        Assert.True(MuxSwarm.Engine.Tui.TuiCommands.IsAvailableInRepl("/setmodel"));   // and still at the menu
         Assert.True(ModelSwitch.IsCommand("/setmodel"));
         Assert.True(ModelSwitch.IsCommand("/SETMODEL code x"));
         Assert.False(ModelSwitch.IsCommand("/setmodelx"));

@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using MuxSwarm.Engine.Lsp;
 using Xunit;
 
@@ -133,5 +133,46 @@ public sealed class LspClientTests : IDisposable
         LspManager.Reset();
         Assert.False(client.IsRunning);
         Assert.Empty(LspManager.Running);
+    }
+
+    [Fact]
+    public async Task StartedServers_AreTrackedToDieWithMux_UntilTheyStop()
+    {
+        _rig.Use();
+        var (client, _, _) = await Open(_rig.Src("a.fake", "x"));
+        Assert.Contains(client.ProcessId, MuxSwarm.Engine.ProcessCleanup.Instance.GetTrackedPids());
+        int pid = client.ProcessId;
+        LspManager.Reset();                                                   // stopped: no longer tracked
+        Assert.DoesNotContain(pid, MuxSwarm.Engine.ProcessCleanup.Instance.GetTrackedPids());
+    }
+
+    [Fact]
+    public async Task Reset_WhileAServerIsStarting_StopsItWhenTheStartFinishes()
+    {
+        _rig.SetEnv("FAKE_LSP_INIT_DELAY", "1.5");
+        _rig.Use();
+        var start = LspManager.ClientForAsync(_rig.Src("a.fake", "x"), CancellationToken.None);
+        var pidFile = Path.Combine(_rig.Dir, "pid.txt");
+        for (int i = 0; i < 100 && !File.Exists(pidFile); i++) await Task.Delay(50);   // the server is up, initialize pending
+        LspManager.Reset();
+        var (client, _, _) = await start;
+        Assert.NotNull(client);
+        for (int i = 0; i < 100 && client!.IsRunning; i++) await Task.Delay(50);
+        Assert.False(client!.IsRunning);
+        Assert.Empty(LspManager.Running);
+    }
+
+    [Fact]
+    public async Task AServerThatExited_IsReleasedAndReplaced()
+    {
+        _rig.Use();
+        var f = _rig.Src("a.fake", "x");
+        var (first, _, _) = await Open(f);
+        int pid = first.ProcessId;
+        System.Diagnostics.Process.GetProcessById(pid).Kill();               // the server crashes
+        for (int i = 0; i < 100 && first.IsRunning; i++) await Task.Delay(50);
+        var (second, _, _) = await Open(f);
+        Assert.NotSame(first, second);
+        Assert.DoesNotContain(pid, MuxSwarm.Engine.ProcessCleanup.Instance.GetTrackedPids());
     }
 }

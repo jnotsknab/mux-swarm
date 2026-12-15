@@ -232,6 +232,13 @@ NOISE_PATTERNS = [re.compile(p, re.I) for p in (
     r"^\[Daemon(?::[^\]]+)?\]\s*(?:Next fire|Cron|Watching|Goal completed|Starting|Running)")]
 
 
+# Never relayed, even with /settings verbose: a notice carrying a pairing code would let anyone in the chat pair.
+PAIRING_NOTICE = re.compile(r"pairing code", re.I)
+MAX_PAIR_FAILURES = 5          # wrong /pair codes before the code is replaced (no unlimited guessing)
+SECRET_NOT_SENT = "Not sent: secrets can't be entered over Telegram. Answer it in Mux (the terminal or the web app)."
+NO_SKIP = "This question can't be skipped from Telegram: reply with an answer, or answer it in Mux."
+
+
 def is_noise(t: str, ev: dict[str, Any]) -> bool:
     """True for terminal session chrome that would only clutter a chat."""
     if t in ("banner", "rule", "splash"):
@@ -360,11 +367,15 @@ class MuxSession:
             self.turn_active = True
             self.turn_seen = True
         elif t in NOTICE_TYPES:
+            if any(PAIRING_NOTICE.search(str(ev.get(f) or "")) for f in ("message", "content", "title")):
+                return out
             if (self.expecting or now < self.grace_until) and not self.turn_active and not self.turn_seen \
                     and (self.verbose or not is_noise(t, ev)):
                 self.notices.append(notice_text(t, ev))
                 self.last_chunk = now
         elif t == "prompt":
+            self.pending = None                 # Mux is back at its prompt: no question is waiting (answered here or in Mux)
+            self.turn_active = False            # ...and no turn is running (a stopped or failed turn sends no turn end)
             out.extend(self.take_answer())
             at_menu = self.expecting and not self.turn_seen and bool(self.last_plain)
             if at_menu:
@@ -402,7 +413,7 @@ class MuxSession:
             self.pending = PendingPrompt("input", prompt, secret=bool(ev.get("secret")), default=ev.get("default"))
             if self.pending.secret:
                 return Outgoing(text="🔒 " + render_html(prompt) + "\n\n<i>Secrets can't be entered over Telegram; "
-                                     "answer this at the computer. Reply /cancel to skip.</i>")
+                                     "answer it in Mux (the terminal or the web app).</i>")
             hint = f"\n<i>Default: {html.escape(str(ev['default']), quote=False)}</i>" if ev.get("default") else ""
             return Outgoing(text="✍️ " + render_html(prompt) + hint + "\n\n<i>Reply with your answer.</i>")
         if t == "confirm_request":
@@ -456,8 +467,10 @@ class MuxSession:
         v = data[2:]
         p = self.pending
         if v == "cancel":
+            if not p.bailout and p.kind != "confirm":
+                return None                        # no skip on offer (no such button is shown)
             self.pending = None
-            return "cancel" if p.bailout else ("n" if p.kind == "confirm" else "")
+            return "cancel" if p.bailout else "n"
         if v == "custom":
             p.kind = "input"   # the next text message is the custom value
             p.prompt = "custom"
@@ -468,19 +481,36 @@ class MuxSession:
         self.pending = None
         return v               # 1-based index, what Mux expects
 
+    def reset_prompts(self) -> None:
+        """A new /ws connection: forget questions and partial output from before it (a resent or stale question must
+        never take the user's next message as its answer)."""
+        self.pending = None
+        self.menu = []
+        self.buffer.clear()
+        self.notices.clear()
+        self.expecting, self.turn_active, self.turn_seen, self.grace_until = False, False, False, 0.0
+
+    def held_reply(self) -> str:
+        """What to tell the chat when answer_for_text returned "" (nothing sent; the question is still waiting)."""
+        return SECRET_NOT_SENT if self.pending is not None and self.pending.secret else NO_SKIP
+
     def answer_for_text(self, text: str) -> Optional[str]:
         """If a prompt is waiting, the line to send for this typed message; None = it is a normal message."""
         p = self.pending
         if not p:
             return self.command_for_menu(text.strip()) if self.menu else None
         if text.strip().lower() in ("/cancel", "cancel"):
+            if not p.bailout and p.kind != "confirm":
+                return ""                          # no skip on offer: the question stays; "" = answer it in Mux
             self.pending = None
-            return "cancel" if p.bailout else ("n" if p.kind == "confirm" else "")
+            return "cancel" if p.bailout else "n"
         if p.kind == "input":
+            if p.secret:
+                return ""                          # never relayed; the question stays until it is answered in Mux
             self.pending = None
             if p.prompt == "custom":
                 return "=" + text.strip()          # bailout syntax for a typed custom value
-            return "" if p.secret else text
+            return text
         if p.kind == "confirm":
             self.pending = None
             return "y" if text.strip().lower().startswith("y") else "n"
@@ -522,9 +552,20 @@ class Access:
     def is_allowed(self, chat_id: int) -> bool:
         return self.allow_all or chat_id in self.allowed
 
+    def _failed_pair(self) -> bool:
+        """Count a wrong code; after MAX_PAIR_FAILURES the code is replaced, so guessing it is no use."""
+        self.pair_failures = getattr(self, "pair_failures", 0) + 1
+        if self.pair_failures < MAX_PAIR_FAILURES:
+            return False
+        self.pair_failures = 0
+        self.pair_code = secrets.token_hex(3).upper()
+        log.warning("too many wrong pairing codes; the code was replaced. Pairing code: %s", self.pair_code)
+        return False
+
     def try_pair(self, chat_id: int, code: str) -> bool:
         if not secrets.compare_digest(code.strip().upper(), self.pair_code):
-            return False
+            return self._failed_pair()
+        self.pair_failures = 0
         self.allowed.add(chat_id)
         existing: set[int] = set()
         try:
@@ -555,9 +596,11 @@ def ws_url_with(url: str, token: Optional[str]) -> str:
 class MuxLink:
     """Keeps one WebSocket to Mux open (reconnecting with backoff) and hands decoded events to a callback."""
 
-    def __init__(self, url: str, token: Optional[str], on_event: Callable[[dict[str, Any]], None]) -> None:
+    def __init__(self, url: str, token: Optional[str], on_event: Callable[[dict[str, Any]], None],
+                 on_connect: Optional[Callable[[], None]] = None) -> None:
         self.url = ws_url_with(url, token)
         self.on_event = on_event
+        self.on_connect = on_connect
         self._ws: Optional[websocket.WebSocketApp] = None
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -590,12 +633,18 @@ class MuxLink:
                 except Exception:  # noqa: BLE001 - one bad event must not kill the link
                     log.exception("event handler failed")
 
+    def _on_open(self, _ws: Any) -> None:
+        if self.on_connect is not None:
+            self.on_connect()                   # before any event of the new connection is handled
+        self.connected.set()
+        log.info("connected to Mux")
+
     def run_forever(self) -> None:
         delay = 1.0
         while not self._stop.is_set():
             ws = websocket.WebSocketApp(
                 self.url,
-                on_open=lambda _w: (self.connected.set(), log.info("connected to Mux")),
+                on_open=self._on_open,
                 on_message=self._on_message,
                 on_error=lambda _w, e: log.warning("Mux connection error: %s", e),
                 on_close=lambda _w, c, m: self.connected.clear(),
@@ -694,7 +743,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--token", default=os.environ.get("TELEGRAM_BOT_TOKEN", ""))
     ap.add_argument("--ws", default=os.environ.get("MUX_WS_URL", "ws://127.0.0.1:6723/ws"))
     ap.add_argument("--serve-token", default=os.environ.get("MUX_SERVE_TOKEN") or None)
-    ap.add_argument("--allowed", default=os.environ.get("ALLOWED_CHAT_IDS", ""))
+    ap.add_argument("--allowed", "--allowed-chats", default=os.environ.get("ALLOWED_CHAT_IDS", ""))   # old name still works
     ap.add_argument("--allow-all", action="store_true", default=os.environ.get("MUX_BRIDGE_ALLOW_ALL") == "1")
     ap.add_argument("--state", default=os.environ.get("MUX_BRIDGE_STATE",
                                                       os.path.join(os.path.dirname(os.path.abspath(__file__)), "telegram_bridge.state.json")))
@@ -759,7 +808,11 @@ def main(argv: Optional[list[str]] = None) -> int:
             items = session.on_event(ev)
         emit(items)
 
-    link = MuxLink(args.ws, args.serve_token, on_mux_event)
+    def on_connect() -> None:
+        with lock:
+            session.reset_prompts()
+
+    link = MuxLink(args.ws, args.serve_token, on_mux_event, on_connect)
 
     def background() -> None:
         last_typing = 0.0
@@ -791,6 +844,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         state["chat_id"] = update.effective_chat.id
         with lock:
             answer = session.answer_for_text(text)
+            held = session.held_reply()
+        if answer == "":
+            await update.message.reply_text(held)
+            return
         line = answer if answer is not None else text
         if not send_line(line, plain=answer is None and not line.startswith("/")):
             await update.message.reply_text("Mux isn't reachable right now; I'll keep retrying. Try again shortly.")
@@ -905,7 +962,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         if asking_custom:
             await q.message.reply_text("Type your answer.")
         elif line is not None:
-            if not link.send(line):
+            if not send_line(line, plain=False):
                 await q.message.reply_text("Mux isn't reachable right now; try again shortly.")
             else:
                 try:

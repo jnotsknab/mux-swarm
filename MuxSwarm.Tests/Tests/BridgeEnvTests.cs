@@ -14,7 +14,7 @@ public class BridgeEnvTests
 {
     [Theory]
     [InlineData("127.0.0.1", "ws://127.0.0.1:6723/ws")]
-    [InlineData("100.71.234.84", "ws://100.71.234.84:6723/ws")]   // tailnet bind: localhost would not answer
+    [InlineData("100.64.0.1", "ws://100.64.0.1:6723/ws")]   // tailnet bind: localhost would not answer
     [InlineData("0.0.0.0", "ws://127.0.0.1:6723/ws")]
     [InlineData("", "ws://127.0.0.1:6723/ws")]
     [InlineData(null, "ws://127.0.0.1:6723/ws")]
@@ -27,8 +27,8 @@ public class BridgeEnvTests
     public void BridgeEnv_TailnetBindWithAuth_GetsReachableUrlAndToken()
     {
         var env = new StringDictionary();
-        DaemonRunner.BridgeEnvDefaults(env, "100.71.234.84", 6723, new ServeAuthConfig { Enabled = true, Token = "s3cret" });
-        Assert.Equal("ws://100.71.234.84:6723/ws", env["MUX_WS_URL"]);
+        DaemonRunner.BridgeEnvDefaults(env, "100.64.0.1", 6723, new ServeAuthConfig { Enabled = true, Token = "s3cret" });
+        Assert.Equal("ws://100.64.0.1:6723/ws", env["MUX_WS_URL"]);
         Assert.Equal("s3cret", env["MUX_SERVE_TOKEN"]);
     }
 
@@ -58,7 +58,7 @@ public class BridgeEnvTests
     public void BridgeEnv_ExistingValues_AreKept()
     {
         var env = new StringDictionary { ["MUX_WS_URL"] = "ws://custom:1/ws", ["MUX_SERVE_TOKEN"] = "mine" };
-        DaemonRunner.BridgeEnvDefaults(env, "100.71.234.84", 6723, new ServeAuthConfig { Enabled = true, Token = "s3cret" });
+        DaemonRunner.BridgeEnvDefaults(env, "100.64.0.1", 6723, new ServeAuthConfig { Enabled = true, Token = "s3cret" });
         Assert.Equal("ws://custom:1/ws", env["MUX_WS_URL"]);
         Assert.Equal("mine", env["MUX_SERVE_TOKEN"]);
     }

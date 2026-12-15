@@ -136,8 +136,8 @@ internal static class ComposeShape
             case "bubble":
             {
                 // A rounded outline all the way round the input; the footer (if given) is its last inner row, so the
-                // prompt and the status line read as one bubble.
-                var g = Borders["rounded"];
+                // prompt and the status line read as one bubble. ASCII when the border is ascii (glyphs "ascii").
+                var g = Borders[RegionStyle.Choice("compose.border") == "ascii" ? "ascii" : "rounded"];
                 string pad = new(' ', left - 1);
                 string side = $"[{border}]{Spectre.Console.Markup.Escape(g[5])}[/]";
                 lines.Add($"[{border}]{g[0]}{Spectre.Console.Markup.Escape(string.Concat(Enumerable.Repeat(g[4], Math.Max(0, width - 2))))}{g[1]}[/]");

@@ -108,6 +108,34 @@ public class InputDuringTurnTests
     }
 
     [Fact]
+    public void QueuedCommand_FromAnEndedSession_NeverRunsInTheNextOne()
+    {
+        try
+        {
+            Assert.Equal("queued", SingleAgentOrchestrator.RouteTurnLine("/wipe"));   // queued, then the session was cancelled
+            SingleAgentOrchestrator.ClearAfterTurn();                                    // what a new session does first
+            Assert.Equal("typed", SingleAgentOrchestrator.NextInputOrQueued(() => "typed"));
+            // The session entry point clears the queue before its first read.
+            var src = File.ReadAllText(Path.Combine(SourceRoot(), "Engine", "SingleAgentOrchestrator.cs"));
+            int core = src.IndexOf("private static async Task ChatAgentCoreAsync(", StringComparison.Ordinal);
+            int firstRead = src.IndexOf("string firstInput = ", core, StringComparison.Ordinal);
+            int clear = src.IndexOf("ClearAfterTurn();", core, StringComparison.Ordinal);
+            Assert.True(clear > core && clear < firstRead, "ChatAgentCoreAsync must clear queued after-turn lines before the first read");
+        }
+        finally
+        {
+            while (SingleAgentOrchestrator.NextInputOrQueued(() => null) is not null) { }
+        }
+    }
+
+    private static string SourceRoot([System.Runtime.CompilerServices.CallerFilePath] string path = "")
+    {
+        var dir = Path.GetDirectoryName(path);
+        while (dir is not null && !File.Exists(Path.Combine(dir, "MuxSwarm.csproj"))) dir = Path.GetDirectoryName(dir);
+        return dir!;
+    }
+
+    [Fact]
     public void SteerBox_PaletteCompletesCommandsLikeThePrompt()
     {
         var driver = new TuiDriver(new Term(), frameEngine: true);
@@ -236,6 +264,10 @@ public class InputDuringTurnTests
                     SpinWait.SpinUntil(() => !steers.IsEmpty, TimeSpan.FromSeconds(2));
                     Assert.Equal(new[] { "a\\" }, steers.ToArray());                     // typed, not swallowed
                     Assert.Equal(1, Volatile.Read(ref opened));
+                    // End like the block above: Esc stops this listener's thread before the hide-mode listener starts,
+                    // so a still-polling thread can never take the next block's key.
+                    pump.Enqueue(ConsoleInputPump.InputEvent.OfKey(new ConsoleKeyInfo('\u001b', ConsoleKey.Escape, false, false, false)));
+                    Assert.True(turn.Token.WaitHandle.WaitOne(TimeSpan.FromSeconds(2)), "Esc did not cancel");
                 }
                 driver.SetTurnInput(false);
             }

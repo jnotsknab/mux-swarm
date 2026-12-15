@@ -151,7 +151,7 @@ public class TuiRenderCacheTests
         return written[..written.LastIndexOf(Ansi.AutoWrapOn, StringComparison.Ordinal)];
     }
 
-    /// <summary>Union: an extension / layout reload (RegionStyle.Set) bumps RegionStyle.Version, which must
+    /// <summary>An extension / layout reload (RegionStyle.Set) bumps RegionStyle.Version, which must
     /// drop cached rows, or the transcript would keep stale glyphs after /refresh.</summary>
     [Fact]
     public void RegionStyleReload_InvalidatesCachedRows()

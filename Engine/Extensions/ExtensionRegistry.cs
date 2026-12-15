@@ -34,11 +34,11 @@ internal static partial class ExtensionRegistry
         /// <summary>Cosmetic manifest keys this extension applied (spinner, quips, toolLabels, splash).</summary>
         internal IReadOnlyList<string> Overrides { get; init; } = [];
 
-        /// <summary>True when this extension's footer template is the one applied.</summary>
-        internal bool Footer { get; init; }
-
         /// <summary>True when this extension's markdown style is the one applied.</summary>
         internal bool Markdown { get; init; }
+
+        /// <summary>True when this extension's footer template is the one applied.</summary>
+        internal bool Footer { get; init; }
 
         /// <summary>TUI regions this extension styles (its valid <c>tui</c> block), in name order.</summary>
         internal IReadOnlyList<string> TuiRegions { get; init; } = [];
@@ -49,6 +49,22 @@ internal static partial class ExtensionRegistry
         /// <summary>Validated web UI contributions (themes, CSS, fonts), or null.</summary>
         internal ExtensionWeb.Contribution? Web { get; init; }
     }
+
+    /// <summary>Merged cosmetic overrides. Null members leave the built-ins in place.</summary>
+    internal sealed record Cosmetics(string[]? Spinner, string[]? Quips, string[]? Splash, IReadOnlyDictionary<string, string>? ToolLabels)
+    {
+        /// <summary>Thinking-indicator timing from a <c>thinking</c> block; null = built-in.</summary>
+        internal ThinkingIndicator.Timing? Timing { get; init; }
+    }
+
+    /// <summary>Default and maximum <c>timeoutSeconds</c> for an extension tool call.</summary>
+    internal const int DefaultToolTimeoutSeconds = 60, MaxToolTimeoutSeconds = 600;
+
+    // Exposed names are "{extension}_{tool}"; providers cap function names at 64 chars.
+    private const int MaxExposedToolName = 64;
+
+    [GeneratedRegex("^[a-z][a-z0-9_]{0,47}$")]
+    private static partial Regex ToolNamePattern();
 
     /// <summary>A validated extension slash command: <c>/{Name}</c>, owned by <paramref name="Extension"/>.</summary>
     internal sealed record ExtensionCommand(string Extension, string Name, string Description, int TimeoutSeconds, bool Immediate = false)
@@ -82,22 +98,6 @@ internal static partial class ExtensionRegistry
         ReservedCommands.Contains(cmd, StringComparer.OrdinalIgnoreCase)
         || Tui.TuiCommands.All.Any(e => string.Equals(e.Cmd.Split(' ', 2)[0], cmd, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Merged cosmetic overrides. Null members leave the built-ins in place.</summary>
-    internal sealed record Cosmetics(string[]? Spinner, string[]? Quips, string[]? Splash, IReadOnlyDictionary<string, string>? ToolLabels)
-    {
-        /// <summary>Thinking-indicator timing from a <c>thinking</c> block; null = built-in.</summary>
-        internal ThinkingIndicator.Timing? Timing { get; init; }
-    }
-
-    /// <summary>Default and maximum <c>timeoutSeconds</c> for an extension tool call.</summary>
-    internal const int DefaultToolTimeoutSeconds = 60, MaxToolTimeoutSeconds = 600;
-
-    // Exposed names are "{extension}_{tool}"; providers cap function names at 64 chars.
-    private const int MaxExposedToolName = 64;
-
-    [GeneratedRegex("^[a-z][a-z0-9_]{0,47}$")]
-    private static partial Regex ToolNamePattern();
-
     /// <summary>Result of a scan: what loaded, the merged contributions, and human-readable problems.</summary>
     /// <summary>
     /// Two extensions set the same slot (<paramref name="What"/>, e.g. <c>footer template</c>):
@@ -116,14 +116,17 @@ internal static partial class ExtensionRegistry
         /// <summary>Merged cosmetic overrides; all-null members = built-ins.</summary>
         internal Cosmetics Cosmetics { get; init; } = new(null, null, null, null);
 
-        /// <summary>Footer segment ids in display order; null = built-in footer.</summary>
-        internal IReadOnlyList<string>? FooterTemplate { get; init; }
-
         /// <summary>Markdown glyph style; null = built-in.</summary>
         internal Tui.MarkdownStyle? Markdown { get; init; }
 
+        /// <summary>Footer segment ids in display order; null = built-in footer.</summary>
+        internal IReadOnlyList<string>? FooterTemplate { get; init; }
+
         /// <summary>Merged per-region TUI styles (<c>region.property</c> -&gt; value); null = built-in look.</summary>
         internal IReadOnlyDictionary<string, string>? TuiStyles { get; init; }
+
+        /// <summary>The extensions' merged TUI styles before the user's <c>console.tui</c> is applied; null = none.</summary>
+        internal IReadOnlyDictionary<string, string>? ExtensionTuiStyles { get; init; }
     }
 
     private static readonly Result Empty = new([], [], []);
@@ -151,8 +154,8 @@ internal static partial class ExtensionRegistry
         ThinkingIndicator.SetExtensionCosmetics(c.Spinner, c.Quips, c.Timing);
         Tui.ToolActionLabel.SetExtensionVerbs(c.ToolLabels);
         SplashMessages.SetExtensionLines(c.Splash);
-        Tui.TuiComponents.SetFooterTemplate(Loaded.FooterTemplate);
         Tui.MarkdownStyle.Set(Loaded.Markdown);
+        Tui.TuiComponents.SetFooterTemplate(Loaded.FooterTemplate);
         Tui.RegionStyle.Set(Loaded.TuiStyles);
         ExtensionCommands.Set(Loaded.Extensions.SelectMany(e => e.Commands));
         return Loaded;
@@ -168,7 +171,7 @@ internal static partial class ExtensionRegistry
         if (BuildTuiStyles(user, problems, UserStyleOwner) is not { } mine) return loaded with { Problems = problems };
         var styles = new Dictionary<string, string>(loaded.TuiStyles ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
         foreach (var (k, v) in mine) styles[k] = v;
-        return loaded with { Problems = problems, TuiStyles = styles };
+        return loaded with { Problems = problems, TuiStyles = styles, ExtensionTuiStyles = loaded.TuiStyles };
     }
 
     /// <summary>The install folder followed by <see cref="ExtensionsConfig.Dirs"/>, resolved and de-duplicated.</summary>
@@ -200,7 +203,14 @@ internal static partial class ExtensionRegistry
         foreach (var root in searchDirs)
         {
             if (!Directory.Exists(root)) continue;
-            foreach (var dir in Directory.GetDirectories(root).Order(StringComparer.Ordinal))
+            string[] dirs;
+            try { dirs = Directory.GetDirectories(root); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                problems.Add($"could not list {root}: {ex.Message}");
+                continue;
+            }
+            foreach (var dir in dirs.Order(StringComparer.Ordinal))
             {
                 var manifestPath = Path.Combine(dir, ManifestFileName);
                 if (!File.Exists(manifestPath)) continue;
@@ -239,8 +249,8 @@ internal static partial class ExtensionRegistry
         string[]? spinner = null, quips = null, splash = null;
         ThinkingIndicator.Timing? timing = null;
         var labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        IReadOnlyList<string>? footer = null;
         Tui.MarkdownStyle? markdown = null;
+        IReadOnlyList<string>? footer = null;
         var styles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var styleOwners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // region.property -> extension
         var takenCommands = new Dictionary<string, string>(StringComparer.Ordinal);   // command -> owning extension
@@ -309,16 +319,6 @@ internal static partial class ExtensionRegistry
                     overrides.Add("toolLabels");
                 }
             }
-            bool hasFooter = false;
-            if (manifest.Footer?.Template is { } template)
-            {
-                if (ParseFooterTemplate(template, problems, name) is { } ids)
-                {
-                    Claim("footer template");
-                    footer = ids;
-                    hasFooter = true;
-                }
-            }
             var process = manifest.Process;
             if (process is not null && string.IsNullOrWhiteSpace(process.Command))
             {
@@ -331,6 +331,16 @@ internal static partial class ExtensionRegistry
                 Claim("markdown style");
                 markdown = style;
                 hasMarkdown = true;
+            }
+            bool hasFooter = false;
+            if (manifest.Footer?.Template is { } template)
+            {
+                if (ParseFooterTemplate(template, problems, name) is { } ids)
+                {
+                    Claim("footer template");
+                    footer = ids;
+                    hasFooter = true;
+                }
             }
             var tuiRegions = new List<string>();
             if (manifest.Tui is { } tui && BuildTuiStyles(tui, problems, name) is { } mineStyles)
@@ -368,13 +378,13 @@ internal static partial class ExtensionRegistry
             extensions.Add(new Extension(name, manifest.Version, manifest.Description, dir, mine)
             {
                 Web = web,
-                Markdown = hasMarkdown,
                 TuiRegions = tuiRegions,
-                Commands = commands,
-                Overrides = overrides,
                 Footer = hasFooter,
+                Markdown = hasMarkdown,
+                Overrides = overrides,
                 Process = process,
                 Events = (manifest.Events ?? []).Where(e => !string.IsNullOrWhiteSpace(e)).Select(e => e.Trim()).ToList(),
+                Commands = commands,
                 Intercepts = BuildIntercepts(name, process, manifest.Intercepts, problems),
                 Tools = ValidateTools(name, manifest.Tools ?? [], process is not null, problems),
             });
@@ -384,6 +394,7 @@ internal static partial class ExtensionRegistry
         {
             Cosmetics = cosmetics, FooterTemplate = footer, Markdown = markdown, Conflicts = conflicts, Disabled = skipped,
             TuiStyles = styles.Count == 0 ? null : styles,
+            ExtensionTuiStyles = styles.Count == 0 ? null : styles,
         };
     }
 
@@ -530,9 +541,14 @@ internal static partial class ExtensionRegistry
     /// Build a theme from a manifest entry: <c>name</c> (required, must not shadow a built-in),
     /// optional <c>base</c> preset, and color-role overrides. Null + <paramref name="error"/> when invalid.
     /// </summary>
-    internal static Theme? BuildTheme(Dictionary<string, string> spec, out string error)
+    internal static Theme? BuildTheme(Dictionary<string, string>? spec, out string error)
     {
-        var values = new Dictionary<string, string>(spec, StringComparer.OrdinalIgnoreCase);
+        if (spec is null) { error = "theme entry must be an object; skipped."; return null; }
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in spec)
+        {
+            if (!values.TryAdd(key, value)) { error = $"theme entry repeats the key '{key}' (keys are case-insensitive); skipped."; return null; }
+        }
         values.TryGetValue("name", out var name);
         name = name?.Trim() ?? "";
         if (!IdPattern().IsMatch(name)) { error = $"theme name '{name}' is invalid (use a-z, 0-9 and '-')."; return null; }

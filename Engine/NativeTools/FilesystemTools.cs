@@ -106,6 +106,12 @@ public static class FilesystemTools
         }
     }
 
+    /// <summary>
+    /// Why a read of <paramref name="path"/> is refused under the Filesystem security mode and allowed paths
+    /// (the same check the read tools use), or null when it is allowed. For other tools that read files.
+    /// </summary>
+    internal static string? ReadGate(string path) => Gate(path, Access.Read, $"read {path}");
+
     // ---- tool surface -------------------------------------------------------------------------
 
     public static IReadOnlyList<AITool> Build()
@@ -130,10 +136,12 @@ public static class FilesystemTools
 
             AIFunctionFactory.Create(
                 method: ([Description("Absolute path to write.")] string path,
-                         [Description("Full file content (overwrites).")] string content) =>
-                    WriteFile(path, content),
+                         [Description("File content (overwrites the file, or is added to its end with append=true).")] string content,
+                         [Description("Add content to the end of the file instead of overwriting it (creates the file if missing). Use it to write a large file in several smaller calls.")] bool append = false) =>
+                    WriteFile(path, content, append),
                 name: "Filesystem_write_file",
-                description: "Create a new file or completely overwrite an existing file with the given content."),
+                description: "Create a new file or completely overwrite an existing file with the given content. " +
+                             "For a large file, write it in parts: the first call without append, the rest with append=true."),
 
             AIFunctionFactory.Create(
                 method: ([Description("Absolute path of the file to edit.")] string path,
@@ -219,13 +227,23 @@ public static class FilesystemTools
         catch (Exception ex) { return $"[ERROR] {ex.Message}"; }
     }
 
-    private static string WriteFile(string path, string content)
+    private static string WriteFile(string path, string content, bool append = false)
     {
         var gate = Gate(path, Access.Write, $"write {path}");
         if (gate is not null) return gate;
         try
         {
-            lock (LockFor(path)) AtomicWrite(path, content);
+            lock (LockFor(path))
+            {
+                if (append && File.Exists(path))
+                {
+                    // Same atomic rename as a full write, so a reader never sees a half-appended file.
+                    string existing = File.ReadAllText(path);
+                    AtomicWrite(path, existing + content);
+                    return $"Appended {content.Length} chars to {path} (now {existing.Length + content.Length} chars)";
+                }
+                AtomicWrite(path, content);
+            }
             return $"Wrote {content.Length} chars to {path}";
         }
         catch (Exception ex) { return $"[ERROR] {ex.Message}"; }

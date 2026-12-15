@@ -405,17 +405,6 @@ public class SgrInputAssemblerTests
         Assert.Equal((ConsoleModifiers)modifiers, key.Key.Modifiers);
     }
 
-    /// <summary>VT input reports Space with no virtual key; it must still arrive as Spacebar (multi-select toggles).</summary>
-    [Fact]
-    public void VtSpace_ArrivesAsSpacebar_WithItsCharacter()
-    {
-        var asm = new SgrInputAssembler(true, true);
-        var ev = Assert.Single(asm.Feed(new ConsoleKeyInfo(' ', ConsoleKey.NoName, false, false, false)));
-        Assert.Equal(ConsoleKey.Spacebar, ev.Key.Key);
-        Assert.Equal(' ', ev.Key.KeyChar);
-        Assert.Equal(ConsoleKey.Spacebar, VtKeyboard.Normalize(new ConsoleKeyInfo(' ', (ConsoleKey)0, true, false, false)).Key);
-    }
-
     /// <summary>VT input sends LF for Ctrl+J and Ctrl+Enter and ESC CR for Alt+Enter. Each must reach the editor
     /// as a newline chord, never as a plain Enter that submits the draft (11-04 hotfix).</summary>
     [Theory]
@@ -446,6 +435,17 @@ public class SgrInputAssemblerTests
         Assert.True(Win32ConsoleInput.TryTranslateKey(true, 0, '\r', 0, out var raw));
         var key = Assert.Single(asm.Feed(raw));
         Assert.Equal(LineEditSignal.Submit, new LineEditor().Feed(key.Key));
+    }
+
+    /// <summary>VT input reports Space with no virtual key; it must still arrive as Spacebar (multi-select toggles).</summary>
+    [Fact]
+    public void VtSpace_ArrivesAsSpacebar_WithItsCharacter()
+    {
+        var asm = new SgrInputAssembler(true, true);
+        var ev = Assert.Single(asm.Feed(new ConsoleKeyInfo(' ', ConsoleKey.NoName, false, false, false)));
+        Assert.Equal(ConsoleKey.Spacebar, ev.Key.Key);
+        Assert.Equal(' ', ev.Key.KeyChar);
+        Assert.Equal(ConsoleKey.Spacebar, VtKeyboard.Normalize(new ConsoleKeyInfo(' ', (ConsoleKey)0, true, false, false)).Key);
     }
 
     /// <summary>Captured ConPTY-style Unicode records retain framed payload and decode subsequent navigation.</summary>

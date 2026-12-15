@@ -138,6 +138,7 @@ internal static class TuiCommands
         new("/plan",         "Toggle plan mode (approve before exec)", Scope.ReplOnly),
         new("/ultra",        "Toggle ultra (plan + reasoning; delegation when configured)", Scope.ReplOnly),
         new("/giga",         "Toggle giga mode (ultra + dynamic team/workflow orchestration)", Scope.ReplOnly),
+        new("/mini",         "Toggle mini mode: minimal prompt + shell/file tools only (/mini on|off|status)", Scope.ReplOnly),
         new("/continuous",   "Toggle autonomous execution (/cont)", Scope.ReplOnly),
         new("/addcontext",   "Configure per-agent injected context", Scope.ReplOnly),
         new("/maxp",         "Max agents running in parallel (default 4)", Scope.ReplOnly),
@@ -180,7 +181,7 @@ internal static class TuiCommands
         new("/taskgraph",    "Auto-decompose goals into a blockedBy task graph (/taskgraph on|off|status)", Scope.ReplOnly),
         new("/theme",        "View or switch the TUI color theme (/theme [name])", Scope.ReplOnly),
         new("/layout",       "Switch the input box layout: standard, rule, bracket, box, bubble, smooth, rail, bare (/layout [name])", Scope.Both),
-        new("/sessions",     "Alias of /history: browse past sessions", Scope.ReplOnly),
+        new("/sessions",     "List all saved sessions", Scope.ReplOnly),
         new("/setup",        "Run initial setup / reconfigure", Scope.ReplOnly),
         new("/reloadskills", "Refresh the skills directory", Scope.ReplOnly),
         new("/installskill", "Install an agent skill: by name (anthropics/obra/dotnet/...), owner/repo, owner/repo/path, or a GitHub URL", Scope.ReplOnly),
@@ -235,8 +236,8 @@ internal static class TuiCommands
         return InteractivePicker.Contains(t);   // bare token only (no space/arg)
     }
 
-    /// <summary>True when <paramref name="cmd"/> is a session-native meta command.</summary>
-    public static bool IsSessionNative(string cmd)
+    /// <summary>True when <paramref name="cmd"/> can run inside a session (SessionOnly or Both scope).</summary>
+    public static bool IsAvailableInSession(string cmd)
     {
         var c = (cmd ?? "").Trim().ToLowerInvariant();
         foreach (var e in All)
@@ -244,8 +245,8 @@ internal static class TuiCommands
         return false;
     }
 
-    /// <summary>True when <paramref name="cmd"/> is a known REPL-only command.</summary>
-    public static bool IsReplOnly(string cmd)
+    /// <summary>True when <paramref name="cmd"/> can run at the main REPL menu (ReplOnly or Both scope).</summary>
+    public static bool IsAvailableInRepl(string cmd)
     {
         var c = (cmd ?? "").Trim().ToLowerInvariant();
         foreach (var e in All)

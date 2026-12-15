@@ -109,6 +109,13 @@ public static class SingleAgentOrchestrator
         return _afterTurn.TryDequeue(out var queued) ? queued : read();
     }
 
+    /// <summary>Drop after-turn lines left by an earlier session (it was cancelled or ended before its next prompt),
+    /// so a /command typed there never runs in this one. Called when a session starts.</summary>
+    internal static void ClearAfterTurn()
+    {
+        while (_afterTurn.TryDequeue(out _)) { }
+    }
+
     internal static string? DrainSteer()
     {
         if (_pendingSteer.IsEmpty) return null;
@@ -220,7 +227,7 @@ public static class SingleAgentOrchestrator
             "/cost"   => FirstTurnInputKind.Cost,
             "/init"   => FirstTurnInputKind.Init,
             "/review" => FirstTurnInputKind.Review,
-            _ => Tui.TuiCommands.IsSessionNative(cmd)
+            _ => Tui.TuiCommands.IsAvailableInSession(cmd)
                 ? FirstTurnInputKind.GuardedSessionNative
                 : FirstTurnInputKind.Goal,
         };
@@ -909,12 +916,13 @@ public static class SingleAgentOrchestrator
         InteractiveSession? interactiveHandle = null,
         Common.AgentDefinition? agentDef = null,
         Func<string, IChatClient>? leadClientFactory = null,
-        bool deferMcp = false)
+        bool deferMcp = false,
+        bool daemonRun = false)
     {
         string outcome = "complete";
         try
         {
-            await ChatAgentCoreAsync(client, cancellationToken, maxIterations: maxIterations, mcpTools: mcpTools, showToolResultCalls: showToolResultCalls, shouldPlan: shouldPlan, systemPromptOverride: systemPromptOverride, chatClientFactory: chatClientFactory, autoCompactTokenThreshold: autoCompactTokenThreshold, persistSession: persistSession, incomingGoal: incomingGoal, continuous: continuous, goalId: goalId, minDelaySeconds: minDelaySeconds, persistIntervalSeconds: persistIntervalSeconds, sessionRetention: sessionRetention, resumedSession: resumedSession, resumedSessionDir: resumedSessionDir, allowSubAgents: allowSubAgents, allowParallelSubAgents: allowParallelSubAgents, teamScope: teamScope, interactiveHandle: interactiveHandle, agentDef: agentDef, leadClientFactory: leadClientFactory, deferMcp: deferMcp);
+            await ChatAgentCoreAsync(client, cancellationToken, maxIterations: maxIterations, mcpTools: mcpTools, showToolResultCalls: showToolResultCalls, shouldPlan: shouldPlan, systemPromptOverride: systemPromptOverride, chatClientFactory: chatClientFactory, autoCompactTokenThreshold: autoCompactTokenThreshold, persistSession: persistSession, incomingGoal: incomingGoal, continuous: continuous, goalId: goalId, minDelaySeconds: minDelaySeconds, persistIntervalSeconds: persistIntervalSeconds, sessionRetention: sessionRetention, resumedSession: resumedSession, resumedSessionDir: resumedSessionDir, allowSubAgents: allowSubAgents, allowParallelSubAgents: allowParallelSubAgents, teamScope: teamScope, interactiveHandle: interactiveHandle, agentDef: agentDef, leadClientFactory: leadClientFactory, deferMcp: deferMcp, daemonRun: daemonRun);
             if (cancellationToken.IsCancellationRequested) outcome = "interrupted";
         }
         catch (OperationCanceledException) { outcome = "interrupted"; throw; }
@@ -951,11 +959,11 @@ public static class SingleAgentOrchestrator
         InteractiveSession? interactiveHandle = null,
         Common.AgentDefinition? agentDef = null,
         Func<string, IChatClient>? leadClientFactory = null,
-        bool deferMcp = false)
+        bool deferMcp = false,
+        bool daemonRun = false)
     {
         // Builds the lead's client for a model switch (/setmodel in the session); same kind as `client`.
         leadClientFactory ??= chatClientFactory ?? (m => App.CreateChatClient(m));
-
         // The classic line renderer shows a titled banner + help line. In the live TUI the
         // session header card (below) plays that role, so the banner/rule are suppressed to
         // avoid a redundant double-header. Stdio/serve emit their own structured events.
@@ -990,6 +998,7 @@ public static class SingleAgentOrchestrator
         }
 
         HookWorker.SetGoalId(goalId);
+        ClearAfterTurn();
         var resolvedModelId = "";
         using var sessionSpan = OtelTracer.GetSource().StartActivity("agent_session");
 
@@ -1172,7 +1181,7 @@ public static class SingleAgentOrchestrator
                 // without this every other known session command would silently become the
                 // opening LLM goal. Commands serviceable before the agent exists are dispatched
                 // here; the rest of the session-native surface gets a notice + re-prompt via the
-                // TuiCommands.IsSessionNative catch-all, so NO known command can leak as a goal.
+                // TuiCommands.IsAvailableInSession catch-all, so NO known command can leak as a goal.
                 switch (ClassifyFirstTurnInput(firstInput))
                 {
                     case FirstTurnInputKind.Shell:
@@ -1741,6 +1750,23 @@ public static class SingleAgentOrchestrator
             contextDrop = new Insight.ContextDrop(() => committedHistory());
             foreach (var tool in contextDrop.Tools()) singleAgentTools.Add(tool);
             Insight.ContextGauge.Dropped = 0;
+        }
+
+        // Mini mode (--mini, /mini): replace the assembled prompt and toolset wholesale with the minimal harness,
+        // so nothing gated above (memory, rules, skills, MCP, extension tools, delegation, giga) reaches the model.
+        // Only for a user's own lead session: a prompt override (/onboard, the agent-creation helper) keeps its brief,
+        // and daemon/webhook runs (daemonRun, with or without a named agent) keep their configured agent.
+        if (MiniMode.AppliesTo(systemPromptOverride, daemonRun))
+        {
+            systemPrompt = MiniMode.BuildPrompt();
+            // Keep the /insight note when the line is on: it is the per-turn context meter, not guidance.
+            if (Insight.InsightLevels.Current != Insight.InsightLevel.Off && client?.GetService(typeof(Insight.InsightClient)) is not null)
+                systemPrompt += Insight.InsightPrompt.Note(Insight.InsightLevels.Current);
+            // Narrow the agent's ALREADY-filtered tools: an agent without Shell/Filesystem in swarm.json gets none of them.
+            singleAgentTools = MiniMode.FilterTools(singleAgentTools);
+            if (singleAgentTools.Count == 0)
+                MuxConsole.WriteWarning($"Mini mode: {singleAgentDef.Name} has no Shell/Filesystem tools in swarm.json, so it has no tools.");
+            contextDrop = null;
         }
 
         var agentChatOptions = new ChatOptions
@@ -2367,6 +2393,8 @@ public static class SingleAgentOrchestrator
                         // or tool run could appear to "just stop" with no error.
                         int autoContinues = 0;
                         int maxAutoContinues = ExecutionLimits.Current.MaxAutoContinuesPerTurn;
+                        // Cut-off passes in a row that produced nothing (a discarded oversized tool call).
+                        int emptyCutoffsInARow = 0;
                         Microsoft.Extensions.AI.ChatFinishReason? lastFinishReason;
                         // Mid-turn compaction (executionLimits.midTurnCompaction): armed when an authoritative
                         // UsageContent frame reports the running token total over the threshold; the stream is
@@ -2383,6 +2411,9 @@ public static class SingleAgentOrchestrator
                         {
                         turnCts.Token.ThrowIfCancellationRequested();
                         lastFinishReason = null;
+                        int passTextChars = responseText.Length;
+                        bool passToolResult = false;
+                        bool passReasoning = false;
                         // A cut pass is not committed to the session, so keep its updates for the compaction.
                         var passUpdates = new List<AgentResponseUpdate>();
                         var midTurnCut = new MidTurnCompactionCut();
@@ -2422,6 +2453,7 @@ public static class SingleAgentOrchestrator
                                 {
                                     if (string.IsNullOrEmpty(reasoningContent.Text))
                                         continue;
+                                    passReasoning = true;   // a long-reasoning cut-off is progress, not a dropped tool call
 
                                     // showReasoning=none drops these chunks client-side: opening a
                                     // stream for them would blank the whole live band (no text, no
@@ -2505,6 +2537,7 @@ public static class SingleAgentOrchestrator
                                 }
                                 else if (content is FunctionResultContent functionResult)
                                 {
+                                    passToolResult = true;
                                     pendingAskUser.Remove(functionResult.CallId);
                                     if (pendingAskUser.Count == 0) activityTimeout.Resume();
                                     var resultText = functionResult.Result?.ToString();
@@ -2647,19 +2680,25 @@ public static class SingleAgentOrchestrator
 
                         // If the stream ended because the output cap was hit (length) and we still
                         // have auto-continue budget, nudge the model to resume on the same session.
+                        bool passProduced = passToolResult || passReasoning || responseText.Length > passTextChars;
+                        if (lastFinishReason == Microsoft.Extensions.AI.ChatFinishReason.Length)
+                            emptyCutoffsInARow = passProduced ? 0 : emptyCutoffsInARow + 1;
                         if (lastFinishReason == Microsoft.Extensions.AI.ChatFinishReason.Length
-                            && autoContinues < maxAutoContinues)
+                            && OutputCapContinue.ShouldContinue(autoContinues, maxAutoContinues, passProduced, emptyCutoffsInARow))
                         {
+                            // Say WHY: a cut-off tool call (e.g. a large file write) was dropped, not run.
                             autoContinues++;
                             messages.Clear();
-                            messages.Add(new ChatMessage(ChatRole.User, "continue"));
+                            messages.Add(new ChatMessage(ChatRole.User, OutputCapContinue.Nudge));
                         }
                         else
                         {
                             if (lastFinishReason == Microsoft.Extensions.AI.ChatFinishReason.Length
                                 && maxAutoContinues > 0)
-                                MuxConsole.WriteMuted("[output cap reached after "
-                                    + $"{autoContinues} auto-continue(s) — type 'continue' to resume]");
+                                MuxConsole.WriteWarning(emptyCutoffsInARow >= OutputCapContinue.MaxConsecutiveEmptyCutoffs
+                                    ? "[output cap: the response was cut off repeatedly with no result (likely a tool call too large "
+                                      + "for the output limit, e.g. a big file write) - ask for it in smaller parts, or raise modelOpts.maxOutputTokens]"
+                                    : "[output cap reached after " + $"{autoContinues} auto-continue(s) - type 'continue' to resume]");
                             break;
                         }
                         }
@@ -2804,8 +2843,12 @@ public static class SingleAgentOrchestrator
 
             // /insight max: apply the agent's queued context_drop requests now that the turn has committed and
             // the session is idle, so the drop is saved with this turn. Snapshot first; no snapshot, no drop.
-            if (contextDrop is { PendingCount: > 0 } && !cancellationToken.IsCancellationRequested)
-                await ApplyContextDropsAsync();
+            // A stopped or failed turn is not committed (its context_drop call is gone), so its drops are discarded.
+            if (contextDrop is { PendingCount: > 0 })
+            {
+                if (!cancellationToken.IsCancellationRequested && !wasInterrupted && !turnFailed) await ApplyContextDropsAsync();
+                else contextDrop.Clear();
+            }
 
             // turn_complete: once per user turn (turn_end fires per model round-trip), before the
             // persist/rethrow below so an outer cancel still reports it.
@@ -3163,14 +3206,14 @@ public static class SingleAgentOrchestrator
                       || metaCmd.StartsWith("/workflows ", StringComparison.OrdinalIgnoreCase))
                 {
                     // Live workflow-run viewer (session-agnostic process-level state); MUST
-                    // precede the IsReplOnly slash-anywhere fallthrough now that the command
+                    // precede the IsAvailableInRepl slash-anywhere fallthrough now that the command
                     // is Scope.Both.
                     CliCmdUtils.HandleWorkflowsCommand(
                         metaCmd.Length > "/workflows".Length ? metaCmd.Substring("/workflows".Length).Trim() : "");
                 }
                 else if (metaCmd.Equals("/clear", StringComparison.OrdinalIgnoreCase))
                 {
-                    // Clear the screen in place (Scope.Both; must precede the IsReplOnly fallthrough).
+                    // Clear the screen in place (Scope.Both; must precede the IsAvailableInRepl fallthrough).
                     if (MuxConsole.IsTui) MuxConsole.TuiClearScreen();
                     else if (!MuxConsole.StdioMode) Console.Clear();
                 }
@@ -3250,13 +3293,13 @@ public static class SingleAgentOrchestrator
                         break;
                     }
                 }
-                else if (Tui.TuiCommands.IsReplOnly(metaCmd.Split(' ', 2)[0]))
+                else if (Tui.TuiCommands.IsAvailableInRepl(metaCmd.Split(' ', 2)[0]))
                 {
                     // Slash-anywhere (web-UI parity): the user typed a REPL-only command inside a
                     // live session, where it does NOT work. Offer to end the session and run it at
                     // the top-level menu. If they decline, stay in the session (treat as no-op).
                     string cmdName = metaCmd.Split(' ', 2)[0];
-                    if (MetaCommandDispatch.ConfirmEndSession(cmdName))
+                    if (MetaCommandDispatch.ConfirmEndSession(cmdName, persistSession))
                     {
                         PendingReplCommand = metaCmd;
                         quitSession = true;

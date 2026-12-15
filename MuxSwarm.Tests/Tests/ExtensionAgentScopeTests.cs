@@ -149,4 +149,36 @@ public sealed class ExtensionAgentScopeTests : IDisposable
     // The registry is not loaded in these tests, so build the tool straight from the running process.
     private static List<AITool> NativeToolsFromRunning() =>
         [new ExtensionTool(ExtensionHost.Running.Single(), new ExtensionToolSpec { Name = "probe", Description = "d", Agents = ["*"] })];
+
+    // Runs the gated call as `agent` inside the flows `setup` opens (outermost first), starting from `lead`'s turn.
+    private static async Task<string?> CallIn(string lead, Func<IDisposable[]> setup, string agent) => await Task.Run(async () =>
+    {
+        using var leadTurn = HookWorker.BeginAgent(lead);
+        var scopes = setup();
+        try
+        {
+            using var turn = HookWorker.BeginAgent(agent);
+            var fn = AIFunctionFactory.Create(() => "ran", "Filesystem_write_file");
+            return (await ToolInterceptor.InvokeAsync(new FunctionInvocationContext { Function = fn, Arguments = new AIFunctionArguments() },
+                CancellationToken.None))?.ToString();
+        }
+        finally { foreach (var s in scopes.Reverse()) s.Dispose(); }
+    });
+
+    [Fact]
+    public async Task Scoped_FollowsBackgroundJobs_NestedDelegations_AndUnnamedDelegators()
+    {
+        Start("ConciergeAgent");
+        // A background job the scoped agent launched (its flow has no parent name).
+        Assert.Equal("[BLOCKED by extension gate] WebAgent",
+            await CallIn("ConciergeAgent", () => [HookWorker.BeginFlow(null, "bg1")], "WebAgent"));
+        // A grandchild: ConciergeAgent -> CodeAgent -> WebAgent.
+        Assert.Equal("[BLOCKED by extension gate] WebAgent",
+            await CallIn("ConciergeAgent", () => [HookWorker.BeginFlow("ConciergeAgent", "d1"), HookWorker.BeginAgent("CodeAgent"), HookWorker.BeginFlow("CodeAgent", "d2")], "WebAgent"));
+        // A specialist's onward delegation that names its caller only as "SubAgent".
+        Assert.Equal("[BLOCKED by extension gate] WebAgent",
+            await CallIn("ConciergeAgent", () => [HookWorker.BeginFlow("SubAgent", "d3")], "WebAgent"));
+        // Work that never passed through the scoped agent stays out of scope.
+        Assert.Equal("ran", await CallIn("MuxAgent", () => [HookWorker.BeginFlow("MuxAgent", "d4")], "WebAgent"));
+    }
 }
