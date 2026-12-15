@@ -162,6 +162,12 @@ screenshot (stale target); it returns per-action status, what changed (window in
 screenshot. They act only after `/puppet step` (in or outside a session); `/puppet off` stops. Only the latest 3
 screenshots are sent to the model.
 
+On Windows, each screenshot also lists the interactable elements of the window in front, read with UI Automation
+(`e3 button "Save" [x,y,w,h]` in screenshot pixels), and `puppet_act` reports what changed in that list after a batch
+(added, removed, new values). A click can name an element instead of coordinates (`{"type":"click","element":"e3"}`;
+Mux clicks its centre). The list is read-only (nothing is invoked through UI Automation), limited to 120 lines and
+1.5 s; apps that draw everything themselves (canvas, games) expose nothing, and the screenshot is always sent.
+
 ```json
 "puppet": { "enabled": false, "monitor": "all", "approval": "risky", "liveModel": "gpt-realtime-2.1", "liveProvider": "",
             "fps": 2, "maxEdge": 1280, "maxActionsPerMinute": 120, "stopHotkey": "ctrl+alt+end" }

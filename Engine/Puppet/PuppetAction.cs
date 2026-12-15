@@ -19,6 +19,8 @@ internal sealed record PuppetAction(PuppetActionKind Kind)
     public string? Keys { get; init; }
     /// <summary>Scroll notches (positive = down) or wait milliseconds.</summary>
     public int Amount { get; init; }
+    /// <summary>Element id from the UI view (<c>e3</c>); when set, the point is the element's centre.</summary>
+    public string? Element { get; init; }
     /// <summary>The model's stated reason (used for approval and the log).</summary>
     public string? Reason { get; init; }
     /// <summary>For <see cref="PuppetActionKind.Wait"/>: <c>change</c> (until the screen changes) or <c>stable</c> (until it
@@ -39,6 +41,7 @@ internal sealed record PuppetAction(PuppetActionKind Kind)
         PuppetActionKind.Wait => WaitFor is null ? $"wait {Amount} ms" : $"wait_for {WaitFor} (up to {Amount} ms)",
         PuppetActionKind.DoubleClick => $"double_click ({X},{Y})",
         PuppetActionKind.RightClick => $"right_click ({X},{Y})",
+        _ when Element is { } el => $"{Kind.ToString().ToLowerInvariant()} {el} ({X},{Y})",
         _ => $"{Kind.ToString().ToLowerInvariant()} ({X},{Y})",
     };
 
