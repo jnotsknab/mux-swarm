@@ -138,6 +138,7 @@ internal static class TuiCommands
         new("/plan",         "Toggle plan mode (approve before exec)", Scope.ReplOnly),
         new("/ultra",        "Toggle ultra (plan + reasoning; delegation when configured)", Scope.ReplOnly),
         new("/giga",         "Toggle giga mode (ultra + dynamic team/workflow orchestration)", Scope.ReplOnly),
+        new("/mini",         "Toggle mini mode: minimal prompt + shell/file tools only (/mini on|off|status)", Scope.ReplOnly),
         new("/continuous",   "Toggle autonomous execution (/cont)", Scope.ReplOnly),
         new("/addcontext",   "Configure per-agent injected context", Scope.ReplOnly),
         new("/maxp",         "Max agents running in parallel (default 4)", Scope.ReplOnly),

@@ -57,6 +57,13 @@ public class AppConfig
     [JsonPropertyName("ultra")]
     public UltraConfig Ultra { get; set; } = new();
 
+    /// <summary>
+    /// Mini mode (<c>/mini</c>, <c>--mini</c>): single-agent sessions start with a short built-in system prompt
+    /// and only shell + file tools (no BRAIN/MEMORY, rules, skills, MCP or delegation). Default false.
+    /// </summary>
+    [JsonPropertyName("minimal")]
+    public bool Minimal { get; set; }
+
     [JsonPropertyName("console")]
     public ConsoleConfig Console { get; set; } = new();
 

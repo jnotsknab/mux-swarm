@@ -916,12 +916,13 @@ public static class SingleAgentOrchestrator
         InteractiveSession? interactiveHandle = null,
         Common.AgentDefinition? agentDef = null,
         Func<string, IChatClient>? leadClientFactory = null,
-        bool deferMcp = false)
+        bool deferMcp = false,
+        bool daemonRun = false)
     {
         string outcome = "complete";
         try
         {
-            await ChatAgentCoreAsync(client, cancellationToken, maxIterations: maxIterations, mcpTools: mcpTools, showToolResultCalls: showToolResultCalls, shouldPlan: shouldPlan, systemPromptOverride: systemPromptOverride, chatClientFactory: chatClientFactory, autoCompactTokenThreshold: autoCompactTokenThreshold, persistSession: persistSession, incomingGoal: incomingGoal, continuous: continuous, goalId: goalId, minDelaySeconds: minDelaySeconds, persistIntervalSeconds: persistIntervalSeconds, sessionRetention: sessionRetention, resumedSession: resumedSession, resumedSessionDir: resumedSessionDir, allowSubAgents: allowSubAgents, allowParallelSubAgents: allowParallelSubAgents, teamScope: teamScope, interactiveHandle: interactiveHandle, agentDef: agentDef, leadClientFactory: leadClientFactory, deferMcp: deferMcp);
+            await ChatAgentCoreAsync(client, cancellationToken, maxIterations: maxIterations, mcpTools: mcpTools, showToolResultCalls: showToolResultCalls, shouldPlan: shouldPlan, systemPromptOverride: systemPromptOverride, chatClientFactory: chatClientFactory, autoCompactTokenThreshold: autoCompactTokenThreshold, persistSession: persistSession, incomingGoal: incomingGoal, continuous: continuous, goalId: goalId, minDelaySeconds: minDelaySeconds, persistIntervalSeconds: persistIntervalSeconds, sessionRetention: sessionRetention, resumedSession: resumedSession, resumedSessionDir: resumedSessionDir, allowSubAgents: allowSubAgents, allowParallelSubAgents: allowParallelSubAgents, teamScope: teamScope, interactiveHandle: interactiveHandle, agentDef: agentDef, leadClientFactory: leadClientFactory, deferMcp: deferMcp, daemonRun: daemonRun);
             if (cancellationToken.IsCancellationRequested) outcome = "interrupted";
         }
         catch (OperationCanceledException) { outcome = "interrupted"; throw; }
@@ -958,7 +959,8 @@ public static class SingleAgentOrchestrator
         InteractiveSession? interactiveHandle = null,
         Common.AgentDefinition? agentDef = null,
         Func<string, IChatClient>? leadClientFactory = null,
-        bool deferMcp = false)
+        bool deferMcp = false,
+        bool daemonRun = false)
     {
         // Builds the lead's client for a model switch (/setmodel in the session); same kind as `client`.
         leadClientFactory ??= chatClientFactory ?? (m => App.CreateChatClient(m));
@@ -1748,6 +1750,23 @@ public static class SingleAgentOrchestrator
             contextDrop = new Insight.ContextDrop(() => committedHistory());
             foreach (var tool in contextDrop.Tools()) singleAgentTools.Add(tool);
             Insight.ContextGauge.Dropped = 0;
+        }
+
+        // Mini mode (--mini, /mini): replace the assembled prompt and toolset wholesale with the minimal harness,
+        // so nothing gated above (memory, rules, skills, MCP, extension tools, delegation, giga) reaches the model.
+        // Only for a user's own lead session: a prompt override (/onboard, the agent-creation helper) keeps its brief,
+        // and daemon/webhook runs (daemonRun, with or without a named agent) keep their configured agent.
+        if (MiniMode.AppliesTo(systemPromptOverride, daemonRun))
+        {
+            systemPrompt = MiniMode.BuildPrompt();
+            // Keep the /insight note when the line is on: it is the per-turn context meter, not guidance.
+            if (Insight.InsightLevels.Current != Insight.InsightLevel.Off && client?.GetService(typeof(Insight.InsightClient)) is not null)
+                systemPrompt += Insight.InsightPrompt.Note(Insight.InsightLevels.Current);
+            // Narrow the agent's ALREADY-filtered tools: an agent without Shell/Filesystem in swarm.json gets none of them.
+            singleAgentTools = MiniMode.FilterTools(singleAgentTools);
+            if (singleAgentTools.Count == 0)
+                MuxConsole.WriteWarning($"Mini mode: {singleAgentDef.Name} has no Shell/Filesystem tools in swarm.json, so it has no tools.");
+            contextDrop = null;
         }
 
         var agentChatOptions = new ChatOptions

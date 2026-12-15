@@ -849,6 +849,7 @@ Pass-through for provider-specific parameters not covered by standard fields:
 --psub / --parasubagents   Enable parallel sub-agent delegation in the single-agent loop
 --giga                     Giga mode (agent can spawn teams + author/run workflows)
 --ultra / --ultraplan      Interactive deep-reasoning mode (plan + max reasoning + heavy delegation)
+--mini                     Mini mode: minimal system prompt + shell/file tools only (see Mini Mode)
 --verbose                  Verbose MCP/init logging
 --report [session-id]      Generate report(s) and exit
 --cfg <path>               Override config.json path (relative = launch dir; falls back to the current directory if the file is not found there)
@@ -887,6 +888,7 @@ Flags can be combined. Common stacks:
 /sub, /psub     Enable sub-agent / parallel sub-agent delegation in the single-agent loop
 /plan           Toggle plan mode (agent presents a plan + asks approval before executing)
 /ultra          Interactive deep-reasoning inside the single-agent loop (plan + max reasoning + heavy delegation)
+/mini           Mini mode for the next single-agent session: minimal prompt + shell/file tools (/mini on|off|status)
 /giga           Interactive giga mode (ultra + agent can spawn teams and author/run workflows on the fly)
 /continuous     Toggle autonomous execution (/cont shorthand)
 /workflow <f>   Run a deterministic, replayable workflow file
@@ -2281,6 +2283,27 @@ GitHub Copilot CLI agent panel, the Intelligent Terminal) drive a Mux single-age
 - Filesystem + terminal execution and tool permission gating deliberately stay inside Mux's
   own tool layer (not rerouted through the ACP client) - this is spec-compliant (those
   client capabilities are optional).
+
+## Mini Mode (`/mini`, `--mini`)
+
+A minimal single-agent harness for strong models that need no extra guidance and for small local models with a tight
+context window. When on, the lead's whole system prompt is one short built-in prompt (about 170 words: role,
+OS/shell, working directory, date, how to work) and its tools are only:
+
+- `execute_command_async`, `wait_job_progress`, `check_job_status`, `send_command_input` (shell commands as jobs)
+- `Filesystem_read_text_file`, `Filesystem_list_directory`, `Filesystem_write_file` (`append=true` adds to the end),
+  `Filesystem_edit_file`
+
+Nothing else is injected: no BRAIN.md/MEMORY.md, user info, mode rules (plan/ultra/continuous), deep-memory
+reflections, the agent's prompt file, skills, MCP tools, extension tools, vision, `ask_user` or delegation.
+
+- Toggle with `/mini` (or `/mini on|off|status`); persisted as `"minimal": true` in config.json. `--mini` turns it on
+  for one run. Applies from the next session (`/agent`, `/stateless`, `--agent`, `--goal`, ACP, `--serve`). Not
+  changed by it: `/onboard` and other built-in prompts, and daemon/webhook agent runs.
+- Tools come from the agent's own swarm.json grants: an agent without `Shell`/`Filesystem` gets no tools in mini mode.
+- Single-agent only: `/swarm`, `/pswarm`, `/teams` and `/giga` are refused while it is on.
+- Still active: extension intercepts (they add no prompt text), hooks, sessions, `/cost`, steer (Ctrl+N),
+  compaction, the native filesystem/shell security gates, and the `/insight` line when insight is on.
 
 ## Native Tools & Size-Tiered Delegation
 

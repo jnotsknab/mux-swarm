@@ -884,7 +884,8 @@ public sealed class DaemonRunner : IAsyncDisposable
                                 // delivery, no session directory. Watch/cron keep persisting.
                                 persistSession: !stateless,
                                 incomingGoal: goal,
-                                agentDef: triggerAgent);
+                                agentDef: triggerAgent,
+                                daemonRun: true);
                         }
                         break;
                 }
