@@ -54,6 +54,16 @@ public static class SingleAgentOrchestrator
     // on the orchestrator/agent thread.
     private static readonly System.Collections.Concurrent.ConcurrentQueue<string> _pendingSteer = new();
 
+    /// <summary>Raised once per lead user turn, after it ends, with the turn's goal, its final answer text
+    /// (empty when stopped or failed) and the outcome ("ok", "interrupted", "timeout", "failed"). Handlers must not block.</summary>
+    internal static event Action<string, string, string>? TurnAnswered;
+
+    /// <summary>A turn is running on the lead (set at its start, cleared when it ends).</summary>
+    internal static bool TurnRunning { get; private set; }
+
+    /// <summary>Name of the lead agent of the running session, or null outside one.</summary>
+    internal static string? LeadName { get; private set; }
+
     /// <summary>Queue a mid-turn steer message ("by the way ...") to be injected INTO the current
     /// turn on its next model round-trip (same session, turn not aborted). Enqueued from the TUI
     /// input-listener thread (Ctrl+N compose). Blank/whitespace-only text is ignored. Thread-safe.</summary>
@@ -920,6 +930,9 @@ public static class SingleAgentOrchestrator
         bool daemonRun = false)
     {
         string outcome = "complete";
+        // The user's own lead (not a daemon/webhook run): known for the whole session, from before its first prompt.
+        string? lead = agentDef is null ? (teamScope?.LeadDef ?? GetCurrSingleAgentDef())?.Name : null;
+        if (lead != null) LeadName = lead;
         try
         {
             await ChatAgentCoreAsync(client, cancellationToken, maxIterations: maxIterations, mcpTools: mcpTools, showToolResultCalls: showToolResultCalls, shouldPlan: shouldPlan, systemPromptOverride: systemPromptOverride, chatClientFactory: chatClientFactory, autoCompactTokenThreshold: autoCompactTokenThreshold, persistSession: persistSession, incomingGoal: incomingGoal, continuous: continuous, goalId: goalId, minDelaySeconds: minDelaySeconds, persistIntervalSeconds: persistIntervalSeconds, sessionRetention: sessionRetention, resumedSession: resumedSession, resumedSessionDir: resumedSessionDir, allowSubAgents: allowSubAgents, allowParallelSubAgents: allowParallelSubAgents, teamScope: teamScope, interactiveHandle: interactiveHandle, agentDef: agentDef, leadClientFactory: leadClientFactory, deferMcp: deferMcp, daemonRun: daemonRun);
@@ -930,6 +943,7 @@ public static class SingleAgentOrchestrator
         finally
         {
             var agentName = (teamScope?.LeadDef ?? agentDef ?? GetCurrSingleAgentDef())?.Name;
+            if (lead != null) LeadName = null;
             HookWorker.Enqueue(new HookEvent { Event = "session_end", Agent = agentName, Summary = outcome, Timestamp = DateTimeOffset.UtcNow });
         }
     }
@@ -1752,6 +1766,14 @@ public static class SingleAgentOrchestrator
             Insight.ContextGauge.Dropped = 0;
         }
 
+        // Puppet (computer use): only when puppet.enabled, for the user's own lead (not daemon/webhook runs). The tools say
+        // "not on" until /puppet step arms a session; screenshots reach the model through PuppetImageClient (lead clients).
+        if (App.Config.Puppet.Enabled && !daemonRun)
+        {
+            foreach (var tool in Puppet.PuppetTools.Create(() => Puppet.PuppetCommand.Session)) singleAgentTools.Add(tool);
+            systemPrompt += Puppet.PuppetTools.Preamble;
+        }
+
         // Mini mode (--mini, /mini): replace the assembled prompt and toolset wholesale with the minimal harness,
         // so nothing gated above (memory, rules, skills, MCP, extension tools, delegation, giga) reaches the model.
         // Only for a user's own lead session: a prompt override (/onboard, the agent-creation helper) keeps its brief,
@@ -1847,6 +1869,7 @@ public static class SingleAgentOrchestrator
         }
 
         string currentGoal = initialGoal;
+        bool interactiveLead = agentDef is null;   // daemon/webhook runs (agentDef) are not the user's session
 
         var sessionTimestamp = resumedSessionDir != null
             ? Path.GetFileName(resumedSessionDir)
@@ -2327,6 +2350,7 @@ public static class SingleAgentOrchestrator
                 if (MuxConsole.TuiTurnInput(ev) is { } s) MuxConsole.TuiTraceTurnLine(RouteTurnLine(s), s);
             } : null);
             StdinCancelMonitor.Instance?.SetActiveTurnCts(turnCts);
+            if (interactiveLead) TurnRunning = true;
 
             bool wasInterrupted = false;
             bool timedOut = false;           // the activity watchdog (not the user) ended the turn
@@ -2540,7 +2564,10 @@ public static class SingleAgentOrchestrator
                                     passToolResult = true;
                                     pendingAskUser.Remove(functionResult.CallId);
                                     if (pendingAskUser.Count == 0) activityTimeout.Resume();
-                                    var resultText = functionResult.Result?.ToString();
+                                    // A multi-part result (text + image, e.g. puppet_screenshot) shows its text parts, not the list's type name.
+                                    var resultText = functionResult.Result is IList<AIContent>
+                                        ? string.Join("\n", ContextPruner.ResultText(functionResult).Select(p => p.Text))
+                                        : functionResult.Result?.ToString();
                                     // NOTE: do NOT tick the live meter on tool-result text -- like tool-call args it is
                                     // folded into the provider's InputTokenCount on the next iteration, so char-ticking
                                     // here double-counts. The authoritative UsageContent frame moves the meter.
@@ -2855,6 +2882,12 @@ public static class SingleAgentOrchestrator
             HookWorker.Emit("turn_complete", singleAgentDef.Name,
                 summary: TurnOutcome(wasInterrupted || cancellationToken.IsCancellationRequested, timedOut, turnFailed),
                 data: [("durationMs", userTurnSw.ElapsedMilliseconds), ("toolCalls", turnToolNames.Count), ("error", turnError)]);
+            if (interactiveLead)
+            {
+                TurnRunning = false;
+                try { TurnAnswered?.Invoke(currentGoal, responseText.ToString(), TurnOutcome(wasInterrupted || cancellationToken.IsCancellationRequested, timedOut, turnFailed)); }
+                catch { /* a listener never breaks the turn */ }
+            }
 
             // Persist BEFORE honouring an outer cancellation. The turn-scoped catch above rebuilds
             // the interrupted exchange into the session's history, but an OUTER-token cancel
@@ -3180,6 +3213,11 @@ public static class SingleAgentOrchestrator
                     // TUI compose caret becomes the live state dot while active.
                     CliCmdUtils.HandleVoice(metaCmd);
                 }
+                else if (Speech.SpeechCommand.Matches(metaCmd))
+                {
+                    // Realtime voice (/speech live|off|status): app-wide like /voice; spoken requests arrive as typed lines.
+                    Speech.SpeechCommand.Run(metaCmd);
+                }
                 else if (metaCmd.Equals("/background", StringComparison.OrdinalIgnoreCase) || metaCmd.Equals("/bg", StringComparison.OrdinalIgnoreCase)
                       || metaCmd.StartsWith("/background ", StringComparison.OrdinalIgnoreCase) || metaCmd.StartsWith("/bg ", StringComparison.OrdinalIgnoreCase))
                 {
@@ -3268,6 +3306,11 @@ public static class SingleAgentOrchestrator
                       || metaCmd.StartsWith("/layout ", StringComparison.OrdinalIgnoreCase))
                 {
                     CliCmdUtils.HandleLayout(metaCmd);   // TUI layout switch (process-level, like /extensions)
+                }
+                else if (Puppet.PuppetCommand.Matches(metaCmd))
+                {
+                    // Computer use (/puppet step|off|status): app-wide; the lead's puppet tools act once it is armed.
+                    MuxConsole.WriteInfo(Puppet.PuppetCommand.Run(metaCmd, App.Config));
                 }
                 else if (metaCmd.Equals("/extensions", StringComparison.OrdinalIgnoreCase)
                       || metaCmd.StartsWith("/extensions ", StringComparison.OrdinalIgnoreCase))

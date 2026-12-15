@@ -29,7 +29,8 @@ Top-level fields:
   "userInfo": { },
   "telemetry": { },
   "daemon": { },
-  "serve": { }
+  "serve": { },
+  "speech": { }
 }
 ```
 
@@ -148,6 +149,58 @@ Controls background trigger loops. Requires `--daemon` flag to activate.
 }
 ```
 
+### puppet
+
+Puppet is Mux's computer use: the agent sees the whole desktop (or one monitor) and operates the real mouse and
+keyboard. It is **off** until `puppet.enabled` is true, and the first use asks once for consent.
+
+With `puppet.enabled`, the lead agent gets two tools: `puppet_screenshot` (optionally zoomed into a region) and
+`puppet_act`, an ordered batch of up to 16 actions in the OpenAI/Anthropic computer-use vocabulary (`click`,
+`double_click`, `right_click`, `move`, `type`, `keypress`, `scroll`, `drag`, `wait`, `wait_for` change|stable). A batch
+stops at the first action that fails or is refused, or when the window in front is no longer the one in the last
+screenshot (stale target); it returns per-action status, what changed (window in front, changed region) and a new
+screenshot. They act only after `/puppet step` (in or outside a session); `/puppet off` stops. Only the latest 3
+screenshots are sent to the model.
+
+On Windows, each screenshot also lists the interactable elements of the window in front, read with UI Automation
+(`e3 button "Save" [x,y,w,h]` in screenshot pixels), and `puppet_act` reports what changed in that list after a batch
+(added, removed, new values). A click can name an element instead of coordinates (`{"type":"click","element":"e3"}`;
+Mux clicks its centre). The list is read-only (nothing is invoked through UI Automation), limited to 120 lines and
+1.5 s; apps that draw everything themselves (canvas, games) expose nothing, and the screenshot is always sent.
+
+**`/puppet live <task>` (experimental).** A realtime model (`puppet.liveModel`, default `gpt-realtime-2.1`, via
+`puppet.liveProvider`, same provider rules as `speech.provider`) watches the screen and acts with the same actions and
+safety rules. Skydive-style, not Skydive: frames are images sent when the screen changes (at most `puppet.fps` per
+second), not native video; only the latest 2 frames stay in the realtime conversation, and the element changes go
+along as text. It runs until the model calls `done`, you stop it (Esc, the stop hotkey, `/puppet off`, moving the
+mouse), or 10 minutes pass. If the provider has no realtime image input, or live mode fails, step mode stays on so the
+agent can continue with screenshots. The realtime model's accuracy on real apps is unmeasured; prefer step mode for
+anything important.
+
+```json
+"puppet": { "enabled": false, "monitor": "all", "approval": "risky", "liveModel": "gpt-realtime-2.1", "liveProvider": "",
+            "fps": 2, "maxEdge": 1280, "maxActionsPerMinute": 120, "stopHotkey": "ctrl+alt+end" }
+```
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `enabled` | `false` | Master switch. False: no Puppet tools, `/puppet` refuses. |
+| `consented` | `false` | Set by Mux once you accept the first-use notice. |
+| `monitor` | `"all"` | What Puppet sees and controls: `all` (the whole virtual desktop), `primary`, or a monitor number (`"2"`). |
+| `approval` | `"risky"` | `risky` asks before Enter/submit keys, typed text with a line break, delete/close/quit combos (`delete`, `alt+f4`, `ctrl+w`, `ctrl+q`, ...), drags, typing into a password field, any click or typing into Mux's own window, and actions whose stated reason says send, delete, pay, buy, submit, publish, post, transfer and similar. `all` asks before every action; `none` never asks. |
+| `liveModel` | `"gpt-realtime-2.1"` | Realtime model for `/puppet live` (it must accept image input on the OpenAI Realtime API). |
+| `liveProvider` | `""` | `llmProviders[].name` for `/puppet live`; empty = the active provider (same rules as `speech.provider`). |
+| `fps` | `2` | Most screen frames per second in live mode (a frame is sent only when the screen changed). |
+| `maxEdge` | `1280` | Long edge of the screenshots the model sees; larger desktops are scaled down and the model's coordinates are mapped back. |
+| `maxActionsPerMinute` | `120` | More actions than this in a minute are refused. |
+| `stopHotkey` | `"ctrl+alt+end"` | Global hotkey that stops Puppet at once, whichever window has focus. |
+
+Safety, always on: a coloured border on the edges of every controlled monitor and a PUPPET footer chip while it runs;
+the stop hotkey, Esc in Mux and `/puppet off` stop it; any physical mouse or keyboard input pauses it (you always win);
+points outside the screenshot are refused; it never types a secret from Mux's configuration (provider keys, the serve
+token); every action is written to `puppet-actions.jsonl` in the session folder (typed text by length only;
+screenshots are not stored). Windows only for now; Linux and macOS report "not supported yet".
+
 ### serve
 
 Serve-layer (web UI / HTTP API) settings. Entire object is optional; absent or
@@ -194,6 +247,33 @@ but no token resolves, auth stays inactive with a warning (never silently locks 
 
 On connect, `/ws` replays recent output (up to 500 lines) so a reopened web UI catches up. `/ws?replay=0` skips the
 replay (used by messaging bridges, which would otherwise resend old output after a reconnect).
+
+### speech
+
+Realtime voice for `/speech live` (TUI, inside or outside an agent session). A realtime voice model takes the spoken
+conversation; real work goes to the lead agent through one `ask_agent` function: an idle agent gets the request as a
+typed line (marked "spoken"), a busy one gets it as a mid-turn steer, and the agent's answer goes back to the voice
+model, which says the gist (answers over 4000 characters are cut for speech; the full text stays on screen). Talking
+while Mux speaks interrupts it. `/speech live` and `/voice` share the microphone, so starting one stops the other.
+Audio: Windows (NAudio) and Linux (`arecord`/`aplay` from alsa-utils); macOS is not supported in the terminal yet.
+Optional; absent = defaults.
+
+```json
+"speech": { "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "duplex": false }
+```
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `mode` | `"live"` | Mode that `/speech on` starts. `live` = realtime voice model as the front end + the lead agent as the back end. |
+| `model` | `"gpt-realtime-2.1"` | Realtime voice model, sent as `?model=` on the socket: any OpenAI Realtime protocol model (`gpt-realtime-2.1`, `grok-voice-latest`, an Azure deployment name). |
+| `voice` | `""` | Voice name for the provider (`marin`, `eve`, ...). Empty = the provider's default. |
+| `provider` | `""` | `llmProviders[].name` that serves the realtime socket. Empty = the active provider. Its `endpoint` becomes `ws(s)://<endpoint>/realtime?model=<model>`; its key (`apiKeyEnvVar`, sent as a bearer token) and `headers` are reused, so Azure works with `endpoint` `https://<resource>.openai.azure.com/openai/v1` and an `api-key` header. |
+| `duplex` | `false` | False = the mic is muted while Mux speaks (no echo through speakers). True = you can talk over Mux at any time (use headphones). |
+
+Providers that speak the OpenAI Realtime protocol: OpenAI (`https://api.openai.com/v1`), the CLIProxyAPI sidecar
+(version 8 or newer with a Codex login; run `/proxy update` if the pinned build has no `/v1/realtime`), xAI
+(`https://api.x.ai/v1`), Azure OpenAI (GA `/openai/v1`). A provider without a realtime endpoint (Anthropic, local
+model servers, older CLIProxyAPI) fails with a message naming these options. The back-end agent can use any model.
 
 ## Self-Update & Lifecycle
 
@@ -930,9 +1010,14 @@ Flags can be combined. Common stacks:
 /undo           Drop the last exchange from history
 /retry, /redo   Re-run the last turn
 /wipe           Clear the session history
+/puppet step    Computer use: the agent sees the desktop and acts with puppet_screenshot / puppet_act (needs puppet.enabled)
+/puppet live <task>  Experimental: a realtime model watches screen frames and acts (falls back to step mode)
+/puppet off     Stop Puppet and release the desktop; /puppet status (or bare /puppet) shows area, policy and actions
 /tag <text>     Tag the live session for easy resume/search
 /detach         Park the live session to the background (re-enter with /attach)
 /voice          Local speech-to-text dictation into the compose field (/voice [auto|off|vol <1-10>])
+/speech live    Talk with Mux: a realtime voice model takes the conversation and hands work to the agent (see `speech` config)
+/speech off     Stop realtime voice; /speech status (or bare /speech) shows model, provider and state
 /unhide <agent> Restore a hidden sub-agent to the viewport (hide via the \ Agent View 'h' key)
 /qc, /qm        Exit the active session
 ```
@@ -2194,6 +2279,12 @@ Features: streaming responses, markdown rendering, plan mode prompts, live diffs
 
 Combine with `--daemon` for background triggers alongside the web UI. Combine with `--register` for persistence across reboots.
 
+- `WS /api/speech/live`: realtime voice for the web UI's **Live** button (next to the mic; needs https or localhost).
+  The browser sends mic audio as binary frames (PCM16, 24 kHz, mono, with the browser's echo cancellation) and plays
+  the binary frames it gets back; text frames are `{type:"status",state}`, `{type:"transcript",text}`,
+  `{type:"clear"}` (stop playback: the user interrupted) and `{type:"error",message}`. The engine holds the provider
+  connection from the `speech` config (no key reaches the browser) and hands requests to the lead agent exactly like
+  `/speech live`. One Live socket at a time (`409` otherwise); same `serve.auth` gate as `/api`.
 - `POST /api/voice/transcribe`: raw audio body (`audio/wav`; `webm`/`ogg`/`mpeg` need ffmpeg on PATH, max 25 MB / 5 min) -> `{ text, ms, model }` via the local whisper.cpp assets from `/voice`. Non-speech annotations are filtered and silence returns `""`; `429` when a transcription is already running, `503` when the assets are not installed. Same `serve.auth` gate as `/api`.
 
 ### In-app editor & auth

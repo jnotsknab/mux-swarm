@@ -118,8 +118,16 @@ internal static class MetaCommandDispatch
                 CliCmdUtils.HandleVoice(line);
                 return Result.Handled;
 
+            case "/speech":
+                Speech.SpeechCommand.Run(line);
+                return Result.Handled;
+
             case "/layout":
                 CliCmdUtils.HandleLayout(line);
+                return Result.Handled;
+
+            case "/puppet":
+                MuxConsole.WriteInfo(Puppet.PuppetCommand.Run(line, App.Config));
                 return Result.Handled;
 
             case "/extensions":

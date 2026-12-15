@@ -64,6 +64,10 @@ public class AppConfig
     [JsonPropertyName("minimal")]
     public bool Minimal { get; set; }
 
+    /// <summary>Puppet (<c>/puppet</c>, computer use): off unless <c>puppet.enabled</c>. See <see cref="Puppet.PuppetConfig"/>.</summary>
+    [JsonPropertyName("puppet")]
+    public Puppet.PuppetConfig Puppet { get; set; } = new();
+
     [JsonPropertyName("console")]
     public ConsoleConfig Console { get; set; } = new();
 
@@ -107,6 +111,10 @@ public class AppConfig
     /// <summary>Language servers for the native <c>lsp</c> tool and post-edit diagnostics (see <see cref="Lsp.LspConfig"/>). Off by default.</summary>
     [JsonPropertyName("lsp")]
     public Lsp.LspConfig Lsp { get; set; } = new();
+
+    /// <summary>Speech (<c>/speech</c>): realtime voice front end settings (see <see cref="Speech.SpeechConfig"/>). Absent = defaults.</summary>
+    [JsonPropertyName("speech")]
+    public Speech.SpeechConfig Speech { get; set; } = new();
 
 }
 

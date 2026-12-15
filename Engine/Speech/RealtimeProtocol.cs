@@ -1,0 +1,252 @@
+﻿using System.Net;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace MuxSwarm.Engine.Speech;
+
+/// <summary>One parsed server event from an OpenAI Realtime protocol socket. Only the fields Mux uses are kept.</summary>
+internal sealed record RealtimeEvent(string Type)
+{
+    /// <summary>Decoded PCM16 audio for an output audio delta.</summary>
+    public byte[]? Audio { get; init; }
+    /// <summary>Transcript text (delta or full) for transcript events.</summary>
+    public string? Text { get; init; }
+    /// <summary>Conversation item the event belongs to (audio deltas, speech_started).</summary>
+    public string? ItemId { get; init; }
+    /// <summary>Function call id / name / JSON arguments for a completed function call.</summary>
+    public string? CallId { get; init; }
+    public string? Name { get; init; }
+    public string? Arguments { get; init; }
+    /// <summary>Error message and code for <c>error</c> events.</summary>
+    public string? ErrorMessage { get; init; }
+    public string? ErrorCode { get; init; }
+}
+
+/// <summary>
+/// The OpenAI Realtime protocol (GA event names) as plain JSON builders and a parser. Any compatible provider works:
+/// OpenAI direct or via CLIProxyAPI, xAI, Azure. Payloads stay on the common subset those providers document.
+/// Audio is mono PCM16 at <see cref="SampleRate"/> in both directions.
+/// </summary>
+internal static class RealtimeProtocol
+{
+    /// <summary>Sample rate of the PCM16 audio sent and requested (the protocol default).</summary>
+    public const int SampleRate = 24000;
+
+    /// <summary>Name of the single function the voice model calls to hand work to the Mux agent.</summary>
+    public const string AskAgentTool = "ask_agent";
+
+    /// <summary>
+    /// Realtime socket URI for an OpenAI-compatible endpoint: <c>http(s)://host/base</c> becomes
+    /// <c>ws(s)://host/base/realtime?model=&lt;model&gt;</c>. A trailing <c>/chat/completions</c>, <c>/responses</c>,
+    /// <c>/completions</c> or <c>/realtime</c> is dropped first. Throws <see cref="ArgumentException"/> for a bad endpoint.
+    /// </summary>
+    public static Uri BuildSocketUri(string endpoint, string model)
+    {
+        if (string.IsNullOrWhiteSpace(endpoint)) throw new ArgumentException("The provider has no endpoint.");
+        if (string.IsNullOrWhiteSpace(model)) throw new ArgumentException("speech.model is empty.");
+        if (!Uri.TryCreate(endpoint.Trim(), UriKind.Absolute, out var uri))
+            throw new ArgumentException($"The provider endpoint '{endpoint}' is not a valid URL.");
+        string scheme = uri.Scheme.ToLowerInvariant() switch
+        {
+            "http" or "ws" => "ws",
+            "https" or "wss" => "wss",
+            _ => throw new ArgumentException($"The provider endpoint '{endpoint}' must be http(s)."),
+        };
+        var segs = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).ToList();
+        string[][] tails = [["chat", "completions"], ["responses"], ["completions"], ["realtime"]];
+        foreach (var tail in tails)
+        {
+            if (segs.Count >= tail.Length
+                && segs.Skip(segs.Count - tail.Length).Zip(tail).All(p => p.First.Equals(p.Second, StringComparison.OrdinalIgnoreCase)))
+            {
+                segs.RemoveRange(segs.Count - tail.Length, tail.Length);
+                break;
+            }
+        }
+        segs.Add("realtime");
+        var b = new UriBuilder(uri)
+        {
+            Scheme = scheme,
+            Port = uri.IsDefaultPort ? -1 : uri.Port,
+            Path = "/" + string.Join('/', segs),
+            Query = "model=" + Uri.EscapeDataString(model.Trim()),
+            Fragment = "",
+        };
+        return b.Uri;
+    }
+
+    /// <summary>
+    /// <c>session.update</c> for a voice front end: audio in/out (PCM16 24 kHz), server VAD that answers and lets the
+    /// user interrupt, the given instructions, optional voice, and the <see cref="AskAgentTool"/> function.
+    /// </summary>
+    public static string SessionUpdate(string instructions, string? voice)
+    {
+        var output = new JsonObject { ["format"] = Pcm() };
+        if (!string.IsNullOrWhiteSpace(voice)) output["voice"] = voice.Trim();
+        var session = new JsonObject
+        {
+            ["type"] = "realtime",
+            ["instructions"] = instructions,
+            ["output_modalities"] = new JsonArray("audio"),
+            ["audio"] = new JsonObject
+            {
+                ["input"] = new JsonObject
+                {
+                    ["format"] = Pcm(),
+                    ["turn_detection"] = new JsonObject
+                    {
+                        ["type"] = "server_vad",
+                        ["create_response"] = true,
+                        ["interrupt_response"] = true,
+                    },
+                },
+                ["output"] = output,
+            },
+            ["tools"] = new JsonArray(new JsonObject
+            {
+                ["type"] = "function",
+                ["name"] = AskAgentTool,
+                ["description"] = "Hand the user's request to the Mux agent, which can use tools, files, the web and memory. " +
+                                  "Use it for every task or question beyond small talk. Pass the request in the user's words, with any detail they gave.",
+                ["parameters"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = new JsonObject
+                    {
+                        ["request"] = new JsonObject { ["type"] = "string", ["description"] = "What the user wants, complete and self-contained." },
+                    },
+                    ["required"] = new JsonArray("request"),
+                },
+            }),
+            ["tool_choice"] = "auto",
+        };
+        return Event("session.update", new JsonObject { ["session"] = session });
+
+        static JsonObject Pcm() => new() { ["type"] = "audio/pcm", ["rate"] = SampleRate };
+    }
+
+    /// <summary><c>input_audio_buffer.append</c> with base64 PCM16.</summary>
+    public static string AppendAudio(ReadOnlySpan<byte> pcm) =>
+        Event("input_audio_buffer.append", new JsonObject { ["audio"] = Convert.ToBase64String(pcm) });
+
+    /// <summary>A user text message (<c>conversation.item.create</c>); follow with <see cref="ResponseCreate"/> to get a reply.</summary>
+    public static string UserText(string text) =>
+        Event("conversation.item.create", new JsonObject
+        {
+            ["item"] = new JsonObject
+            {
+                ["type"] = "message",
+                ["role"] = "user",
+                ["content"] = new JsonArray(new JsonObject { ["type"] = "input_text", ["text"] = text }),
+            },
+        });
+
+    /// <summary>The result of a function call (<c>conversation.item.create</c> / <c>function_call_output</c>).</summary>
+    public static string FunctionOutput(string callId, string output) =>
+        Event("conversation.item.create", new JsonObject
+        {
+            ["item"] = new JsonObject { ["type"] = "function_call_output", ["call_id"] = callId, ["output"] = output },
+        });
+
+    /// <summary><c>response.create</c>: ask the model to respond now.</summary>
+    public static string ResponseCreate() => Event("response.create", null);
+
+    /// <summary><c>response.cancel</c>: stop the response in progress.</summary>
+    public static string ResponseCancel() => Event("response.cancel", null);
+
+    /// <summary><c>conversation.item.truncate</c>: tell the model the user heard only the first <paramref name="audioEndMs"/> ms.</summary>
+    public static string Truncate(string itemId, int audioEndMs) =>
+        Event("conversation.item.truncate", new JsonObject
+        {
+            ["item_id"] = itemId,
+            ["content_index"] = 0,
+            ["audio_end_ms"] = Math.Max(0, audioEndMs),
+        });
+
+    private static string Event(string type, JsonObject? body)
+    {
+        var o = new JsonObject { ["type"] = type };
+        if (body != null)
+            foreach (var kv in body.ToList()) { body.Remove(kv.Key); o[kv.Key] = kv.Value; }
+        return o.ToJsonString();
+    }
+
+    /// <summary>Parse one server event. Unknown types come back with only <see cref="RealtimeEvent.Type"/> set;
+    /// malformed JSON returns null.</summary>
+    public static RealtimeEvent? Parse(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var r = doc.RootElement;
+            string type = Str(r, "type") ?? "";
+            return type switch
+            {
+                "response.output_audio.delta" or "response.audio.delta" => new RealtimeEvent(type)
+                {
+                    Audio = Str(r, "delta") is { } b64 ? Convert.FromBase64String(b64) : [],
+                    ItemId = Str(r, "item_id"),
+                },
+                "response.output_audio_transcript.delta" or "response.audio_transcript.delta"
+                    => new RealtimeEvent(type) { Text = Str(r, "delta"), ItemId = Str(r, "item_id") },
+                "response.output_audio_transcript.done" or "response.audio_transcript.done"
+                    => new RealtimeEvent(type) { Text = Str(r, "transcript"), ItemId = Str(r, "item_id") },
+                "conversation.item.input_audio_transcription.completed"
+                    => new RealtimeEvent(type) { Text = Str(r, "transcript"), ItemId = Str(r, "item_id") },
+                "input_audio_buffer.speech_started" or "input_audio_buffer.speech_stopped"
+                    => new RealtimeEvent(type) { ItemId = Str(r, "item_id") },
+                "response.function_call_arguments.done" => new RealtimeEvent(type)
+                {
+                    CallId = Str(r, "call_id"),
+                    Name = Str(r, "name"),
+                    Arguments = Str(r, "arguments"),
+                    ItemId = Str(r, "item_id"),
+                },
+                "error" => new RealtimeEvent(type)
+                {
+                    ErrorMessage = r.TryGetProperty("error", out var e) ? Str(e, "message") : Str(r, "message"),
+                    ErrorCode = r.TryGetProperty("error", out var e2) ? Str(e2, "code") : null,
+                },
+                _ => new RealtimeEvent(type),
+            };
+        }
+        catch (Exception ex) when (ex is JsonException or FormatException)
+        {
+            return null;
+        }
+
+        static string? Str(JsonElement e, string name) =>
+            e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+    }
+
+    /// <summary>The <c>request</c> argument of an <see cref="AskAgentTool"/> call; the raw arguments when they are not JSON.</summary>
+    public static string AskAgentRequest(string? arguments)
+    {
+        if (string.IsNullOrWhiteSpace(arguments)) return "";
+        try
+        {
+            using var doc = JsonDocument.Parse(arguments);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("request", out var v) && v.ValueKind == JsonValueKind.String)
+                return v.GetString()!.Trim();
+        }
+        catch (JsonException) { }
+        return arguments.Trim();
+    }
+
+    /// <summary>User-facing message for a realtime connect failure, naming the ways to get a realtime-capable provider.</summary>
+    public static string DescribeConnectFailure(string providerName, HttpStatusCode? status, string? detail)
+    {
+        string why = status switch
+        {
+            HttpStatusCode.NotFound or HttpStatusCode.NotImplemented or HttpStatusCode.MethodNotAllowed
+                => "it has no realtime endpoint",
+            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => "the key was rejected",
+            null or 0 => string.IsNullOrWhiteSpace(detail) ? "the connection failed" : detail.Trim(),
+            _ => $"HTTP {(int)status}",
+        };
+        return $"Realtime voice is not available from provider '{providerName}' ({why}). " +
+               "Options: run /proxy update (CLIProxyAPI 8 or newer with a Codex login serves /v1/realtime), " +
+               "or set speech.provider to an OpenAI, xAI or Azure provider that supports the Realtime API.";
+    }
+}
