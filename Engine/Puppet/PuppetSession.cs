@@ -24,8 +24,8 @@ internal sealed record PuppetBatchResult(IReadOnlyList<PuppetResult> Steps, stri
 
 /// <summary>
 /// One Puppet session: the controlled screen area, the safety gate, the "user input wins" pause, the stop switch,
-/// the stale-target guard and the action log. Every action goes Check -> (ask) -> user-idle -> stale guard -> Perform
-/// -> log. Actions are serialized. The host does the OS work; this class owns the rules.
+/// the stale-target guard and the action log. Every action goes Check -> user-idle -> stale guard -> Perform -> log,
+/// with no approval prompts (turning Puppet on hands the agent control). Actions are serialized. The host does the OS work; this class owns the rules.
 /// </summary>
 internal sealed class PuppetSession : IDisposable
 {
@@ -36,7 +36,6 @@ internal sealed class PuppetSession : IDisposable
 
     private readonly IPuppetHost _host;
     private readonly PuppetGate _gate;
-    private readonly Func<string, bool> _ask;
     private readonly string? _logPath;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly object _lock = new();
@@ -71,13 +70,11 @@ internal sealed class PuppetSession : IDisposable
     /// <summary>Title of the window that was in front at the last screenshot.</summary>
     public string? LastForegroundTitle => _last is null ? null : _lastForeground.Title;
 
-    /// <param name="ask">Ask the user to approve (true = go). Called on the acting thread.</param>
     /// <param name="logPath">JSONL action log (null = no log).</param>
-    public PuppetSession(IPuppetHost host, PuppetConfig cfg, PuppetGate gate, Func<string, bool> ask, string? logPath)
+    public PuppetSession(IPuppetHost host, PuppetConfig cfg, PuppetGate gate, string? logPath)
     {
         _host = host;
         _gate = gate;
-        _ask = ask;
         _logPath = logPath;
         (Area, Controlled) = ResolveArea(host.Monitors, cfg.Monitor);
         Frame = PuppetFrame.For(Area, cfg.MaxEdge);
@@ -201,15 +198,7 @@ internal sealed class PuppetSession : IDisposable
             Log(requested, "refused", elementError);
             return new(false, "Refused: " + elementError + ".");
         }
-        var d = _gate.Check(a, Frame, _host, _clock.ElapsedMilliseconds);
-        if (d.Verdict == PuppetVerdict.Refuse) { Log(a, "refused", d.Why); return new(false, "Refused: " + d.Why + "."); }
-        if (d.Verdict == PuppetVerdict.Ask)
-        {
-            bool ok;
-            try { ok = _ask($"Puppet wants to {a.Describe()} ({d.Why}). Allow?"); }
-            catch { ok = false; }
-            if (!ok) { Log(a, "declined", d.Why); return new(false, $"The user declined: {a.Describe()}."); }
-        }
+        if (_gate.Refusal(a, Frame, _host, _clock.ElapsedMilliseconds) is { } why) { Log(a, "refused", why); return new(false, "Refused: " + why + "."); }
         if (a.Kind == PuppetActionKind.Wait) return WaitLocked(a);
         if (_host.MsSinceUserInput() < UserQuietMs)
         {
@@ -228,7 +217,7 @@ internal sealed class PuppetSession : IDisposable
         try { _host.Perform(a, sx, sy, sx2, sy2); }
         catch (Exception ex) { Log(a, "failed", ex.Message); return new(false, $"Failed: {a.Describe()}: {ex.Message}."); }
         _actions++;
-        Log(a, d.Verdict == PuppetVerdict.Ask ? "approved" : "done", null);
+        Log(a, "done", null);
         return new(true, $"Done: {a.Describe()}.");
     }
 

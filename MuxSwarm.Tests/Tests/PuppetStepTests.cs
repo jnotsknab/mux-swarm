@@ -1,5 +1,6 @@
 ﻿using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using MuxSwarm.Engine;
 using MuxSwarm.Engine.Puppet;
@@ -112,41 +113,108 @@ public sealed class PuppetStepTests : IDisposable
     // ---- /puppet ----
 
     [Fact]
-    public void Command_DisabledRefuses_ConsentOnce_StepOffStatus()
+    public void Command_TogglesWithoutArgsOrEnabledFlag_ConsentOnlyTheFirstTimeEver()
     {
-        var cfg = new AppConfig();
-        Assert.Contains("disabled", PuppetCommand.Run("/puppet step", cfg));
+        var cfg = new AppConfig();                                         // no puppet block at all: the toggle is the opt-in
+        PuppetCommand.Ask = _ => false;
+        Assert.Contains("no consent", PuppetCommand.Run("/puppet", cfg));
+        Assert.False(cfg.Puppet.Consented);
         Assert.False(PuppetCommand.IsActive);
 
-        cfg.Puppet.Enabled = true;
-        PuppetCommand.Ask = _ => false;
-        Assert.Contains("no consent", PuppetCommand.Run("/puppet step", cfg));
-        Assert.False(cfg.Puppet.Consented);
-
-        PuppetCommand.Ask = _ => true;
-        Assert.Contains("Puppet ON", PuppetCommand.Run("/puppet step", cfg));
+        int asked = 0;
+        PuppetCommand.Ask = _ => { asked++; return true; };
+        Assert.Contains("Puppet ON", PuppetCommand.Run("/puppet", cfg));
         Assert.True(cfg.Puppet.Consented);
         Assert.Equal(1, _saves);
         Assert.True(PuppetCommand.IsActive);
+        Assert.False(PuppetCommand.IsLive);
         Assert.Contains((1, true), _host.Borders);
-        Assert.Contains("ON, step mode", PuppetCommand.Run("/puppet", cfg));
-        Assert.Contains("already on", PuppetCommand.Run("/puppet step", cfg));
+        Assert.Contains("ON, step mode", PuppetCommand.Run("/puppet status", cfg));
 
-        Assert.Contains("Puppet off", PuppetCommand.Run("/puppet off", cfg));
+        Assert.Contains("Puppet off", PuppetCommand.Run("/puppet", cfg));   // same command toggles off
         Assert.False(PuppetCommand.IsActive);
         Assert.Contains((1, false), _host.Borders);
         Assert.True(_host.Disposed);
-        Assert.Contains("Usage", PuppetCommand.Run("/puppet dance", cfg));
+
+        Assert.Contains("Puppet ON", PuppetCommand.Run("/puppet", cfg));
+        Assert.Contains("Puppet off", PuppetCommand.Run("/puppet off", cfg));
+        Assert.Equal(1, asked);                                            // consent is never asked again
+        Assert.Equal(1, _saves);
+    }
+
+    [Fact]
+    public void Command_Live_TogglesAndTurnsPuppetOn_OffKeepsStep_ExtraTextIgnored()
+    {
+        var cfg = new AppConfig { Puppet = { Consented = true } };
+        Assert.Contains("Puppet LIVE on", PuppetCommand.Run("/puppet live", cfg));
+        Assert.True(PuppetCommand.IsActive);
+        Assert.True(PuppetCommand.IsLive);
+        Assert.Contains("ON, live mode", PuppetCommand.Run("/puppet status", cfg));
+        Assert.Contains("live off", PuppetCommand.Run("/puppet live", cfg));
+        Assert.True(PuppetCommand.IsActive);                               // back to step mode, still on
+        Assert.False(PuppetCommand.IsLive);
+        PuppetCommand.Run("/puppet live", cfg);
+        Assert.Contains("Puppet off", PuppetCommand.Run("/puppet off", cfg));
+        Assert.False(PuppetCommand.IsLive);                                // off ends live mode too
+
+        // No goal parameter anywhere: extra text is ignored with a hint, the toggle still happens.
+        var r = PuppetCommand.Run("/puppet open the settings", cfg);
+        Assert.Contains("Puppet ON", r);
+        Assert.Contains("Ignored \"open the settings\"", r);
+        var l = PuppetCommand.Run("/puppet live do the thing", cfg);
+        Assert.True(PuppetCommand.IsLive);
+        Assert.Contains("Ignored \"do the thing\"", l);
+    }
+
+    [Fact]
+    public void Tools_OnlyWhileOn_PuppetLiveOnlyInLiveMode()
+    {
+        var cfg = new AppConfig { Puppet = { Consented = true } };
+        Assert.Empty(PuppetCommand.Tools());
+        PuppetCommand.Run("/puppet", cfg);
+        Assert.Equal(["puppet_screenshot", "puppet_act"], PuppetCommand.Tools().Select(t => t.Name).ToArray());
+        PuppetCommand.Run("/puppet live", cfg);
+        Assert.Equal(["puppet_screenshot", "puppet_act", "puppet_live"], PuppetCommand.Tools().Select(t => t.Name).ToArray());
+        PuppetCommand.Run("/puppet live", cfg);
+        Assert.DoesNotContain(PuppetCommand.Tools(), t => t.Name == "puppet_live");
+        PuppetCommand.Run("/puppet off", cfg);
+        Assert.Empty(PuppetCommand.Tools());
     }
 
     [Fact]
     public void Command_StopHotkeyDisarms()
     {
-        var cfg = new AppConfig { Puppet = { Enabled = true, Consented = true } };
-        PuppetCommand.Run("/puppet step", cfg);
+        var cfg = new AppConfig { Puppet = { Consented = true } };
+        PuppetCommand.Run("/puppet live", cfg);
         _host.PressStopHotkey();
         Assert.False(PuppetCommand.IsActive);
+        Assert.False(PuppetCommand.IsLive);
+        Assert.Empty(PuppetCommand.Tools());
         Assert.Contains("Puppet: off", PuppetCommand.Run("/puppet status", cfg));
+    }
+
+    [Fact]
+    public void Batch_OfRiskyActions_NeverAsks()
+    {
+        // Full control: Enter, newline text, close/delete combos, drags and "send" reasons all run without a prompt.
+        var cfg = new AppConfig { Puppet = { Consented = true } };
+        PuppetCommand.Run("/puppet", cfg);
+        int asked = 0;
+        PuppetCommand.Ask = _ => { asked++; return false; };
+        var s = PuppetCommand.Session!;
+        s.Capture();
+        var r = s.ActBatch(PuppetTools.ParseActions(J("""
+            [{"type":"type","text":"hello\n"},
+             {"type":"keypress","keys":"enter"},
+             {"type":"keypress","keys":"ctrl+w"},
+             {"type":"keypress","keys":"alt+f4"},
+             {"type":"keypress","keys":"delete"},
+             {"type":"drag","path":[[10,10],[200,200]]},
+             {"type":"click","x":50,"y":50,"reason":"send the email and delete the draft"}]
+            """)));
+        Assert.Equal(0, asked);
+        Assert.All(r.Steps, st => Assert.True(st.Done, st.Message));
+        Assert.Equal(7, _host.Performed.Count);
     }
 
     [Fact]
@@ -206,8 +274,8 @@ public sealed class PuppetStepTests : IDisposable
     [Fact]
     public async Task ToolLoop_ScreenshotThenBatch_ImagesReachTheModelAsUserParts()
     {
-        var cfg = new AppConfig { Puppet = { Enabled = true, Consented = true } };
-        PuppetCommand.Run("/puppet step", cfg);
+        var cfg = new AppConfig { Puppet = { Consented = true } };
+        PuppetCommand.Run("/puppet", cfg);
         _host.Boxes.Add((620, 350, 50, 30, 0, 200, 0));                       // a green "button" in frame pixels
         _host.OnPerform = (a, x, y) => { if (a.Kind == PuppetActionKind.Click) lock (_host.Boxes) _host.Boxes.Add((0, 0, 40, 40, 255, 0, 0)); };
 
@@ -237,22 +305,72 @@ public sealed class PuppetStepTests : IDisposable
         Assert.Contains("changed region", toolText);
     }
 
+    private sealed class OptionsRecorder : IChatClient
+    {
+        public ChatOptions? Options;
+        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> m, ChatOptions? o = null, CancellationToken ct = default)
+            => throw new NotSupportedException();
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> m, ChatOptions? o = null,
+            [EnumeratorCancellation] CancellationToken ct = default)
+        {
+            Options = o;
+            await Task.Yield();
+            yield return new ChatResponseUpdate(ChatRole.Assistant, "ok");
+        }
+        public object? GetService(Type t, object? k = null) => null;
+        public void Dispose() { }
+    }
+
     [Fact]
-    public async Task Tools_BeforeStep_SayNotOn()
+    public async Task LeadPass_GetsThePuppetToolsOnTopOfItsOwn_OnlyWhileOn()
+    {
+        // The lead passes PuppetCommand.Tools() as per-run options on each pass: the agent's own tools and instructions
+        // must stay, and the toggle must take effect on the next pass without rebuilding the agent.
+        var model = new OptionsRecorder();
+        Microsoft.Agents.AI.AIAgent agent = model.AsAIAgent(
+            new Microsoft.Agents.AI.ChatClientAgentOptions { Name = "Lead", ChatOptions = new() { Instructions = "SYS", Tools = [AIFunctionFactory.Create(() => 1, "own_tool")] } });
+        var session = await agent.CreateSessionAsync();
+        async Task<string[]> Pass()
+        {
+            var tools = PuppetCommand.Tools();
+            var opts = tools.Count > 0 ? new Microsoft.Agents.AI.ChatClientAgentRunOptions(new ChatOptions { Tools = [.. tools] }) : null;
+            await foreach (var _ in agent.RunStreamingAsync([new ChatMessage(ChatRole.User, "hi")], session, opts)) { }
+            Assert.Contains("SYS", model.Options!.Instructions);
+            return model.Options.Tools!.Select(t => t.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+        }
+        Assert.Equal(["own_tool"], await Pass());
+        PuppetCommand.Run("/puppet", new AppConfig { Puppet = { Consented = true } });
+        Assert.Equal(["own_tool", "puppet_act", "puppet_screenshot"], await Pass());
+        PuppetCommand.Run("/puppet live", new AppConfig { Puppet = { Consented = true } });
+        Assert.Equal(["own_tool", "puppet_act", "puppet_live", "puppet_screenshot"], await Pass());
+        PuppetCommand.Run("/puppet off", new AppConfig());
+        Assert.Equal(["own_tool"], await Pass());
+    }
+
+    [Fact]
+    public void Lead_AddsPuppetToolsPerPass_NotAtSessionBuild()
+    {
+        var src = File.ReadAllText(Path.Combine(RepoRoot(), "Engine", "SingleAgentOrchestrator.cs"));
+        Assert.Contains("Puppet.PuppetCommand.Tools()", src);
+        Assert.Contains("agent.RunStreamingAsync(messages, session, passOptions)", src);
+        Assert.DoesNotContain("Puppet.Enabled", src);
+    }
+
+    [Fact]
+    public async Task Tools_WhileOff_SayPuppetIsOff()
     {
         var tools = PuppetTools.Create(() => PuppetCommand.Session);
         var shot = (AIFunction)tools[0];
         var r = await shot.InvokeAsync(new AIFunctionArguments());
-        Assert.Contains("not on", Assert.IsType<TextContent>(Assert.Single(Assert.IsAssignableFrom<IList<AIContent>>(r))).Text);
+        Assert.Contains("Puppet is off", Assert.IsType<TextContent>(Assert.Single(Assert.IsAssignableFrom<IList<AIContent>>(r))).Text);
     }
 
     [Fact]
     public void AfterTheStopHotkey_StepAgain_ReleasesTheOldHost()
     {
         // The hotkey stops the session but nobody disposed it, so its host kept the global stop hotkey registered and
-        // the next /puppet step failed with "the stop hotkey is taken" until /puppet off.
+        // the next start failed with "the stop hotkey is taken" until /puppet off.
         var cfg = new AppConfig();
-        cfg.Puppet.Enabled = true;
         cfg.Puppet.Consented = true;
         var first = _host;
         var second = new FakePuppetHost();
