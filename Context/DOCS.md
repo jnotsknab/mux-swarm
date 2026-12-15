@@ -148,6 +148,35 @@ Controls background trigger loops. Requires `--daemon` flag to activate.
 }
 ```
 
+### puppet
+
+Puppet is Mux's computer use: the agent sees the whole desktop (or one monitor) and operates the real mouse and
+keyboard. It is **off** until `puppet.enabled` is true, and the first use asks once for consent.
+
+```json
+"puppet": { "enabled": false, "monitor": "all", "approval": "risky", "liveModel": "gpt-realtime-2.1", "liveProvider": "",
+            "fps": 2, "maxEdge": 1280, "maxActionsPerMinute": 120, "stopHotkey": "ctrl+alt+end" }
+```
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `enabled` | `false` | Master switch. False: no Puppet tools, `/puppet` refuses. |
+| `consented` | `false` | Set by Mux once you accept the first-use notice. |
+| `monitor` | `"all"` | What Puppet sees and controls: `all` (the whole virtual desktop), `primary`, or a monitor number (`"2"`). |
+| `approval` | `"risky"` | `risky` asks before Enter/submit keys, typed text with a line break, delete/close/quit combos (`delete`, `alt+f4`, `ctrl+w`, `ctrl+q`, ...), drags, typing into a password field, any click or typing into Mux's own window, and actions whose stated reason says send, delete, pay, buy, submit, publish, post, transfer and similar. `all` asks before every action; `none` never asks. |
+| `liveModel` | `"gpt-realtime-2.1"` | Realtime model for `/puppet live` (it must accept image input on the OpenAI Realtime API). |
+| `liveProvider` | `""` | `llmProviders[].name` for `/puppet live`; empty = the active provider (same rules as `speech.provider`). |
+| `fps` | `2` | Most screen frames per second in live mode (a frame is sent only when the screen changed). |
+| `maxEdge` | `1280` | Long edge of the screenshots the model sees; larger desktops are scaled down and the model's coordinates are mapped back. |
+| `maxActionsPerMinute` | `120` | More actions than this in a minute are refused. |
+| `stopHotkey` | `"ctrl+alt+end"` | Global hotkey that stops Puppet at once, whichever window has focus. |
+
+Safety, always on: a coloured border on the edges of every controlled monitor and a PUPPET footer chip while it runs;
+the stop hotkey, Esc in Mux and `/puppet off` stop it; any physical mouse or keyboard input pauses it (you always win);
+points outside the screenshot are refused; it never types a secret from Mux's configuration (provider keys, the serve
+token); every action is written to `puppet-actions.jsonl` in the session folder (typed text by length only;
+screenshots are not stored). Windows only for now; Linux and macOS report "not supported yet".
+
 ### serve
 
 Serve-layer (web UI / HTTP API) settings. Entire object is optional; absent or
