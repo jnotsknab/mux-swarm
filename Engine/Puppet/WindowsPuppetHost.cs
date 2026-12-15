@@ -11,7 +11,7 @@ namespace MuxSwarm.Engine.Puppet;
 /// on each controlled monitor. All Win32 calls run on one message-loop thread owned by this host.
 /// </summary>
 [SupportedOSPlatform("windows")]
-internal sealed class WindowsPuppetHost : IPuppetHost
+internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
 {
     /// <summary>Sends the INPUT batch; tests replace it to record instead of moving the real cursor.</summary>
     internal Func<Win32.INPUT[], uint> SendInputFn = batch =>
@@ -240,6 +240,27 @@ internal sealed class WindowsPuppetHost : IPuppetHost
 
     public bool IsMuxProcess(int pid) => pid != 0 && _muxPids.Contains(pid);
 
+    private readonly WindowsUiTree _tree = new();
+    private readonly object _treeLock = new();
+
+    /// <summary>UI Automation elements of the window in front (read on the STA message-loop thread; empty on timeout).</summary>
+    public IReadOnlyList<PuppetElement> Elements()
+    {
+        var hwnd = Win32.GetForegroundWindow();
+        if (hwnd == IntPtr.Zero) return [];
+        lock (_treeLock)
+        {
+            if (_loopThreadId == 0) return [];
+            var done = new TaskCompletionSource<IReadOnlyList<PuppetElement>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Volatile.Write(ref _treeWork, () => { try { done.TrySetResult(_tree.Read(hwnd)); } catch (Exception ex) { done.TrySetException(ex); } });
+            Win32.PostThreadMessage(_loopThreadId, Win32.WM_APP_TREE, IntPtr.Zero, IntPtr.Zero);
+            try { return done.Task.Wait(WindowsUiTree.Budget + TimeSpan.FromMilliseconds(500)) ? done.Task.Result : []; }
+            catch { return []; }
+        }
+    }
+
+    private Action? _treeWork;   // read/cleared with Interlocked on the loop thread
+
     public long MsSinceUserInput() => Environment.TickCount64 - Interlocked.Read(ref _lastUserInputTick);
 
     private static int PidOf(IntPtr hwnd)
@@ -293,6 +314,7 @@ internal sealed class WindowsPuppetHost : IPuppetHost
         {
             if (msg.message == Win32.WM_HOTKEY) { try { StopRequested?.Invoke(); } catch { } continue; }
             if (msg.message == Win32.WM_APP_BORDER) { ApplyBorders(); continue; }
+            if (msg.message == Win32.WM_APP_TREE) { Interlocked.Exchange(ref _treeWork, null)?.Invoke(); continue; }
             Win32.TranslateMessage(ref msg);
             Win32.DispatchMessage(ref msg);
         }
@@ -371,7 +393,7 @@ internal static class Win32
     public const uint KEYEVENTF_EXTENDEDKEY = 0x0001, KEYEVENTF_KEYUP = 0x0002, KEYEVENTF_UNICODE = 0x0004;
     public const ushort VK_RETURN = 0x0D, VK_SHIFT = 0x10, VK_CONTROL = 0x11, VK_MENU = 0x12, VK_LWIN = 0x5B;
     public const uint MOD_ALT = 0x1, MOD_CONTROL = 0x2, MOD_SHIFT = 0x4, MOD_WIN = 0x8, MOD_NOREPEAT = 0x4000;
-    public const uint WM_QUIT = 0x0012, WM_HOTKEY = 0x0312, WM_APP_BORDER = 0x8001;
+    public const uint WM_QUIT = 0x0012, WM_HOTKEY = 0x0312, WM_APP_BORDER = 0x8001, WM_APP_TREE = 0x8002;
     public const int WH_KEYBOARD_LL = 13, WH_MOUSE_LL = 14;
     public const uint LLKHF_INJECTED = 0x10, LLMHF_INJECTED = 0x01;
     public const int SM_XVIRTUALSCREEN = 76, SM_YVIRTUALSCREEN = 77, SM_CXVIRTUALSCREEN = 78, SM_CYVIRTUALSCREEN = 79;
