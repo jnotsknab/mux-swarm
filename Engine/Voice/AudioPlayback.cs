@@ -77,6 +77,11 @@ internal sealed class AudioPlayback : IAudioOut, IDisposable
     private NAudio.Wave.WaveOutEvent? _waveOut;               // windows
     private NAudio.Wave.BufferedWaveProvider? _buffer;        // windows
     private Process? _aplay;                                  // linux
+    // Linux: aplay reads only at playback speed, so a pipe write can block for a chunk's duration. Write() just
+    // queues; one writer thread feeds the pipe outside _gate, so Clear()/IsPlaying never wait behind it.
+    private System.Collections.Concurrent.BlockingCollection<(int Gen, byte[] Pcm)>? _pipeQueue;
+    private Thread? _pipeWriter;
+    private int _pipeGen;                                     // bumped by Clear(): stale queued chunks are dropped
     private bool _started;
 
     /// <summary>Last start/write error, if any.</summary>
@@ -139,6 +144,40 @@ internal sealed class AudioPlayback : IAudioOut, IDisposable
         };
         _aplay = Process.Start(psi) ?? throw new InvalidOperationException("failed to start aplay");
         ProcessCleanup.Instance.Track(_aplay);
+        if (_pipeQueue == null)
+        {
+            _pipeQueue = new();
+            _pipeWriter = new Thread(PipeWriterLoop) { IsBackground = true, Name = "mux-aplay-writer" };
+            _pipeWriter.Start();
+        }
+    }
+
+    private void PipeWriterLoop()
+    {
+        var queue = _pipeQueue;
+        if (queue == null) return;
+        foreach (var (gen, pcm) in queue.GetConsumingEnumerable())
+        {
+            Process? target;
+            lock (_gate)
+            {
+                if (gen != _pipeGen || !_started) continue;   // cleared (barge-in) or stopped: drop it
+                if (_aplay is { HasExited: true }) { try { _aplay.Dispose(); } catch { } _aplay = null; try { StartLinux(); } catch (Exception ex) { Error = ex.Message; } }
+                target = _aplay;
+            }
+            if (target == null) continue;
+            try
+            {
+                // May block at playback speed; done outside _gate on purpose.
+                target.StandardInput.BaseStream.Write(pcm, 0, pcm.Length);
+                target.StandardInput.BaseStream.Flush();
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+            {
+                // Clear() killed this aplay mid-write; the next chunk goes to the restarted one.
+                lock (_gate) if (gen == _pipeGen) Error = ex.Message;
+            }
+        }
     }
 
     /// <summary>Queue PCM for <paramref name="itemId"/> (one spoken reply). No-op before <see cref="Start"/>.</summary>
@@ -151,12 +190,7 @@ internal sealed class AudioPlayback : IAudioOut, IDisposable
             try
             {
                 if (_buffer != null) _buffer.AddSamples(pcm, 0, pcm.Length);
-                else if (_aplay != null)
-                {
-                    if (_aplay.HasExited) { _aplay.Dispose(); _aplay = null; StartLinux(); }
-                    _aplay!.StandardInput.BaseStream.Write(pcm, 0, pcm.Length);
-                    _aplay.StandardInput.BaseStream.Flush();
-                }
+                else if (_pipeQueue != null) _pipeQueue.Add((_pipeGen, pcm));   // never blocks (unbounded)
                 _clock.Wrote(itemId, pcm.Length, Now);
             }
             catch (Exception ex) { Error = ex.Message; }
@@ -169,6 +203,7 @@ internal sealed class AudioPlayback : IAudioOut, IDisposable
         lock (_gate)
         {
             _buffer?.ClearBuffer();
+            _pipeGen++;   // queued chunks from before the interruption are dropped by the writer
             if (_aplay != null)
             {
                 // aplay has its own buffer: restart it so queued audio stops at once.
@@ -205,7 +240,9 @@ internal sealed class AudioPlayback : IAudioOut, IDisposable
         lock (_gate)
         {
             _started = false;
+            _pipeGen++;
             StopDevice();
         }
+        _pipeQueue?.CompleteAdding();
     }
 }

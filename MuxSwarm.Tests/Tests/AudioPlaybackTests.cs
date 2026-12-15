@@ -1,4 +1,6 @@
-﻿using MuxSwarm.Engine.Voice;
+﻿using System;
+using System.IO;
+using MuxSwarm.Engine.Voice;
 
 namespace MuxSwarm.Tests.Tests;
 
@@ -85,5 +87,32 @@ public class AudioPlaybackTests
         Assert.Equal(16000, mic.Rate);
         using var rt = new MicCapture((_, _) => { }, 24000);
         Assert.Equal(24000, rt.Rate);
+    }
+
+    [Fact]
+    public void LinuxPipe_WriteOnlyQueues_TheBlockingPipeWriteIsOffTheLock()
+    {
+        // aplay reads at playback speed, so a pipe write can block for a chunk's length. If that happened under
+        // the playback lock, barge-in (Clear) and the echo gate (IsPlaying) would stall behind it.
+        string src = File.ReadAllText(Path.Combine(RepoRoot(), "Engine", "Voice", "AudioPlayback.cs"));
+        int write = src.IndexOf("public void Write(", StringComparison.Ordinal);
+        int clear = src.IndexOf("public void Clear()", StringComparison.Ordinal);
+        string writeBody = src.Substring(write, clear - write);
+        Assert.DoesNotContain("StandardInput.BaseStream.Write", writeBody);   // Write() must not touch the pipe
+        Assert.Contains("_pipeQueue.Add(", writeBody);
+        int loop = src.IndexOf("private void PipeWriterLoop()", StringComparison.Ordinal);
+        Assert.True(loop > 0);
+        string loopBody = src.Substring(loop, src.IndexOf("/// <summary>Queue PCM", loop, StringComparison.Ordinal) - loop);
+        int lockEnd = loopBody.IndexOf("target = _aplay;", StringComparison.Ordinal);
+        int pipeWrite = loopBody.IndexOf("StandardInput.BaseStream.Write", StringComparison.Ordinal);
+        Assert.True(lockEnd > 0 && pipeWrite > lockEnd, "the pipe write happens after the locked section");
+        Assert.Contains("_pipeGen++", src.Substring(clear, 400));             // Clear drops stale queued chunks
+    }
+
+    private static string RepoRoot()
+    {
+        var d = new DirectoryInfo(AppContext.BaseDirectory);
+        while (d != null && !File.Exists(Path.Combine(d.FullName, "MuxSwarm.csproj"))) d = d.Parent;
+        return d?.FullName ?? throw new InvalidOperationException("repo root not found");
     }
 }
