@@ -118,6 +118,10 @@ internal static class MetaCommandDispatch
                 CliCmdUtils.HandleVoice(line);
                 return Result.Handled;
 
+            case "/speech":
+                Speech.SpeechCommand.Run(line);
+                return Result.Handled;
+
             case "/layout":
                 CliCmdUtils.HandleLayout(line);
                 return Result.Handled;
