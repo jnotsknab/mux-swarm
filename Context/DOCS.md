@@ -2298,7 +2298,9 @@ Nothing else is injected: no BRAIN.md/MEMORY.md, user info, mode rules (plan/ult
 reflections, the agent's prompt file, skills, MCP tools, extension tools, vision, `ask_user` or delegation.
 
 - Toggle with `/mini` (or `/mini on|off|status`); persisted as `"minimal": true` in config.json. `--mini` turns it on
-  for one run. Applies from the next session (`/agent`, `/stateless`, `--agent`, `--goal`, ACP, `--serve`).
+  for one run. Applies from the next session (`/agent`, `/stateless`, `--agent`, `--goal`, ACP, `--serve`). Not
+  changed by it: `/onboard` and other built-in prompts, and daemon/webhook agent runs.
+- Tools come from the agent's own swarm.json grants: an agent without `Shell`/`Filesystem` gets no tools in mini mode.
 - Single-agent only: `/swarm`, `/pswarm`, `/teams` and `/giga` are refused while it is on.
 - Still active: extension intercepts (they add no prompt text), hooks, sessions, `/cost`, steer (Ctrl+N),
   compaction, the native filesystem/shell security gates, and the `/insight` line when insight is on.

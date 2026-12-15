@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
@@ -37,6 +38,30 @@ public class MiniModeTests
         Assert.Equal(8, names.Length);
     }
 
+    [Fact]
+    public void OnlyTheUsersOwnLeadSession_IsReplaced()
+    {
+        bool prev = MiniMode.Enabled;
+        try
+        {
+            MiniMode.Enabled = true;
+            Assert.True(MiniMode.AppliesTo(null, null));
+            Assert.False(MiniMode.AppliesTo("onboarding brief", null));   // /onboard, agent-creation helper
+            Assert.False(MiniMode.AppliesTo(null, new object()));         // daemon/webhook per-call agent
+            MiniMode.Enabled = false;
+            Assert.False(MiniMode.AppliesTo(null, null));
+        }
+        finally { MiniMode.Enabled = prev; }
+    }
+
+    [Fact]
+    public void AgentWithoutShellOrFilesystem_GetsNoTools()
+    {
+        // An agent whose swarm.json grants no Shell/Filesystem has only non-native tools after its ToolFilter.
+        var agentFiltered = new List<AITool> { AIFunctionFactory.Create(() => "x", "list_skills"), AIFunctionFactory.Create(() => "x", "BraveSearchMCP_brave_web_search") };
+        Assert.Empty(MiniMode.FilterTools(agentFiltered));
+    }
+
     [Theory]
     [InlineData("/swarm", true)]
     [InlineData("/pswarm", true)]
@@ -61,11 +86,13 @@ public class MiniModeTests
     public void Orchestrator_ReplacesPromptAndTools_WhenOn()
     {
         var src = File.ReadAllText(Path.Combine(RepoRoot(), "Engine", "SingleAgentOrchestrator.cs"));
-        int at = src.IndexOf("if (MiniMode.Enabled)", StringComparison.Ordinal);
+        int at = src.IndexOf("if (MiniMode.AppliesTo(", StringComparison.Ordinal);
         Assert.True(at > 0);
         string block = src.Substring(at, 900);
         Assert.Contains("systemPrompt = MiniMode.BuildPrompt();", block);
-        Assert.Contains("MiniMode.FilterTools(", block);
+        // narrows the agent's already-filtered tools; never re-adds the raw native pool (that bypassed swarm.json gating)
+        Assert.Contains("MiniMode.FilterTools(singleAgentTools)", block);
+        Assert.DoesNotContain("nativePool", block);
         // applied right before the agent's options are built, after every other prompt/tool addition
         Assert.True(at < src.IndexOf("Instructions = systemPrompt", StringComparison.Ordinal));
         Assert.True(at > src.IndexOf("systemPrompt += GigaMode.Preamble();", StringComparison.Ordinal));

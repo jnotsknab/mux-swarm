@@ -1752,13 +1752,18 @@ public static class SingleAgentOrchestrator
 
         // Mini mode (--mini, /mini): replace the assembled prompt and toolset wholesale with the minimal harness,
         // so nothing gated above (memory, rules, skills, MCP, extension tools, delegation, giga) reaches the model.
-        if (MiniMode.Enabled)
+        // Only for a user's own lead session: a prompt override (/onboard, the agent-creation helper) keeps its brief,
+        // and daemon/webhook runs (agentDef) keep their configured agent.
+        if (MiniMode.AppliesTo(systemPromptOverride, agentDef))
         {
             systemPrompt = MiniMode.BuildPrompt();
             // Keep the /insight note when the line is on: it is the per-turn context meter, not guidance.
             if (Insight.InsightLevels.Current != Insight.InsightLevel.Off && client?.GetService(typeof(Insight.InsightClient)) is not null)
                 systemPrompt += Insight.InsightPrompt.Note(Insight.InsightLevels.Current);
-            singleAgentTools = MiniMode.FilterTools(singleAgentTools.Concat(nativePool));
+            // Narrow the agent's ALREADY-filtered tools: an agent without Shell/Filesystem in swarm.json gets none of them.
+            singleAgentTools = MiniMode.FilterTools(singleAgentTools);
+            if (singleAgentTools.Count == 0)
+                MuxConsole.WriteWarning($"Mini mode: {singleAgentDef.Name} has no Shell/Filesystem tools in swarm.json, so it has no tools.");
             contextDrop = null;
         }
 
