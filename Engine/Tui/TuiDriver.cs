@@ -391,7 +391,9 @@ internal sealed partial class TuiDriver
         _userScrolled = false;
         _pendingGap = false;
         if (!TuiCommands.OpensInteractivePrompt(line)) CommitLayout(width => TuiComponents.UserEcho(line, width));
-        CommitLine($"  [{TuiComponents.Muted}]\u21b3 sent by extension {Spectre.Console.Markup.Escape(ext)}[/]");
+        CommitLine(ext == "speech"
+            ? $"  [{TuiComponents.Muted}]\u21b3 spoken (/speech live)[/]"
+            : $"  [{TuiComponents.Muted}]\u21b3 sent by extension {Spectre.Console.Markup.Escape(ext)}[/]");
         return line;
     }
 
@@ -3635,6 +3637,14 @@ internal sealed partial class TuiDriver
                         if (DrainRemoteInput() is { } remoteLine) return remoteLine;
                         if (TakeInjectedLine() is { } injected) return injected;
                         if (RunOpenPanels(pump)) { Repaint(); continue; }
+                        if (Speech.SpeechCommand.IsActive)
+                        {
+                            // /speech live: poll so spoken requests (injected lines) and the indicator animate between keys.
+                            if (pump.TryTake(out ev, 66)) break;
+                            Repaint();
+                            if (!Speech.SpeechCommand.IsActive) Repaint();
+                            continue;
+                        }
                         if (Voice.VoiceSession.IsActive)
                         {
                             // /voice on: poll so the loop services transcript injects, voice-driven

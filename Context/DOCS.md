@@ -198,8 +198,13 @@ replay (used by messaging bridges, which would otherwise resend old output after
 
 ### speech
 
-Realtime voice for `/speech live` (the command arrives in a follow-up change). A realtime voice model takes the spoken
-conversation; real work goes to the lead agent through one `ask_agent` function. Optional; absent = defaults.
+Realtime voice for `/speech live` (TUI, inside or outside an agent session). A realtime voice model takes the spoken
+conversation; real work goes to the lead agent through one `ask_agent` function: an idle agent gets the request as a
+typed line (marked "spoken"), a busy one gets it as a mid-turn steer, and the agent's answer goes back to the voice
+model, which says the gist (answers over 4000 characters are cut for speech; the full text stays on screen). Talking
+while Mux speaks interrupts it. `/speech live` and `/voice` share the microphone, so starting one stops the other.
+Audio: Windows (NAudio) and Linux (`arecord`/`aplay` from alsa-utils); macOS is not supported in the terminal yet.
+Optional; absent = defaults.
 
 ```json
 "speech": { "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "duplex": false }
@@ -954,6 +959,8 @@ Flags can be combined. Common stacks:
 /tag <text>     Tag the live session for easy resume/search
 /detach         Park the live session to the background (re-enter with /attach)
 /voice          Local speech-to-text dictation into the compose field (/voice [auto|off|vol <1-10>])
+/speech live    Talk with Mux: a realtime voice model takes the conversation and hands work to the agent (see `speech` config)
+/speech off     Stop realtime voice; /speech status (or bare /speech) shows model, provider and state
 /unhide <agent> Restore a hidden sub-agent to the viewport (hide via the \ Agent View 'h' key)
 /qc, /qm        Exit the active session
 ```

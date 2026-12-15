@@ -246,6 +246,7 @@ public static class CliCmdUtils
             return;
         }
 
+        if (Speech.SpeechCommand.IsActive) MuxConsole.WriteInfo(Speech.SpeechCommand.Stop());   // the two share the mic
         MuxConsole.WriteInfo(Voice.VoiceSession.Start(auto));
         if (!Voice.WhisperAssets.IsProvisioned)
             MuxConsole.WriteMuted("First use downloads whisper.cpp + a ~57MB speech model to Runtime/whisper/.");
