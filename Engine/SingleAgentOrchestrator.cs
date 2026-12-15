@@ -2394,6 +2394,7 @@ public static class SingleAgentOrchestrator
                         lastFinishReason = null;
                         int passTextChars = responseText.Length;
                         bool passToolResult = false;
+                        bool passReasoning = false;
                         // A cut pass is not committed to the session, so keep its updates for the compaction.
                         var passUpdates = new List<AgentResponseUpdate>();
                         var midTurnCut = new MidTurnCompactionCut();
@@ -2433,6 +2434,7 @@ public static class SingleAgentOrchestrator
                                 {
                                     if (string.IsNullOrEmpty(reasoningContent.Text))
                                         continue;
+                                    passReasoning = true;   // a long-reasoning cut-off is progress, not a dropped tool call
 
                                     // showReasoning=none drops these chunks client-side: opening a
                                     // stream for them would blank the whole live band (no text, no
@@ -2659,7 +2661,7 @@ public static class SingleAgentOrchestrator
 
                         // If the stream ended because the output cap was hit (length) and we still
                         // have auto-continue budget, nudge the model to resume on the same session.
-                        bool passProduced = passToolResult || responseText.Length > passTextChars;
+                        bool passProduced = passToolResult || passReasoning || responseText.Length > passTextChars;
                         if (lastFinishReason == Microsoft.Extensions.AI.ChatFinishReason.Length)
                             emptyCutoffsInARow = passProduced ? 0 : emptyCutoffsInARow + 1;
                         if (lastFinishReason == Microsoft.Extensions.AI.ChatFinishReason.Length

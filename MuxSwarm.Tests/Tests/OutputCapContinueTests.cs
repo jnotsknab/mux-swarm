@@ -95,6 +95,16 @@ public class OutputCapContinueTests : IDisposable
         Assert.DoesNotContain("new ChatMessage(ChatRole.User, \"continue\")", branch);
     }
 
+    [Fact]
+    public void ReasoningOnlyCutoff_CountsAsProgress()
+    {
+        // A reasoning model cut off mid-thought streams reasoning, not text: that is progress (it keeps
+        // auto-continuing as before), not a dropped tool call.
+        var src = File.ReadAllText(Path.Combine(RepoRoot(), "Engine", "SingleAgentOrchestrator.cs"));
+        Assert.Contains("bool passProduced = passToolResult || passReasoning ||", src);
+        Assert.Contains("passReasoning = true;", src);
+    }
+
     private static string RepoRoot()
     {
         var d = new DirectoryInfo(AppContext.BaseDirectory);
