@@ -2374,6 +2374,8 @@ public static class SingleAgentOrchestrator
                         // or tool run could appear to "just stop" with no error.
                         int autoContinues = 0;
                         int maxAutoContinues = ExecutionLimits.Current.MaxAutoContinuesPerTurn;
+                        // Cut-off passes in a row that produced nothing (a discarded oversized tool call).
+                        int emptyCutoffsInARow = 0;
                         Microsoft.Extensions.AI.ChatFinishReason? lastFinishReason;
                         // Mid-turn compaction (executionLimits.midTurnCompaction): armed when an authoritative
                         // UsageContent frame reports the running token total over the threshold; the stream is
@@ -2390,6 +2392,9 @@ public static class SingleAgentOrchestrator
                         {
                         turnCts.Token.ThrowIfCancellationRequested();
                         lastFinishReason = null;
+                        int passTextChars = responseText.Length;
+                        bool passToolResult = false;
+                        bool passReasoning = false;
                         // A cut pass is not committed to the session, so keep its updates for the compaction.
                         var passUpdates = new List<AgentResponseUpdate>();
                         var midTurnCut = new MidTurnCompactionCut();
@@ -2429,6 +2434,7 @@ public static class SingleAgentOrchestrator
                                 {
                                     if (string.IsNullOrEmpty(reasoningContent.Text))
                                         continue;
+                                    passReasoning = true;   // a long-reasoning cut-off is progress, not a dropped tool call
 
                                     // showReasoning=none drops these chunks client-side: opening a
                                     // stream for them would blank the whole live band (no text, no
@@ -2512,6 +2518,7 @@ public static class SingleAgentOrchestrator
                                 }
                                 else if (content is FunctionResultContent functionResult)
                                 {
+                                    passToolResult = true;
                                     pendingAskUser.Remove(functionResult.CallId);
                                     if (pendingAskUser.Count == 0) activityTimeout.Resume();
                                     var resultText = functionResult.Result?.ToString();
@@ -2654,19 +2661,25 @@ public static class SingleAgentOrchestrator
 
                         // If the stream ended because the output cap was hit (length) and we still
                         // have auto-continue budget, nudge the model to resume on the same session.
+                        bool passProduced = passToolResult || passReasoning || responseText.Length > passTextChars;
+                        if (lastFinishReason == Microsoft.Extensions.AI.ChatFinishReason.Length)
+                            emptyCutoffsInARow = passProduced ? 0 : emptyCutoffsInARow + 1;
                         if (lastFinishReason == Microsoft.Extensions.AI.ChatFinishReason.Length
-                            && autoContinues < maxAutoContinues)
+                            && OutputCapContinue.ShouldContinue(autoContinues, maxAutoContinues, passProduced, emptyCutoffsInARow))
                         {
+                            // Say WHY: a cut-off tool call (e.g. a large file write) was dropped, not run.
                             autoContinues++;
                             messages.Clear();
-                            messages.Add(new ChatMessage(ChatRole.User, "continue"));
+                            messages.Add(new ChatMessage(ChatRole.User, OutputCapContinue.Nudge));
                         }
                         else
                         {
                             if (lastFinishReason == Microsoft.Extensions.AI.ChatFinishReason.Length
                                 && maxAutoContinues > 0)
-                                MuxConsole.WriteMuted("[output cap reached after "
-                                    + $"{autoContinues} auto-continue(s) — type 'continue' to resume]");
+                                MuxConsole.WriteWarning(emptyCutoffsInARow >= OutputCapContinue.MaxConsecutiveEmptyCutoffs
+                                    ? "[output cap: the response was cut off repeatedly with no result (likely a tool call too large "
+                                      + "for the output limit, e.g. a big file write) - ask for it in smaller parts, or raise modelOpts.maxOutputTokens]"
+                                    : "[output cap reached after " + $"{autoContinues} auto-continue(s) - type 'continue' to resume]");
                             break;
                         }
                         }
