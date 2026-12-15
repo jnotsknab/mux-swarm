@@ -54,21 +54,18 @@ internal static class PuppetHosts
     {
         why = null;
         if (Override is { } o) return o(cfg);
-        if (PlatformContext.IsWindows) return CreateWindows(cfg, out why);
+        if (OperatingSystem.IsWindows()) return CreateWindows(cfg, out why);
         why = PlatformContext.IsMac
             ? "Puppet is not supported on macOS yet."
             : "Puppet is not supported on Linux yet (Windows only for now).";
         return null;
     }
 
-    // Filled in by the Windows adapter (separate file); null until it exists.
-    internal static Func<PuppetConfig, IPuppetHost>? WindowsFactory;
-
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static IPuppetHost? CreateWindows(PuppetConfig cfg, out string? why)
     {
         why = null;
-        if (WindowsFactory is null) { why = "Puppet's Windows support is not available in this build."; return null; }
-        try { return WindowsFactory(cfg); }
+        try { return new WindowsPuppetHost(cfg.StopHotkey); }
         catch (Exception ex) { why = "Puppet could not start: " + ex.Message; return null; }
     }
 }
