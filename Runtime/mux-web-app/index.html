@@ -2096,6 +2096,15 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
 }
 
 #fileInput { display: none; }
+/* Live (realtime voice): same shape as the mic button; accent ring while live, pulse while Mux speaks. */
+.live-btn.live { background: rgba(var(--accent-rgb), 0.15); color: var(--accent); border-color: var(--accent); }
+.live-btn.live[data-state="speaking"], .live-btn.live[data-state="hearing"] { animation: pulse-live 1.2s infinite; }
+.live-btn.live[data-state="working"] { border-style: dashed; }
+@keyframes pulse-live {
+  0% { box-shadow: 0 0 0 0 rgba(var(--accent-rgb), 0.45); }
+  70% { box-shadow: 0 0 0 6px rgba(var(--accent-rgb), 0); }
+  100% { box-shadow: 0 0 0 0 rgba(var(--accent-rgb), 0); }
+}
 
 
 
@@ -2848,6 +2857,7 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
           <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
         <button class="mic-btn" id="micBtn" title="Voice Input"><svg data-icon="mic" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg></button>
+        <button class="mic-btn live-btn" id="liveBtn" type="button" title="Live: talk with Mux (realtime voice)" aria-pressed="false"><svg data-icon="audio-lines" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></svg></button>
         <button class="upload-btn" id="uploadBtn" title="Upload file"><svg data-icon="paperclip" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
         <input type="file" id="fileInput" />
         <button class="send-btn" id="actionBtn">Send</button>
@@ -3093,6 +3103,102 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
       if (!isRecording) { _voiceBusy = false; micBtn.classList.remove('transcribing'); }
     }
   });
+
+
+  // ─── Live (realtime voice, /api/speech/live) ───
+  // Mic -> AudioWorklet (24 kHz mono PCM16, browser echo cancellation) -> binary frames; the engine runs the
+  // realtime session and the agent handoff and streams the voice reply back as PCM16, played gap-free.
+  // Text frames: {type:"status",state}, {type:"transcript",text}, {type:"clear"} (barge-in), {type:"error",message}.
+  const liveBtn = $('liveBtn');
+  const LIVE_RATE = 24000;
+  let _live = null;
+  const _canLive = () => !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia
+    && window.AudioContext && window.AudioWorkletNode && window.WebSocket);
+  function syncLiveAvailability() {
+    liveBtn.style.display = _canLive() ? '' : 'none';
+  }
+  syncLiveAvailability();
+  function liveState(state) {
+    liveBtn.dataset.state = state || '';
+    liveBtn.title = _live ? `Live: ${state || 'connecting'} (click to stop)` : 'Live: talk with Mux (realtime voice)';
+  }
+  const LIVE_WORKLET = `class MuxLiveCapture extends AudioWorkletProcessor {
+    constructor() { super(); this.buf = new Int16Array(2400); this.n = 0; }
+    process(inputs) {
+      const ch = inputs[0] && inputs[0][0];
+      if (ch) for (let i = 0; i < ch.length; i++) {
+        const s = Math.max(-1, Math.min(1, ch[i]));
+        this.buf[this.n++] = s < 0 ? s * 0x8000 : s * 0x7fff;
+        if (this.n === this.buf.length) { this.port.postMessage(this.buf.buffer.slice(0)); this.n = 0; }
+      }
+      return true;
+    }
+  }
+  registerProcessor('mux-live-capture', MuxLiveCapture);`;
+  async function startLive() {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const base = `${proto}://${location.host}/api/speech/live`;
+    const st = { ws: null, ctx: null, stream: null, node: null, src: null, playAt: 0, sources: [] };
+    _live = st;
+    liveBtn.classList.add('live'); liveBtn.setAttribute('aria-pressed', 'true'); liveState('connecting');
+    try {
+      st.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+      st.ctx = new AudioContext({ sampleRate: LIVE_RATE });
+      const url = URL.createObjectURL(new Blob([LIVE_WORKLET], { type: 'application/javascript' }));
+      await st.ctx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
+      st.src = st.ctx.createMediaStreamSource(st.stream);
+      st.node = new AudioWorkletNode(st.ctx, 'mux-live-capture');
+      st.src.connect(st.node);
+      st.ws = new WebSocket(window.MuxAuth ? window.MuxAuth.wsUrl(base) : base);
+      st.ws.binaryType = 'arraybuffer';
+      st.node.port.onmessage = (e) => { if (st.ws && st.ws.readyState === 1) st.ws.send(e.data); };
+      st.ws.onmessage = (e) => {
+        if (typeof e.data !== 'string') { livePlay(st, e.data); return; }
+        let m; try { m = JSON.parse(e.data); } catch (_) { return; }
+        if (m.type === 'status') liveState(m.state);
+        else if (m.type === 'clear') liveClear(st);
+        else if (m.type === 'error') { showToast('Live: ' + (m.message || 'failed'), 'error'); stopLive(); }
+      };
+      st.ws.onclose = (e) => {
+        if (_live !== st) return;
+        if (e.code === 1006 || e.code === 1008) showToast('Live: connection refused (another Live session open, or not authorized)', 'error');
+        stopLive();
+      };
+    } catch (e) {
+      showToast('Live: ' + (e && e.message ? e.message : e), 'error');
+      stopLive();
+    }
+  }
+  function livePlay(st, data) {
+    if (!st.ctx || !data || data.byteLength < 2) return;
+    const pcm = new Int16Array(data, 0, data.byteLength >> 1);
+    const buf = st.ctx.createBuffer(1, pcm.length, LIVE_RATE);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
+    const s = st.ctx.createBufferSource();
+    s.buffer = buf; s.connect(st.ctx.destination);
+    const now = st.ctx.currentTime;
+    st.playAt = Math.max(st.playAt, now + 0.03);
+    s.start(st.playAt);
+    st.playAt += buf.duration;
+    st.sources.push(s);
+    s.onended = () => { const i = st.sources.indexOf(s); if (i >= 0) st.sources.splice(i, 1); };
+  }
+  function liveClear(st) {
+    for (const s of st.sources.splice(0)) { try { s.stop(); } catch (_) {} }
+    st.playAt = 0;
+  }
+  function stopLive() {
+    const st = _live; _live = null;
+    liveBtn.classList.remove('live'); liveBtn.setAttribute('aria-pressed', 'false'); liveState('');
+    if (!st) return;
+    try { st.ws && st.ws.close(); } catch (_) {}
+    try { liveClear(st); } catch (_) {}
+    try { st.node && st.node.disconnect(); st.src && st.src.disconnect(); } catch (_) {}
+    try { st.stream && st.stream.getTracks().forEach(t => t.stop()); } catch (_) {}
+    try { st.ctx && st.ctx.close(); } catch (_) {}
+  }
+  liveBtn.addEventListener('click', () => { if (_live) stopLive(); else startLive(); });
 
   const statusDot = $('statusDot');
   const statusText = $('statusText');

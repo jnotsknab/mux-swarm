@@ -2222,6 +2222,12 @@ Features: streaming responses, markdown rendering, plan mode prompts, live diffs
 
 Combine with `--daemon` for background triggers alongside the web UI. Combine with `--register` for persistence across reboots.
 
+- `WS /api/speech/live`: realtime voice for the web UI's **Live** button (next to the mic; needs https or localhost).
+  The browser sends mic audio as binary frames (PCM16, 24 kHz, mono, with the browser's echo cancellation) and plays
+  the binary frames it gets back; text frames are `{type:"status",state}`, `{type:"transcript",text}`,
+  `{type:"clear"}` (stop playback: the user interrupted) and `{type:"error",message}`. The engine holds the provider
+  connection from the `speech` config (no key reaches the browser) and hands requests to the lead agent exactly like
+  `/speech live`. One Live socket at a time (`409` otherwise); same `serve.auth` gate as `/api`.
 - `POST /api/voice/transcribe`: raw audio body (`audio/wav`; `webm`/`ogg`/`mpeg` need ffmpeg on PATH, max 25 MB / 5 min) -> `{ text, ms, model }` via the local whisper.cpp assets from `/voice`. Non-speech annotations are filtered and silence returns `""`; `429` when a transcription is already running, `503` when the assets are not installed. Same `serve.auth` gate as `/api`.
 
 ### In-app editor & auth
