@@ -138,4 +138,30 @@ public sealed class WindowsPuppetHostTests
         if (!OperatingSystem.IsWindows()) return;
         Assert.Equal(IntPtr.Size == 8 ? 40 : 28, Marshal.SizeOf<Win32.INPUT>());
     }
+
+    [Fact]
+    public void Input_MarshalsMouseFlagsToNative_TheBytesSendInputReads()
+    {
+        // The records above check the managed structs, but SendInput reads the MARSHALLED bytes. A non-blittable field
+        // (KEYBDINPUT.wScan as char) made the union marshal field-by-field and zeroed mouse dwFlags: every mouse action
+        // was a silent no-op on a real desktop while it reported Done. Check what native code actually receives.
+        if (!OperatingSystem.IsWindows()) return;
+        var ev = WindowsPuppetHost.BuildInput(new PuppetAction(PuppetActionKind.Click), 320, 720, 0, 0, Virt);
+        int size = Marshal.SizeOf<Win32.INPUT>();
+        Assert.Equal(IntPtr.Size == 8 ? 40 : 28, size);                       // the size SendInput expects
+        IntPtr buf = Marshal.AllocHGlobal(size);
+        try
+        {
+            Marshal.StructureToPtr(ev[0], buf, false);
+            int unionOffset = IntPtr.Size == 8 ? 8 : 4;                       // type (uint) + padding to pointer alignment
+            Assert.Equal((int)Win32.INPUT_MOUSE, Marshal.ReadInt32(buf, 0));
+            Assert.Equal(ev[0].U.mi.dx, Marshal.ReadInt32(buf, unionOffset + 0));
+            Assert.Equal(ev[0].U.mi.dy, Marshal.ReadInt32(buf, unionOffset + 4));
+            Assert.Equal((int)ev[0].U.mi.dwFlags, Marshal.ReadInt32(buf, unionOffset + 12));   // dx, dy, mouseData, dwFlags
+            Assert.NotEqual(0, Marshal.ReadInt32(buf, unionOffset + 12));
+            Marshal.StructureToPtr(ev[1], buf, true);
+            Assert.Equal((int)Win32.MOUSEEVENTF_LEFTDOWN, Marshal.ReadInt32(buf, unionOffset + 12));
+        }
+        finally { Marshal.FreeHGlobal(buf); }
+    }
 }

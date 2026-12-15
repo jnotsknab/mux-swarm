@@ -206,7 +206,7 @@ internal sealed class WindowsPuppetHost : IPuppetHost
     private static Win32.INPUT Key(ushort vk, int scan, uint flags) => new()
     {
         type = Win32.INPUT_KEYBOARD,
-        U = new Win32.InputUnion { ki = new Win32.KEYBDINPUT { wVk = vk, wScan = (char)scan, dwFlags = flags, dwExtraInfo = Win32.PuppetTag } },
+        U = new Win32.InputUnion { ki = new Win32.KEYBDINPUT { wVk = vk, wScan = (ushort)scan, dwFlags = flags, dwExtraInfo = Win32.PuppetTag } },
     };
 
     private static ScreenRect VirtualScreen() => new(
@@ -390,7 +390,7 @@ internal static class Win32
     [StructLayout(LayoutKind.Sequential)]
     public struct GUITHREADINFO { public int cbSize; public uint flags; public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret; public RECT rcCaret; }
     [StructLayout(LayoutKind.Sequential)] public struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public IntPtr dwExtraInfo; }
-    [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT { public ushort wVk; public char wScan; public uint dwFlags, time; public IntPtr dwExtraInfo; }
+    [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags, time; public IntPtr dwExtraInfo; }   // ushort, not char: a char field makes INPUT non-blittable and the union marshals with mouse dwFlags zeroed
     [StructLayout(LayoutKind.Sequential)] public struct HARDWAREINPUT { public uint uMsg; public ushort wParamL, wParamH; }
     [StructLayout(LayoutKind.Explicit)] public struct InputUnion { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; [FieldOffset(0)] public HARDWAREINPUT hi; }
     [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public InputUnion U; }
