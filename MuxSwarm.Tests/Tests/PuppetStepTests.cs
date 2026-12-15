@@ -245,4 +245,44 @@ public sealed class PuppetStepTests : IDisposable
         var r = await shot.InvokeAsync(new AIFunctionArguments());
         Assert.Contains("not on", Assert.IsType<TextContent>(Assert.Single(Assert.IsAssignableFrom<IList<AIContent>>(r))).Text);
     }
+
+    [Fact]
+    public void AfterTheStopHotkey_StepAgain_ReleasesTheOldHost()
+    {
+        // The hotkey stops the session but nobody disposed it, so its host kept the global stop hotkey registered and
+        // the next /puppet step failed with "the stop hotkey is taken" until /puppet off.
+        var cfg = new AppConfig();
+        cfg.Puppet.Enabled = true;
+        cfg.Puppet.Consented = true;
+        var first = _host;
+        var second = new FakePuppetHost();
+        PuppetHosts.Override = _ => first;
+        Assert.StartsWith("Puppet ON", PuppetCommand.Start(cfg));
+        first.PressStopHotkey();
+        Assert.Null(PuppetCommand.Session);            // stopped
+        Assert.False(first.Disposed);                  // still held until someone releases it
+        PuppetHosts.Override = _ => second;
+        Assert.StartsWith("Puppet ON", PuppetCommand.Start(cfg));
+        Assert.True(first.Disposed, "starting again must release the hotkey-stopped host first");
+        Assert.False(second.Disposed);
+    }
+
+    [Fact]
+    public void ToolLine_ShowsTheTextOfAMultiPartResult_NotTheListTypeName()
+    {
+        // puppet tools return text + image parts; .ToString() on that list printed "System.Collections.Generic.List`1[...]".
+        var src = File.ReadAllText(Path.Combine(RepoRoot(), "Engine", "SingleAgentOrchestrator.cs"));
+        int at = src.IndexOf("var resultText = functionResult.Result is IList<AIContent>", StringComparison.Ordinal);
+        Assert.True(at > 0);
+        Assert.Contains("ContextPruner.ResultText(functionResult)", src.Substring(at, 300));
+        var r = new FunctionResultContent("c1", new List<AIContent> { new TextContent("Clicked (10,20)."), new DataContent(new byte[] { 1 }, "image/png") });
+        Assert.Equal("Clicked (10,20).", string.Join("\n", ContextPruner.ResultText(r).Select(p => p.Text)));
+    }
+
+    private static string RepoRoot()
+    {
+        var d = new DirectoryInfo(AppContext.BaseDirectory);
+        while (d != null && !File.Exists(Path.Combine(d.FullName, "MuxSwarm.csproj"))) d = d.Parent;
+        return d?.FullName ?? throw new InvalidOperationException("repo root not found");
+    }
 }
