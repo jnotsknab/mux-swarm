@@ -169,7 +169,7 @@ internal static class SpeechCommand
     }
 
     /// <summary>The real lead agent: a spoken request becomes a typed line at the idle prompt, or a mid-turn steer.</summary>
-    private sealed class LeadAgent : ILiveAgent, IDisposable
+    internal sealed class LeadAgent : ILiveAgent, IDisposable
     {
         public LeadAgent() => SingleAgentOrchestrator.TurnAnswered += Relay;
         public void Dispose() => SingleAgentOrchestrator.TurnAnswered -= Relay;
