@@ -60,6 +60,7 @@ internal static class PuppetCommand
         lock (Gate)
         {
             if (Session is not null) return "Puppet is already on. " + Status(cfg);
+            ReleaseStopped();   // a session stopped by the hotkey/Esc still holds its host (stop hotkey, hooks): free it first
             if (!cfg.Consented)
             {
                 bool ok = Ask("Puppet lets the agent SEE YOUR WHOLE DESKTOP (screenshots go to the model provider) and use your real " +
@@ -84,6 +85,16 @@ internal static class PuppetCommand
             MuxConsole.TuiRepaintSoon();
             return "Puppet ON (step mode): the agent can now see and use the desktop. " + Status(cfg);
         }
+    }
+
+    /// <summary>Dispose a session that stopped on its own (stop hotkey, Esc) and its host. Call under <see cref="Gate"/>.</summary>
+    private static void ReleaseStopped()
+    {
+        if (_session is null) return;
+        try { _session.Dispose(); } catch { }
+        try { _host?.Dispose(); } catch { }
+        _session = null;
+        _host = null;
     }
 
     /// <summary>Stop and release control. Returns a status line.</summary>
