@@ -168,6 +168,15 @@ On Windows, each screenshot also lists the interactable elements of the window i
 Mux clicks its centre). The list is read-only (nothing is invoked through UI Automation), limited to 120 lines and
 1.5 s; apps that draw everything themselves (canvas, games) expose nothing, and the screenshot is always sent.
 
+**`/puppet live <task>` (experimental).** A realtime model (`puppet.liveModel`, default `gpt-realtime-2.1`, via
+`puppet.liveProvider`, same provider rules as `speech.provider`) watches the screen and acts with the same actions and
+safety rules. Skydive-style, not Skydive: frames are images sent when the screen changes (at most `puppet.fps` per
+second), not native video; only the latest 2 frames stay in the realtime conversation, and the element changes go
+along as text. It runs until the model calls `done`, you stop it (Esc, the stop hotkey, `/puppet off`, moving the
+mouse), or 10 minutes pass. If the provider has no realtime image input, or live mode fails, step mode stays on so the
+agent can continue with screenshots. The realtime model's accuracy on real apps is unmeasured; prefer step mode for
+anything important.
+
 ```json
 "puppet": { "enabled": false, "monitor": "all", "approval": "risky", "liveModel": "gpt-realtime-2.1", "liveProvider": "",
             "fps": 2, "maxEdge": 1280, "maxActionsPerMinute": 120, "stopHotkey": "ctrl+alt+end" }
@@ -1002,6 +1011,7 @@ Flags can be combined. Common stacks:
 /retry, /redo   Re-run the last turn
 /wipe           Clear the session history
 /puppet step    Computer use: the agent sees the desktop and acts with puppet_screenshot / puppet_act (needs puppet.enabled)
+/puppet live <task>  Experimental: a realtime model watches screen frames and acts (falls back to step mode)
 /puppet off     Stop Puppet and release the desktop; /puppet status (or bare /puppet) shows area, policy and actions
 /tag <text>     Tag the live session for easy resume/search
 /detach         Park the live session to the background (re-enter with /attach)
