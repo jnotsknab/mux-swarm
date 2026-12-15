@@ -29,7 +29,8 @@ Top-level fields:
   "userInfo": { },
   "telemetry": { },
   "daemon": { },
-  "serve": { }
+  "serve": { },
+  "speech": { }
 }
 ```
 
@@ -194,6 +195,28 @@ but no token resolves, auth stays inactive with a warning (never silently locks 
 
 On connect, `/ws` replays recent output (up to 500 lines) so a reopened web UI catches up. `/ws?replay=0` skips the
 replay (used by messaging bridges, which would otherwise resend old output after a reconnect).
+
+### speech
+
+Realtime voice for `/speech live` (the command arrives in a follow-up change). A realtime voice model takes the spoken
+conversation; real work goes to the lead agent through one `ask_agent` function. Optional; absent = defaults.
+
+```json
+"speech": { "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "duplex": false }
+```
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `mode` | `"live"` | Mode that `/speech on` starts. `live` = realtime voice model as the front end + the lead agent as the back end. |
+| `model` | `"gpt-realtime-2.1"` | Realtime voice model, sent as `?model=` on the socket: any OpenAI Realtime protocol model (`gpt-realtime-2.1`, `grok-voice-latest`, an Azure deployment name). |
+| `voice` | `""` | Voice name for the provider (`marin`, `eve`, ...). Empty = the provider's default. |
+| `provider` | `""` | `llmProviders[].name` that serves the realtime socket. Empty = the active provider. Its `endpoint` becomes `ws(s)://<endpoint>/realtime?model=<model>`; its key (`apiKeyEnvVar`, sent as a bearer token) and `headers` are reused, so Azure works with `endpoint` `https://<resource>.openai.azure.com/openai/v1` and an `api-key` header. |
+| `duplex` | `false` | False = the mic is muted while Mux speaks (no echo through speakers). True = you can talk over Mux at any time (use headphones). |
+
+Providers that speak the OpenAI Realtime protocol: OpenAI (`https://api.openai.com/v1`), the CLIProxyAPI sidecar
+(version 8 or newer with a Codex login; run `/proxy update` if the pinned build has no `/v1/realtime`), xAI
+(`https://api.x.ai/v1`), Azure OpenAI (GA `/openai/v1`). A provider without a realtime endpoint (Anthropic, local
+model servers, older CLIProxyAPI) fails with a message naming these options. The back-end agent can use any model.
 
 ## Self-Update & Lifecycle
 
