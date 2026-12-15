@@ -1,4 +1,5 @@
 ﻿using System.Text.Json;
+using Microsoft.Extensions.AI;
 using MuxSwarm.Engine;
 using MuxSwarm.Engine.Puppet;
 using MuxSwarm.Engine.Speech;
@@ -20,7 +21,7 @@ public sealed class PuppetLiveTests
     }
 
     private static PuppetSession Session(FakePuppetHost host) =>
-        new(host, new PuppetConfig { MaxEdge = 1280 }, new PuppetGate("none", 0, () => [], _ => false), _ => true, null) { Sleep = _ => { } };
+        new(host, new PuppetConfig { MaxEdge = 1280 }, new PuppetGate(0, () => [], _ => false), null) { Sleep = _ => { } };
 
     [Fact]
     public void SessionUpdate_IsTextOnly_WithActAndDone_AndTheFrameSize()
@@ -187,26 +188,62 @@ public sealed class PuppetLiveTests
     }
 
     [Fact]
-    public void Command_LiveWithoutTask_ShowsUsage_UnavailableProviderFallsBackToStep()
+    public async Task LiveTool_OnlyActsInLiveMode_UnavailableProviderTellsTheAgentToUseStepTools()
     {
         var host = new FakePuppetHost();
-        var prior = (PuppetHosts.Override, PuppetCommand.Ask, PuppetCommand.ConnectLive);
+        var prior = (PuppetHosts.Override, PuppetCommand.ConnectLive);
         PuppetHosts.Override = _ => host;
-        PuppetCommand.Ask = _ => true;
-        PuppetCommand.ConnectLive = (_, _, _) => throw new RealtimeConnectException("Realtime voice is not available from provider 'X'.");
+        int connects = 0;
+        PuppetCommand.ConnectLive = (_, _, _) => { connects++; throw new RealtimeConnectException("Realtime voice is not available from provider 'X'."); };
         try
         {
-            var cfg = new AppConfig { Puppet = { Enabled = true, Consented = true } };
-            Assert.Contains("Usage: /puppet live <task>", PuppetCommand.Run("/puppet live", cfg));
-            var r = PuppetCommand.Run("/puppet live open the settings", cfg);
+            var cfg = new AppConfig { Puppet = { Consented = true } };
+            Assert.Contains("Puppet is off", await PuppetCommand.RunLiveAsync(cfg, "open the settings", CancellationToken.None));
+            PuppetCommand.Run("/puppet", cfg);
+            Assert.Contains("live mode is off", await PuppetCommand.RunLiveAsync(cfg, "open the settings", CancellationToken.None));
+            Assert.Equal(0, connects);
+            PuppetCommand.Run("/puppet live", cfg);
+            var live = (AIFunction)Assert.Single(PuppetCommand.Tools(), t => t.Name == "puppet_live");
+            var r = (await live.InvokeAsync(new AIFunctionArguments { ["task"] = "open the settings" }))?.ToString();
             Assert.Contains("Puppet live unavailable", r);
-            Assert.Contains("Step mode is on", r);
-            Assert.True(PuppetCommand.IsActive);
+            Assert.Contains("puppet_screenshot and puppet_act", r);
+            Assert.Equal(1, connects);
+            Assert.True(PuppetCommand.IsLive);                       // a failed run leaves Puppet on for the step tools
         }
         finally
         {
             PuppetCommand.Stop("test end");
-            (PuppetHosts.Override, PuppetCommand.Ask, PuppetCommand.ConnectLive) = prior;
+            (PuppetHosts.Override, PuppetCommand.ConnectLive) = prior;
+        }
+    }
+
+    [Fact]
+    public async Task LiveTool_RunsTheRealtimeLoopOnTheSession_AndReturnsTheOutcome()
+    {
+        var (srv, rt) = await Connect();
+        await using var _s = srv;
+        var host = new FakePuppetHost();
+        var prior = (PuppetHosts.Override, PuppetCommand.ConnectLive);
+        PuppetHosts.Override = _ => host;
+        PuppetCommand.ConnectLive = (_, _, _) => Task.FromResult(rt);
+        try
+        {
+            var cfg = new AppConfig { Puppet = { Consented = true, Fps = 0.2 } };
+            PuppetCommand.Run("/puppet live", cfg);
+            var run = PuppetCommand.RunLiveAsync(cfg, "click the button", CancellationToken.None);
+            srv.Expect("session.update");
+            Assert.Contains("Task: click the button", srv.Expect("conversation.item.create"));
+            srv.Expect("response.create");
+            await srv.SendAsync("""{"type":"response.function_call_arguments.done","call_id":"c1","name":"act","arguments":"{\"actions\":[{\"type\":\"keypress\",\"keys\":\"enter\"}]}"}""");
+            Assert.Contains("Done: keypress enter", srv.Expect("conversation.item.create"));
+            await srv.SendAsync("""{"type":"response.function_call_arguments.done","call_id":"d","name":"done","arguments":"{\"summary\":\"Pressed it.\"}"}""");
+            Assert.Equal("Puppet live finished: Pressed it.", await run.WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Single(host.Performed);                              // Enter ran with no prompt
+        }
+        finally
+        {
+            PuppetCommand.Stop("test end");
+            (PuppetHosts.Override, PuppetCommand.ConnectLive) = prior;
         }
     }
 }
