@@ -1750,6 +1750,18 @@ public static class SingleAgentOrchestrator
             Insight.ContextGauge.Dropped = 0;
         }
 
+        // Mini mode (--mini, /mini): replace the assembled prompt and toolset wholesale with the minimal harness,
+        // so nothing gated above (memory, rules, skills, MCP, extension tools, delegation, giga) reaches the model.
+        if (MiniMode.Enabled)
+        {
+            systemPrompt = MiniMode.BuildPrompt();
+            // Keep the /insight note when the line is on: it is the per-turn context meter, not guidance.
+            if (Insight.InsightLevels.Current != Insight.InsightLevel.Off && client?.GetService(typeof(Insight.InsightClient)) is not null)
+                systemPrompt += Insight.InsightPrompt.Note(Insight.InsightLevels.Current);
+            singleAgentTools = MiniMode.FilterTools(singleAgentTools.Concat(nativePool));
+            contextDrop = null;
+        }
+
         var agentChatOptions = new ChatOptions
         {
             Instructions = systemPrompt,

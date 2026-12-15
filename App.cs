@@ -89,6 +89,8 @@ internal class App
     // v0.12.0 M6 Giga mode: a superset of /ultra that also grants dynamic orchestration tools
     // (spawn_team / run_team / write_workflow / run_workflow). Public so orchestrators + /api can read it.
     public static bool GigaMode = false;
+    // --mini: start in mini mode for this run (config "minimal" persists it; see MiniMode).
+    private static bool _cliMini;
     private static bool _gigaPriorPlan = false;
     private static bool _gigaPriorParaSub = false;
     private static bool _gigaPriorUltra = false;
@@ -347,6 +349,7 @@ internal class App
 
         args = MergeStartupArgs(Config.StartupArgs, args);
         var parsed = ParseArgs(args);
+        MiniMode.Enabled = _cliMini || Config.Minimal;   // after ParseArgs: --mini is set there
 
         // Auto-allow the workspace: add the resolved workspace root (the launch dir / @-index root,
         // possibly set by --workspace above) to the native Filesystem tools' AllowedPaths so the
@@ -698,6 +701,13 @@ internal class App
             {
                 if (!CliCmdUtils.SelectLeadAgent(userInput.Trim()[6..].Trim())) continue;
                 userInput = "/agent";
+            }
+
+            // Mini mode is a single-agent harness: the multi-agent interfaces need orchestration tools it strips.
+            if (MiniMode.Enabled && MiniMode.BlocksCommand(userInput))
+            {
+                MuxConsole.WriteWarning($"'{userInput.Split(' ')[0]}' is not available in mini mode (single-agent only). Run /mini off first.");
+                continue;
             }
 
             switch (userInput)
@@ -1309,6 +1319,10 @@ internal class App
 
                 case var ins when Engine.Insight.InsightCommand.Matches(ins):
                     Engine.Insight.InsightCommand.Run(userInput);
+                    break;
+
+                case var mini when MiniCommand.Matches(mini):
+                    MiniCommand.Run(userInput);
                     break;
 
                 case "/reloadskills":
@@ -2016,6 +2030,9 @@ internal class App
                 
                 case "--plan":
                     ShouldPlan = true;
+                    break;
+                case "--mini":
+                    _cliMini = true;
                     break;
                 case "--ultra":
                 case "--ultraplan":

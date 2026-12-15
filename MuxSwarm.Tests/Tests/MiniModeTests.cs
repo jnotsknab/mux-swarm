@@ -1,0 +1,92 @@
+﻿using System;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using Microsoft.Extensions.AI;
+using MuxSwarm.Engine;
+using MuxSwarm.Engine.NativeTools;
+using Xunit;
+
+namespace MuxSwarm.Tests.Tests;
+
+/// <summary>Mini mode: one short prompt, a fixed shell + file toolset, single-agent only.</summary>
+[Collection("ConsoleState")]
+public class MiniModeTests
+{
+    [Fact]
+    public void Prompt_IsShort_AndCarriesNoInjectedContext()
+    {
+        string p = MiniMode.BuildPrompt(@"C:\work\repo");
+        int words = p.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+        Assert.InRange(words, 80, 300);
+        Assert.Contains(@"C:\work\repo", p);
+        foreach (var marker in new[] { "INJECTED CONTEXT", "BRAIN", "MEMORY", "Planning Mode", "Memory Layers", "skill" })
+            Assert.DoesNotContain(marker, p, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Tools_AreExactlyTheMiniSet_FromTheRealNativePool()
+    {
+        // The session pool can hold the native tools twice (agent-filtered + the raw native pool): names must stay unique.
+        var pool = FilesystemTools.Build().Concat(ReplShellTools.Build()).Concat(FilesystemTools.Build()).Concat(ReplShellTools.Build()).ToList();
+        pool.Add(AIFunctionFactory.Create(() => "x", "list_skills"));
+        pool.Add(AIFunctionFactory.Create(() => "x", "delegate_parallel"));
+        pool.Add(AIFunctionFactory.Create(() => "x", "BraveSearchMCP_brave_web_search"));
+        var names = MiniMode.FilterTools(pool).Select(t => ((AIFunction)t).Name).OrderBy(n => n).ToArray();
+        Assert.Equal(MiniMode.ToolNames.OrderBy(n => n).ToArray(), names);   // every mini tool exists natively
+        Assert.Equal(8, names.Length);
+    }
+
+    [Theory]
+    [InlineData("/swarm", true)]
+    [InlineData("/pswarm", true)]
+    [InlineData("/teams", true)]
+    [InlineData("/teams myteam", true)]
+    [InlineData("/giga", true)]
+    [InlineData("/agent", false)]
+    [InlineData("/stateless", false)]
+    [InlineData("/mini off", false)]
+    public void MultiAgentInterfaces_AreBlocked(string cmd, bool blocked) =>
+        Assert.Equal(blocked, MiniMode.BlocksCommand(cmd));
+
+    [Fact]
+    public void Config_RoundTripsMinimal_DefaultOff()
+    {
+        Assert.False(new AppConfig().Minimal);
+        var cfg = JsonSerializer.Deserialize<AppConfig>("{\"minimal\": true}")!;
+        Assert.True(cfg.Minimal);
+    }
+
+    [Fact]
+    public void Orchestrator_ReplacesPromptAndTools_WhenOn()
+    {
+        var src = File.ReadAllText(Path.Combine(RepoRoot(), "Engine", "SingleAgentOrchestrator.cs"));
+        int at = src.IndexOf("if (MiniMode.Enabled)", StringComparison.Ordinal);
+        Assert.True(at > 0);
+        string block = src.Substring(at, 900);
+        Assert.Contains("systemPrompt = MiniMode.BuildPrompt();", block);
+        Assert.Contains("MiniMode.FilterTools(", block);
+        // applied right before the agent's options are built, after every other prompt/tool addition
+        Assert.True(at < src.IndexOf("Instructions = systemPrompt", StringComparison.Ordinal));
+        Assert.True(at > src.IndexOf("systemPrompt += GigaMode.Preamble();", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void CliFlag_IsAppliedAfterArgsAreParsed()
+    {
+        // --mini only sets a field in ParseArgs, so MiniMode.Enabled must be resolved after it (it was read
+        // before ParseArgs once, and --mini silently did nothing).
+        var app = File.ReadAllText(Path.Combine(RepoRoot(), "App.cs"));
+        int parse = app.IndexOf("var parsed = ParseArgs(args);", StringComparison.Ordinal);
+        int apply = app.IndexOf("MiniMode.Enabled = _cliMini || Config.Minimal;", StringComparison.Ordinal);
+        Assert.True(parse > 0 && apply > parse, "MiniMode.Enabled must be set after ParseArgs");
+        Assert.Contains("case \"--mini\":", app);
+    }
+
+    private static string RepoRoot()
+    {
+        var d = new DirectoryInfo(AppContext.BaseDirectory);
+        while (d != null && !File.Exists(Path.Combine(d.FullName, "MuxSwarm.csproj"))) d = d.Parent;
+        return d?.FullName ?? throw new InvalidOperationException("repo root not found");
+    }
+}

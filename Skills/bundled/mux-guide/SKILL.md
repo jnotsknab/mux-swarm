@@ -62,6 +62,8 @@ DOCS.md wins (it ships with the build).
 
 ## What changed since v0.12.1 (headline)
 
+- **Mini mode (`/mini`, `--mini`).** A minimal single-agent harness: one short built-in prompt and only shell + file
+  tools (no BRAIN/MEMORY, rules, skills, MCP or delegation). See DOCS.md "Mini Mode".
 - **v0.15.4: sessions are no longer pruned by default.** `--session-retention` now defaults to 0 (keep all);
   goal runs, workflow child processes and continuous swarms used to delete all but the newest 10 sessions.
 - **v0.15.3: headless `/login` URL.** Over SSH/remote the auth URL prints on its own line (a link where the
