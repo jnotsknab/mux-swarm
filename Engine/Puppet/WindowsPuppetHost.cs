@@ -102,8 +102,13 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
 
     // ------------------------------------------------------------------ input
 
-    /// <summary>Pause between timed input steps (a drag's hold and moves); tests replace it to run instantly.</summary>
+    /// <summary>Pause between timed input steps (a drag's hold and moves, typed characters); tests replace it to run instantly.</summary>
     internal Action<int> SleepFn = Thread.Sleep;
+
+    /// <summary>The window in front; tests replace it so a typing test never depends on the real desktop.</summary>
+    internal Func<IntPtr> ForegroundFn = Win32.GetForegroundWindow;
+
+    private long _hotkeyPresses;   // counts stop-hotkey presses, so a long action notices one that arrives part way
 
     public void Perform(PuppetAction a, int sx, int sy, int sx2, int sy2)
     {
@@ -111,10 +116,19 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
         var steps = BuildSteps(a, sx, sy, sx2, sy2, VirtualScreen());
         bool buttonDown = false;
         var held = a.Modifiers is { Length: > 0 } m ? ParseModifiers(m) : [];
+        // Typing is paced, so a long text takes seconds: it stops when the user takes over, the stop hotkey is pressed,
+        // or (for typing) a different window comes to the front, instead of typing into whatever is there now.
+        long userInput = Interlocked.Read(ref _lastUserInputTick), hotkey = Interlocked.Read(ref _hotkeyPresses);
+        var front = a.Kind == PuppetActionKind.Type ? ForegroundFn() : IntPtr.Zero;
         try
         {
-            foreach (var (events, pauseMs) in steps)
+            for (int i = 0; i < steps.Count; i++)
             {
+                var (events, pauseMs) = steps[i];
+                if (i > 0 && Interrupted(userInput, hotkey, front) is { } why)
+                    throw new InvalidOperationException(a.Kind == PuppetActionKind.Type
+                        ? $"stopped after typing {i} of {steps.Count} characters: {why}"
+                        : $"stopped part way: {why}");
                 if (events.Length > 0)
                 {
                     uint sent = SendInputFn(events);
@@ -140,23 +154,52 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
         }
     }
 
+    /// <summary>Why a running action must stop now (the user used mouse or keyboard, the stop hotkey was pressed, the
+    /// window in front changed while typing), or null to go on.</summary>
+    private string? Interrupted(long userInputAtStart, long hotkeyAtStart, IntPtr frontAtStart)
+    {
+        if (Interlocked.Read(ref _hotkeyPresses) != hotkeyAtStart) return "the stop hotkey was pressed";
+        if (Interlocked.Read(ref _lastUserInputTick) != userInputAtStart) return "the user used the mouse or keyboard";
+        if (frontAtStart != IntPtr.Zero && ForegroundFn() != frontAtStart) return "the window in front changed";
+        return null;
+    }
+
+    /// <summary>
+    /// Pause after each typed character. Editors that take text through the Windows text services (Windows 11 Notepad)
+    /// mangle faster input: a whole string sent at once came out as its first word followed by one repeated character,
+    /// and 1-8 ms per character still dropped or repeated characters; 10 ms and up typed exactly.
+    /// </summary>
+    internal const int TypeCharMs = 15;
+    /// <summary>Pause after every keyboard action, so the next action never arrives before this one is handled (sent
+    /// back to back, <c>enter</c> then <c>ctrl+v</c> pasted a literal "v").</summary>
+    internal const int KeySettleMs = 30;
+
     /// <summary>How long a drag holds the button before moving, and pauses between its moves (apps need both to see a drag).</summary>
     internal const int DragHoldMs = 80, DragStepMs = 15, DragDropMs = 60;
     /// <summary>Most moves a drag makes (the path is interpolated up to this many steps).</summary>
     internal const int DragSteps = 12;
 
     /// <summary>
-    /// The input for one action as timed steps (events, then a pause in ms). Only a drag is spread over time: move to the
+    /// The input for one action as timed steps (events, then a pause in ms). A drag is spread over time: move to the
     /// start, press, hold, follow the path in small steps, pause, release. Apps with a drag threshold or hover (Explorer
-    /// file drop, tab bars, UWP title bars) ignore an instant press-jump-release. Held modifiers wrap the whole action.
+    /// file drop, tab bars, UWP title bars) ignore an instant press-jump-release. Typed text is one step per character
+    /// (<see cref="TypeCharMs"/> apart), and every keyboard action ends with <see cref="KeySettleMs"/>. Held modifiers
+    /// wrap the whole action.
     /// </summary>
     internal static IReadOnlyList<(Win32.INPUT[] Events, int PauseMs)> BuildSteps(PuppetAction a, int sx, int sy, int sx2, int sy2, ScreenRect virt)
     {
         var mods = a.Modifiers is { Length: > 0 } m ? ParseModifiers(m) : [];
         var down = mods.Select(k => Key(k, 0, 0)).ToArray();
         var up = Enumerable.Reverse(mods).Select(k => Key(k, 0, Win32.KEYEVENTF_KEYUP)).ToArray();
+        if (a.Kind == PuppetActionKind.Type)
+        {
+            var chars = TypeChars(a.Text).Select(ev => (ev, TypeCharMs)).ToList();
+            if (chars.Count > 0) chars[^1] = (chars[^1].ev, KeySettleMs);
+            return chars;
+        }
+        bool keys = a.Kind == PuppetActionKind.Keypress || mods.Length > 0;
         if (a.Kind != PuppetActionKind.Drag)
-            return [([.. down, .. BuildInput(a with { Modifiers = null }, sx, sy, sx2, sy2, virt), .. up], 0)];
+            return [([.. down, .. BuildInput(a with { Modifiers = null }, sx, sy, sx2, sy2, virt), .. up], keys ? KeySettleMs : 0)];
 
         var steps = new List<(Win32.INPUT[], int)>
         {
@@ -166,7 +209,7 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
         foreach (var (px, py) in DragPath(sx, sy, a.ScreenVia, sx2, sy2))
             steps.Add(([Move(px, py, virt)], DragStepMs));
         steps[^1] = (steps[^1].Item1, DragDropMs);   // settle on the target before letting go (drop targets highlight on hover)
-        steps.Add(([Mouse(0, 0, Win32.MOUSEEVENTF_LEFTUP, 0), .. up], 0));
+        steps.Add(([Mouse(0, 0, Win32.MOUSEEVENTF_LEFTUP, 0), .. up], keys ? KeySettleMs : 0));
         return steps;
     }
 
@@ -241,13 +284,7 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
                 list.Add(Mouse(0, 0, Win32.MOUSEEVENTF_LEFTUP, 0));
                 break;
             case PuppetActionKind.Type:
-                // "\r\n", a lone "\r" and "\n" are all Enter (a raw CR character is ignored by many editors).
-                foreach (char c in (a.Text ?? "").Replace("\r\n", "\n").Replace('\r', '\n'))
-                {
-                    if (c == '\n') { list.Add(Key(Win32.VK_RETURN, EnterScan, 0)); list.Add(Key(Win32.VK_RETURN, EnterScan, Win32.KEYEVENTF_KEYUP)); continue; }
-                    list.Add(Key(0, c, Win32.KEYEVENTF_UNICODE));
-                    list.Add(Key(0, c, Win32.KEYEVENTF_UNICODE | Win32.KEYEVENTF_KEYUP));
-                }
+                foreach (var ev in TypeChars(a.Text)) list.AddRange(ev);
                 break;
             case PuppetActionKind.Keypress:
                 var (mods, main) = ParseCombo(a.Keys ?? "");
@@ -258,6 +295,31 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
                 break;
         }
         return [.. list];
+    }
+
+    /// <summary>
+    /// The events for each typed character, one group per character: a Unicode down/up per UTF-16 unit (both halves of a
+    /// surrogate pair stay in one group, so an emoji is never split by a pause), and Enter for a line break ("\r\n", a
+    /// lone "\r" and "\n" are all Enter; a raw CR character is ignored by many editors).
+    /// </summary>
+    internal static List<Win32.INPUT[]> TypeChars(string? text)
+    {
+        var groups = new List<Win32.INPUT[]>();
+        var t = (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n');
+        for (int i = 0; i < t.Length; i++)
+        {
+            char c = t[i];
+            if (c == '\n') { groups.Add([Key(Win32.VK_RETURN, EnterScan, 0), Key(Win32.VK_RETURN, EnterScan, Win32.KEYEVENTF_KEYUP)]); continue; }
+            var g = new List<Win32.INPUT> { Key(0, c, Win32.KEYEVENTF_UNICODE), Key(0, c, Win32.KEYEVENTF_UNICODE | Win32.KEYEVENTF_KEYUP) };
+            if (char.IsHighSurrogate(c) && i + 1 < t.Length && char.IsLowSurrogate(t[i + 1]))
+            {
+                char lo = t[++i];
+                g.Add(Key(0, lo, Win32.KEYEVENTF_UNICODE));
+                g.Add(Key(0, lo, Win32.KEYEVENTF_UNICODE | Win32.KEYEVENTF_KEYUP));
+            }
+            groups.Add([.. g]);
+        }
+        return groups;
     }
 
     /// <summary>Hardware scan code of Enter (some editors read it from the key message).</summary>
@@ -521,7 +583,7 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
 
         while (Win32.GetMessage(out var msg, IntPtr.Zero, 0, 0) > 0)
         {
-            if (msg.message == Win32.WM_HOTKEY) { try { StopRequested?.Invoke(); } catch { } continue; }
+            if (msg.message == Win32.WM_HOTKEY) { Interlocked.Increment(ref _hotkeyPresses); try { StopRequested?.Invoke(); } catch { } continue; }
             if (msg.message == Win32.WM_APP_BORDER) { ApplyBorders(); continue; }
             Win32.TranslateMessage(ref msg);
             Win32.DispatchMessage(ref msg);
@@ -541,8 +603,11 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
         IntPtr extra = Marshal.ReadIntPtr(l, keyboard ? 16 : 20 + (IntPtr.Size == 8 ? 4 : 0));
         bool injected = (flags & (keyboard ? Win32.LLKHF_INJECTED : Win32.LLMHF_INJECTED)) != 0;
         if (injected && extra == Win32.PuppetTag) return;   // Puppet's own events never count as the user
-        Interlocked.Exchange(ref _lastUserInputTick, Environment.TickCount64);
+        NoteUserInput();
     }
+
+    /// <summary>The user touched the mouse or keyboard (called by the low-level hooks; tests call it directly).</summary>
+    internal void NoteUserInput() => Interlocked.Exchange(ref _lastUserInputTick, Math.Max(Environment.TickCount64, Interlocked.Read(ref _lastUserInputTick) + 1));
 
     private IReadOnlyList<ScreenRect> _borderTargets = [];
     private bool _borderOn;
