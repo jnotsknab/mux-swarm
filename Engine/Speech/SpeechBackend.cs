@@ -13,6 +13,8 @@ internal enum SpeechEventKind
     SpeechStopped,
     /// <summary>Full text of one spoken reply (<see cref="SpeechEvent.Text"/>).</summary>
     ReplyTranscript,
+    /// <summary>What the user said, as recognized (<see cref="SpeechEvent.Text"/>).</summary>
+    UserTranscript,
     /// <summary>A tool call from the voice model (<see cref="SpeechEvent.CallId"/>, <see cref="SpeechEvent.Name"/>, <see cref="SpeechEvent.Arguments"/>).</summary>
     ToolCall,
     /// <summary>A backend error (<see cref="SpeechEvent.Text"/> = message, <see cref="SpeechEvent.Code"/>).</summary>

@@ -213,15 +213,46 @@ number or its words, yes/no, several options, free text, or cancel), `steer` (ad
 Esc) and `run_command` (any slash command, e.g. "start CodeAgent" runs `/agent CodeAgent`; session-ending commands need
 a spoken yes, `blockedCommands` removes commands, `!` shell never). With `progressUpdates` on, Mux tells the voice model
 when a question opens or a task finishes. At the main menu (no session) the voice model can start one with `/agent`.
+Local voice (`"backend": "local"`): instead of a realtime model, Mux runs a cascade it controls: the mic is cut into
+utterances (energy voice detection, `endOfTurnMs` of silence ends a turn), each goes to a speech-to-text server, a
+**narrator** chat model (any model; a small fast one is best) talks with the user and drives the same voice tools, and
+its reply is spoken sentence by sentence by a text-to-speech server as it streams. The narrator, not the agent, produces
+everything spoken, so code and long output are summarized, not read out. Every stage is your choice and only needs the
+standard OpenAI routes (`/audio/transcriptions`, `/audio/speech`, `/chat/completions`), so local servers (speaches,
+a whisper server, Kokoro-FastAPI, a Piper server, llama.cpp, Ollama) and hosted APIs both work.
+
+```json
+"speech": { "backend": "local", "local": {
+  "sttEndpoint": "http://127.0.0.1:8000/v1", "sttModel": "Systran/faster-distil-whisper-small.en", "language": "en",
+  "ttsEndpoint": "http://127.0.0.1:8000/v1", "ttsModel": "speaches-ai/Kokoro-82M-v1.0-ONNX", "ttsVoice": "af_heart",
+  "narratorEndpoint": "http://127.0.0.1:8080/v1", "narratorModel": "my-small-model" } }
+```
+
+| `speech.local` key | Default | Meaning |
+|-----|---------|---------|
+| `sttEndpoint` / `sttModel` / `language` | `""` / `whisper-1` / `""` | Speech-to-text server (`/audio/transcriptions`), model, language hint. Required. |
+| `ttsEndpoint` / `ttsModel` / `ttsVoice` | `""` / `kokoro` / `""` | Text-to-speech server (`/audio/speech`, raw PCM 24 kHz), model, voice (empty = `speech.voice`, else `af_heart`). Required. |
+| `apiKeyEnvVar` | `""` | Bearer key for the speech servers. Empty = none. |
+| `narratorModel` | `""` | Narrator model. Empty = the lead agent's model on the active provider. |
+| `narratorEndpoint` / `narratorApiKeyEnvVar` | `""` | Optional OpenAI-compatible endpoint for the narrator (e.g. a local llama.cpp). Empty = the active provider. |
+| `narratorReasoning` | `"none"` | Narrator reasoning effort (`none`, `low`, `medium`, `high`, `default`). None keeps replies fast; thinking models otherwise add seconds before every reply. |
+| `endOfTurnMs` | `600` | Silence that ends your turn. Lower = snappier, higher = fewer cut-offs. |
+| `vadThreshold` | `0.012` | Mic speech threshold (normalized RMS); raise it in a noisy room. |
+
+Measured on a desktop GPU with CPU-only speaches (faster-distil-whisper small + Kokoro) and a local 35B MoE narrator:
+about 2.3 s from the end of speech to the request reaching the agent, about 1.9 s from the agent's answer to the
+first spoken audio. With the terminal on speakers there is no echo cancellation: use headphones or `duplex: false`.
+
 Audio: Windows (NAudio) and Linux (`arecord`/`aplay` from alsa-utils); macOS is not supported in the terminal yet.
 Optional; absent = defaults.
 
 ```json
-"speech": { "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "endpoint": "", "apiKeyEnvVar": "", "headers": {}, "duplex": true, "blockedCommands": [], "progressUpdates": true }
+"speech": { "backend": "realtime", "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "endpoint": "", "apiKeyEnvVar": "", "headers": {}, "duplex": true, "blockedCommands": [], "progressUpdates": true }
 ```
 
 | Key | Default | Meaning |
 |-----|---------|---------|
+| `backend` | `"realtime"` | `realtime` = a realtime speech model over the OpenAI Realtime protocol (below). `local` = speech-to-text + a narrator chat model + text-to-speech, configured in `speech.local` (see Local voice). |
 | `mode` | `"live"` | Mode that `/speech on` starts. `live` = realtime voice model as the front end + the lead agent as the back end. |
 | `model` | `"gpt-realtime-2.1"` | Realtime voice model, sent as `?model=` on the socket: any OpenAI Realtime protocol model (`gpt-realtime-2.1`, `grok-voice-latest`, an Azure deployment name). |
 | `voice` | `""` | Voice name for the provider (`marin`, `eve`, ...). Empty = the provider's default. |
