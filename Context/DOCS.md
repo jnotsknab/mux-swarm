@@ -210,7 +210,7 @@ Audio: Windows (NAudio) and Linux (`arecord`/`aplay` from alsa-utils); macOS is 
 Optional; absent = defaults.
 
 ```json
-"speech": { "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "duplex": true }
+"speech": { "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "endpoint": "", "apiKeyEnvVar": "", "headers": {}, "duplex": true }
 ```
 
 | Key | Default | Meaning |
@@ -219,12 +219,18 @@ Optional; absent = defaults.
 | `model` | `"gpt-realtime-2.1"` | Realtime voice model, sent as `?model=` on the socket: any OpenAI Realtime protocol model (`gpt-realtime-2.1`, `grok-voice-latest`, an Azure deployment name). |
 | `voice` | `""` | Voice name for the provider (`marin`, `eve`, ...). Empty = the provider's default. |
 | `provider` | `""` | `llmProviders[].name` that serves the realtime socket. Empty = the active provider. Its `endpoint` becomes `ws(s)://<endpoint>/realtime?model=<model>`; its key (`apiKeyEnvVar`, sent as a bearer token) and `headers` are reused, so Azure works with `endpoint` `https://<resource>.openai.azure.com/openai/v1` and an `api-key` header. |
+| `endpoint` | `""` | Direct realtime endpoint; wins over `provider`, so voice needs no chat provider (e.g. `https://api.openai.com/v1`, or `http://127.0.0.1:8080/v1` for a local `llama-server` or speaches). Becomes `ws(s)://<endpoint>/realtime?model=<model>`. |
+| `apiKeyEnvVar` | `""` | Environment variable with the bearer key for `endpoint`. Empty = no key (local servers). |
+| `headers` | `{}` | Extra headers for `endpoint` (`${ENV}` expanded), e.g. `{"api-key": "${AZURE_KEY}"}`. |
 | `duplex` | `true` | True = the mic stays open while Mux speaks, so talking interrupts it (best with headphones; speakers can echo Mux back into the mic). False = the mic is muted while Mux speaks (no echo, no interrupting). |
 
-Providers that speak the OpenAI Realtime protocol: OpenAI (`https://api.openai.com/v1`), the CLIProxyAPI sidecar
-(version 8 or newer with a Codex login; run `/proxy update` if the pinned build has no `/v1/realtime`), xAI
-(`https://api.x.ai/v1`), Azure OpenAI (GA `/openai/v1`). A provider without a realtime endpoint (Anthropic, local
-model servers, older CLIProxyAPI) fails with a message naming these options. The back-end agent can use any model.
+Any server that speaks the OpenAI Realtime protocol works; Mux is not tied to one vendor. Known to work or
+documented as compatible: OpenAI (`https://api.openai.com/v1`), Azure OpenAI (GA `/openai/v1`), xAI
+(`https://api.x.ai/v1`), OpenRouter and LiteLLM (realtime passthrough), local servers such as `llama-server`
+(`/v1/realtime`) and speaches, and the CLIProxyAPI sidecar (version 8 or newer with a Codex login; `/proxy update`).
+A provider without a realtime endpoint fails with a message naming these options. The back-end agent can use any
+model. Internally the voice front end sits behind one backend interface, so further backends plug in without
+changing the session, the tools or the web relay.
 
 ## Self-Update & Lifecycle
 

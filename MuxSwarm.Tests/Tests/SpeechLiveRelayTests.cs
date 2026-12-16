@@ -21,7 +21,7 @@ public sealed class SpeechLiveRelayTests : IAsyncLifetime
         public void Answer(string goal, string text) => Answered?.Invoke(goal, text, "ok");
     }
 
-    private readonly Func<SpeechConfig, CancellationToken, Task<RealtimeSession>> _connect = SpeechLiveRelay.Connect;
+    private readonly Func<SpeechConfig, CancellationToken, Task<ISpeechBackend>> _connect = SpeechLiveRelay.Connect;
     private readonly Func<ILiveAgent> _agentFactory = SpeechLiveRelay.Agent;
     private FakeRealtimeServer _provider = null!;
     private WebApplication _app = null!;
@@ -31,8 +31,8 @@ public sealed class SpeechLiveRelayTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _provider = await FakeRealtimeServer.StartAsync();
-        SpeechLiveRelay.Connect = (cfg, ct) => RealtimeSession.ConnectAsync(
-            new RealtimeTarget("Fake", RealtimeProtocol.BuildSocketUri(_provider.Endpoint, cfg.Model), "k", new Dictionary<string, string>()), ct);
+        SpeechLiveRelay.Connect = async (cfg, ct) => new RealtimeBackend(await RealtimeSession.ConnectAsync(
+            new RealtimeTarget("Fake", RealtimeProtocol.BuildSocketUri(_provider.Endpoint, cfg.Model), "k", new Dictionary<string, string>()), ct));
         SpeechLiveRelay.Agent = () => _agent;
         var b = WebApplication.CreateSlimBuilder();
         b.WebHost.UseUrls("http://127.0.0.1:0");
