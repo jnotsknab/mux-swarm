@@ -215,4 +215,22 @@ public class MidTurnCompactionTurnTests : IDisposable
         Assert.Equal(1, model.Answers);              // no "continue" restart
         Assert.Empty(compactor.Transcripts);         // not compacted mid-turn; the next turn would compact
     }
+
+    [Fact]
+    public async Task OneTurn_RaisesTurnAnswered_OnceWithGoalAnswerAndOutcome()
+    {
+        // /speech live hands a spoken request to the lead and speaks the answer back from this event.
+        var seen = new List<(string Goal, string Answer, string Outcome, bool Running, string? Lead)>();
+        void On(string g, string a, string o) { lock (seen) seen.Add((g, a, o, SingleAgentOrchestrator.TurnRunning, SingleAgentOrchestrator.LeadName)); }
+        SingleAgentOrchestrator.TurnAnswered += On;
+        try { await RunTurn(new ScriptedModel(files: 1), new Compactor(new ScriptedModel(0)), threshold: 1_000_000); }
+        finally { SingleAgentOrchestrator.TurnAnswered -= On; }
+        var e = Assert.Single(seen);
+        Assert.Equal("read f0..f5 then say DONE", e.Goal);
+        Assert.Contains("DONE", e.Answer);
+        Assert.Equal("ok", e.Outcome);
+        Assert.False(e.Running);
+        Assert.Equal("Lead", e.Lead);
+        Assert.Null(SingleAgentOrchestrator.LeadName);   // set for the session (from before its first prompt), cleared at its end
+    }
 }
