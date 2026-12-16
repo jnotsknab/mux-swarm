@@ -46,7 +46,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
     /// <summary>Mic stays muted this long after Mux stops speaking (half-duplex echo tail, <c>duplex: false</c>).</summary>
     internal const int EchoTailMs = 300;
 
-    private readonly RealtimeSession _rt;
+    private readonly ISpeechBackend _rt;
     private readonly IAudioOut _audio;
     private readonly ILiveAgent _agent;
     private readonly bool _duplex;
@@ -59,7 +59,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
     private bool _userSpeaking;
     private volatile LiveState _state = LiveState.Connecting;
 
-    public LiveSpeechSession(RealtimeSession rt, IAudioOut audio, ILiveAgent agent, bool duplex,
+    public LiveSpeechSession(ISpeechBackend rt, IAudioOut audio, ILiveAgent agent, bool duplex,
         Action<string> notice, Action<LiveState>? onState = null)
     {
         _rt = rt;
@@ -109,7 +109,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
     public async Task RunAsync(string agentName, string? voice, CancellationToken ct)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        await _rt.SendAsync(RealtimeProtocol.SessionUpdate(Instructions(agentName), voice), ct).ConfigureAwait(false);
+        await _rt.StartAsync(Instructions(agentName), voice, ct).ConfigureAwait(false);
         var sender = Task.Run(() => PumpUpAsync(linked.Token), CancellationToken.None);
         SetState(LiveState.Listening);
         try
@@ -140,55 +140,52 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
         try
         {
             await foreach (var pcm in _up.Reader.ReadAllAsync(ct).ConfigureAwait(false))
-                await _rt.SendAsync(RealtimeProtocol.AppendAudio(pcm), ct).ConfigureAwait(false);
+                await _rt.SendAudioAsync(pcm, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { _notice($"[speech] sending audio failed: {ex.Message}"); }
     }
 
-    internal async Task HandleAsync(RealtimeEvent ev, CancellationToken ct)
+    internal async Task HandleAsync(SpeechEvent ev, CancellationToken ct)
     {
-        switch (ev.Type)
+        switch (ev.Kind)
         {
-            case "response.output_audio.delta" or "response.audio.delta":
+            case SpeechEventKind.AudioDelta:
                 if (ev.Audio is { Length: > 0 } && !_userSpeaking) _audio.Write(ev.ItemId, ev.Audio);
                 break;
 
-            case "input_audio_buffer.speech_started":
+            case SpeechEventKind.SpeechStarted:
                 _userSpeaking = true;
                 SetState(LiveState.Hearing);
                 if (_audio.IsPlaying())
                 {
-                    // Barge-in: stop playback now and tell the model how much the user actually heard.
+                    // Barge-in: stop playback now and tell the backend how much the user actually heard.
                     string? item = _audio.CurrentItemId;
                     int heard = _audio.PlayedMs;
                     _audio.Clear();
-                    await _rt.SendAsync(RealtimeProtocol.ResponseCancel(), ct).ConfigureAwait(false);
-                    if (item != null) await _rt.SendAsync(RealtimeProtocol.Truncate(item, heard), ct).ConfigureAwait(false);
+                    await _rt.InterruptAsync(item, heard, ct).ConfigureAwait(false);
                 }
                 break;
 
-            case "input_audio_buffer.speech_stopped":
+            case SpeechEventKind.SpeechStopped:
                 _userSpeaking = false;
                 SetState(AwaitingAgent ? LiveState.Working : LiveState.Listening);
                 break;
 
-            case "response.output_audio_transcript.done" or "response.audio_transcript.done":
+            case SpeechEventKind.ReplyTranscript:
                 if (!string.IsNullOrWhiteSpace(ev.Text)) _notice($"[speech] Mux: {ev.Text.Trim()}");
                 break;
 
-            case "response.function_call_arguments.done" when ev.Name == RealtimeProtocol.AskAgentTool && ev.CallId is { } callId:
+            case SpeechEventKind.ToolCall when ev.Name == RealtimeProtocol.AskAgentTool && ev.CallId is { } callId:
                 await AskAgentAsync(callId, RealtimeProtocol.AskAgentRequest(ev.Arguments), ct).ConfigureAwait(false);
                 break;
 
-            case "response.function_call_arguments.done" when ev.CallId is { } other:
+            case SpeechEventKind.ToolCall when ev.CallId is { } other:
                 await ReplyAsync(other, $"Unknown tool '{ev.Name}'. Use {RealtimeProtocol.AskAgentTool}.", ct).ConfigureAwait(false);
                 break;
 
-            case "error":
-                // A cancel with nothing to cancel is routine during barge-in; everything else is worth showing.
-                if (ev.ErrorCode is not ("response_cancel_not_active" or "cancel_not_active"))
-                    _notice($"[speech] provider error: {ev.ErrorMessage ?? ev.ErrorCode ?? "unknown"}");
+            case SpeechEventKind.Error:
+                _notice($"[speech] provider error: {ev.Text}");
                 break;
         }
     }
@@ -262,8 +259,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
     {
         try
         {
-            await _rt.SendAsync(RealtimeProtocol.FunctionOutput(callId, output), ct).ConfigureAwait(false);
-            await _rt.SendAsync(RealtimeProtocol.ResponseCreate(), ct).ConfigureAwait(false);
+            await _rt.ToolResultAsync(callId, output, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { _notice($"[speech] reply failed: {ex.Message}"); }
         catch (OperationCanceledException) { }
