@@ -43,7 +43,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
 {
     /// <summary>Longest agent answer handed back to the voice model; the full text stays on screen.</summary>
     internal const int MaxAnswerChars = 4000;
-    /// <summary>Mic stays muted this long after Mux stops speaking (half-duplex echo tail).</summary>
+    /// <summary>Mic stays muted this long after Mux stops speaking (half-duplex echo tail, <c>duplex: false</c>).</summary>
     internal const int EchoTailMs = 300;
 
     private readonly RealtimeSession _rt;
@@ -84,6 +84,17 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
 
     /// <summary>True while an <c>ask_agent</c> call waits for the agent.</summary>
     public bool AwaitingAgent { get { lock (_gate) return _pendingCallId != null; } }
+
+    /// <summary>
+    /// A spoken request as the agent's input: plain text, never a command. A request that would read as a
+    /// <c>!</c> shell escape or a <c>/</c> session command (or starts with a control character) gets a
+    /// "Spoken:" prefix, so the input loop hands it to the agent instead of running it.
+    /// </summary>
+    internal static string AsSpokenGoal(string request)
+    {
+        var t = (request ?? "").Trim();
+        return t.Length > 0 && (t[0] is '!' or '/' || char.IsControl(t[0])) ? "Spoken: " + t : t;
+    }
 
     /// <summary>Instructions for the voice model.</summary>
     internal static string Instructions(string agentName) =>
@@ -184,6 +195,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
 
     private async Task AskAgentAsync(string callId, string request, CancellationToken ct)
     {
+        request = AsSpokenGoal(request);
         if (request.Length == 0)
         {
             await ReplyAsync(callId, "The request was empty. Ask the user what they want.", ct).ConfigureAwait(false);

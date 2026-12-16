@@ -153,10 +153,10 @@ public class RealtimeProtocolTests
         Assert.Equal("gpt-realtime-2.1", cfg.Speech.Model);
         Assert.Equal("", cfg.Speech.Voice);
         Assert.Equal("", cfg.Speech.Provider);
-        Assert.False(cfg.Speech.Duplex);
-        var round = JsonSerializer.Deserialize<AppConfig>("""{"speech":{"model":"grok-voice-latest","duplex":true}}""")!;
+        Assert.True(cfg.Speech.Duplex);   // barge-in works out of the box
+        var round = JsonSerializer.Deserialize<AppConfig>("""{"speech":{"model":"grok-voice-latest","duplex":false}}""")!;
         Assert.Equal("grok-voice-latest", round.Speech.Model);
-        Assert.True(round.Speech.Duplex);
+        Assert.False(round.Speech.Duplex);
         Assert.Equal("live", round.Speech.Mode);
     }
 

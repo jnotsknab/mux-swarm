@@ -201,13 +201,16 @@ replay (used by messaging bridges, which would otherwise resend old output after
 Realtime voice for `/speech live` (TUI, inside or outside an agent session). A realtime voice model takes the spoken
 conversation; real work goes to the lead agent through one `ask_agent` function: an idle agent gets the request as a
 typed line (marked "spoken"), a busy one gets it as a mid-turn steer, and the agent's answer goes back to the voice
-model, which says the gist (answers over 4000 characters are cut for speech; the full text stays on screen). Talking
-while Mux speaks interrupts it. `/speech live` and `/voice` share the microphone, so starting one stops the other.
+model, which says the gist (answers over 4000 characters are cut for speech; the full text stays on screen). A spoken
+request is always plain text for the agent: one that starts with `!` or `/` is passed as "Spoken: ..." and never runs
+as a shell escape or a command. Talking while Mux speaks interrupts it (default `duplex: true`; use headphones, since
+speakers can echo Mux into the mic, or set `duplex: false`). `/speech live` and `/voice` share the microphone, so
+starting one stops the other.
 Audio: Windows (NAudio) and Linux (`arecord`/`aplay` from alsa-utils); macOS is not supported in the terminal yet.
 Optional; absent = defaults.
 
 ```json
-"speech": { "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "duplex": false }
+"speech": { "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "duplex": true }
 ```
 
 | Key | Default | Meaning |
@@ -216,7 +219,7 @@ Optional; absent = defaults.
 | `model` | `"gpt-realtime-2.1"` | Realtime voice model, sent as `?model=` on the socket: any OpenAI Realtime protocol model (`gpt-realtime-2.1`, `grok-voice-latest`, an Azure deployment name). |
 | `voice` | `""` | Voice name for the provider (`marin`, `eve`, ...). Empty = the provider's default. |
 | `provider` | `""` | `llmProviders[].name` that serves the realtime socket. Empty = the active provider. Its `endpoint` becomes `ws(s)://<endpoint>/realtime?model=<model>`; its key (`apiKeyEnvVar`, sent as a bearer token) and `headers` are reused, so Azure works with `endpoint` `https://<resource>.openai.azure.com/openai/v1` and an `api-key` header. |
-| `duplex` | `false` | False = the mic is muted while Mux speaks (no echo through speakers). True = you can talk over Mux at any time (use headphones). |
+| `duplex` | `true` | True = the mic stays open while Mux speaks, so talking interrupts it (best with headphones; speakers can echo Mux back into the mic). False = the mic is muted while Mux speaks (no echo, no interrupting). |
 
 Providers that speak the OpenAI Realtime protocol: OpenAI (`https://api.openai.com/v1`), the CLIProxyAPI sidecar
 (version 8 or newer with a Codex login; run `/proxy update` if the pinned build has no `/v1/realtime`), xAI

@@ -26,8 +26,8 @@ public sealed class SpeechConfig
     [JsonPropertyName("provider")]
     public string Provider { get; set; } = "";
 
-    /// <summary>False (default): the mic is muted while Mux speaks, so speakers cannot echo into the model.
-    /// True: full barge-in while Mux speaks (use headphones).</summary>
+    /// <summary>True (default): the mic stays open while Mux speaks, so talking interrupts it (barge-in); best with
+    /// headphones, since speakers can echo Mux back into the mic. False: the mic is muted while Mux speaks (no barge-in).</summary>
     [JsonPropertyName("duplex")]
-    public bool Duplex { get; set; }
+    public bool Duplex { get; set; } = true;
 }

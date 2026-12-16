@@ -190,6 +190,43 @@ public class LiveSpeechSessionTests
         Assert.Equal(0, r.Speaker.Clears);
     }
 
+    [Theory]
+    [InlineData("!del /q *", "Spoken: !del /q *")]
+    [InlineData("  /qc", "Spoken: /qc")]
+    [InlineData("/agent CodeAgent", "Spoken: /agent CodeAgent")]
+    [InlineData("list the files", "list the files")]
+    [InlineData("what is 3/4?", "what is 3/4?")]
+    public void AsSpokenGoal_NeverReadsAsShellOrCommand(string request, string expected)
+    {
+        var goal = LiveSpeechSession.AsSpokenGoal(request);
+        Assert.Equal(expected, goal);
+        Assert.False(SingleAgentOrchestrator.IsShellEscape(goal));
+        Assert.NotEqual('/', goal[0]);
+    }
+
+    [Fact]
+    public async Task AskAgent_ShellOrSlashRequest_IsSubmittedAsPlainText_AndStillAnswered()
+    {
+        await using var r = await Rig.StartAsync();
+        await r.Server.SendAsync(Call("c1", "!echo pwned"));
+        await Until(() => r.Agent.Submitted.Count == 1);
+        Assert.Equal("Spoken: !echo pwned", r.Agent.Submitted.Single());
+
+        r.Agent.Answer("Spoken: !echo pwned", "I will not run that.");   // the turn's goal is the neutralized text
+        var output = r.Server.Expect("conversation.item.create");
+        Assert.Contains("\"call_id\":\"c1\"", output);
+    }
+
+    [Fact]
+    public async Task Default_IsDuplex_SoMicReachesTheProviderWhileMuxSpeaks()
+    {
+        // Barge-in needs the provider to hear the user while playback runs; the default config must allow it.
+        await using var r = await Rig.StartAsync(duplex: new SpeechConfig().Duplex);
+        r.Speaker.Playing = true;
+        r.Live.OnMicPcm(new byte[480], 480);
+        r.Server.Expect("input_audio_buffer.append");
+    }
+
     [Fact]
     public async Task MicGate_HalfDuplexDropsWhileSpeaking_DuplexSends()
     {

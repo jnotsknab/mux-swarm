@@ -79,7 +79,7 @@ internal static class SpeechCommand
             ? $"Speech: {State.ToString().ToLowerInvariant()} ({Uptime.Elapsed:mm\\:ss}){(_detail.Length > 0 ? " - " + _detail : "")}"
             : "Speech: off";
         return $"{head}. Model {cfg.Model}, voice {(cfg.Voice.Length > 0 ? cfg.Voice : "default")}, provider {prov}, " +
-               $"{(cfg.Duplex ? "duplex (talk over Mux)" : "half-duplex (mic muted while Mux speaks)")}. /speech live | off.";
+               $"{(cfg.Duplex ? "duplex (talk over Mux to interrupt)" : "half-duplex (mic muted while Mux speaks, no interrupting)")}. /speech live | off.";
     }
 
     /// <summary>Start the live session in the background. Returns a status line.</summary>
