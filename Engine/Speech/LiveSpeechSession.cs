@@ -32,6 +32,9 @@ internal interface ILiveAgent
     void Steer(string request);
     /// <summary>Raised when a turn ends: goal, final answer text, outcome.</summary>
     event Action<string, string, string>? Answered;
+    /// <summary>Run a slash command as if the user typed it (already checked by <see cref="VoiceBridge.CheckCommand"/>).
+    /// Returns null, or why it cannot.</summary>
+    string? RunCommand(string line);
 }
 
 /// <summary>
@@ -43,10 +46,10 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
 {
     /// <summary>Longest agent answer handed back to the voice model; the full text stays on screen.</summary>
     internal const int MaxAnswerChars = 4000;
-    /// <summary>Mic stays muted this long after Mux stops speaking (half-duplex echo tail).</summary>
+    /// <summary>Mic stays muted this long after Mux stops speaking (half-duplex echo tail, <c>duplex: false</c>).</summary>
     internal const int EchoTailMs = 300;
 
-    private readonly RealtimeSession _rt;
+    private readonly ISpeechBackend _rt;
     private readonly IAudioOut _audio;
     private readonly ILiveAgent _agent;
     private readonly bool _duplex;
@@ -58,9 +61,13 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
     private string? _pendingRequest;  // its request text, matched against the turn's goal
     private bool _userSpeaking;
     private volatile LiveState _state = LiveState.Connecting;
+    private readonly IReadOnlyCollection<string> _blocked;
+    private readonly bool _progress;
+    private readonly bool _confirmBeforeSend;
+    private CancellationTokenSource? _cts;
 
-    public LiveSpeechSession(RealtimeSession rt, IAudioOut audio, ILiveAgent agent, bool duplex,
-        Action<string> notice, Action<LiveState>? onState = null)
+    public LiveSpeechSession(ISpeechBackend rt, IAudioOut audio, ILiveAgent agent, bool duplex,
+        Action<string> notice, Action<LiveState>? onState = null, SpeechConfig? options = null)
     {
         _rt = rt;
         _audio = audio;
@@ -68,7 +75,11 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
         _duplex = duplex;
         _notice = notice;
         _onState = onState ?? (_ => { });
+        _blocked = options?.BlockedCommands ?? [];
+        _progress = options?.ProgressUpdates ?? true;
+        _confirmBeforeSend = options?.ConfirmBeforeSend ?? true;
         _agent.Answered += OnAnswered;
+        VoiceBridge.Progress += OnProgress;
     }
 
     /// <summary>Current state (Speaking/Listening are derived from playback).</summary>
@@ -85,20 +96,62 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
     /// <summary>True while an <c>ask_agent</c> call waits for the agent.</summary>
     public bool AwaitingAgent { get { lock (_gate) return _pendingCallId != null; } }
 
-    /// <summary>Instructions for the voice model.</summary>
-    internal static string Instructions(string agentName) =>
-        $"You are the voice of Mux, an AI agent, talking with the user out loud. The work is done by the Mux agent \"{agentName}\", " +
-        "which has tools, files, the web and memory. Keep every reply short and natural to hear: one to three sentences, " +
-        "no lists, no markdown, no code, no URLs read out. For anything beyond small talk, call ask_agent with the user's full request " +
-        "and say only a few words first (for example \"On it.\"). Never answer such requests yourself or claim you did something. " +
-        "When ask_agent returns, tell the user the gist in plain speech and mention that the details are on screen. " +
-        "If the answer says Mux is waiting for a choice on screen, ask the user to look at the screen.";
+    /// <summary>
+    /// A spoken request as the agent's input: plain text, never a command. A request that would read as a
+    /// <c>!</c> shell escape or a <c>/</c> session command (or starts with a control character) gets a
+    /// "Spoken:" prefix, so the input loop hands it to the agent instead of running it.
+    /// </summary>
+    internal static string AsSpokenGoal(string request)
+    {
+        var t = (request ?? "").Trim();
+        return t.Length > 0 && (t[0] is '!' or '/' || char.IsControl(t[0])) ? "Spoken: " + t : t;
+    }
+
+    /// <summary>Instructions for the voice model (also the local narrator's system prompt).</summary>
+    internal static string Instructions(string? agentName, bool confirmBeforeSend = true) =>
+        "You are the voice of Mux, an AI agent app, talking with the user out loud. The user may not be able to see the screen " +
+        "or use a keyboard, so you are their full interface to Mux. " +
+        (agentName is null
+            ? "No agent session is open yet; to start one use run_command with /agent (or /agent <name>). "
+            : $"The work is done by the Mux agent \"{agentName}\", which has tools, files, the web and memory. ") +
+        Brevity + " " +
+        "For any task or question beyond small talk, call ask_agent with the user's full request. Never answer such requests " +
+        "yourself or claim you did something. " +
+        (confirmBeforeSend
+            ? "Before a request goes to the agent, Mux asks the user to confirm: when ask_agent says it is held, ask \"Ready to send, " +
+              "or anything to add?\" in those few words; if they add something, call ask_agent again with the whole request; when " +
+              "they say send, yes or go, call it with confirmed true and say only \"On it.\" "
+            : "Say only a few words first, for example \"On it.\" ") +
+        "When ask_agent returns, give the gist in a sentence or two and offer more only if there is more worth hearing. " +
+        "Use mux_status when the user asks what is happening or what is on screen. When a question is waiting on screen, read it " +
+        "and its options in plain words and pass the answer to answer_prompt. Use steer to add to the running task and stop to " +
+        "stop it. Use run_command for Mux commands; for one that ends or clears the session, ask the user to confirm out loud " +
+        "first. When a panel is open (mux_status shows it), read the relevant part and move in it with panel_keys. Messages that " +
+        "start with \"[Mux update\" come from Mux, not the user: mention them briefly only if useful. " + MuxGuide;
+
+    /// <summary>How the voice talks: short by default, longer only on request.</summary>
+    internal const string Brevity =
+        "Talk like a person on a call: one or two short sentences by default, never more than three unless the user asks for " +
+        "detail. No lists, markdown, code, file paths, URLs, ids or numbers longer than a few digits read out: summarize, and " +
+        "say the details are on screen. Do not repeat what the user said, do not narrate what you are about to do, and skip " +
+        "filler like \"Great question\" or \"Sure thing\".";
+
+    /// <summary>What the voice needs to know about Mux to help (kept short; /help and the agent know the rest).</summary>
+    internal const string MuxGuide =
+        "About Mux: it is a terminal app where AI agents work for the user. A session is a conversation with an agent: /agent " +
+        "starts one (/agent <name> picks the agent, e.g. CodeAgent), /swarm and /teams run several agents. Earlier sessions: " +
+        "/resume opens a list to continue one, /history browses and reads them. /setmodel changes an agent's model, /settings " +
+        "opens settings, /status shows the setup, /help lists every command, /plan toggles plan mode (the agent shows a plan " +
+        "to approve first), /compact shrinks a long conversation, /clear starts the conversation over, /qc leaves the session. " +
+        "/speech off turns voice off; /speech model picks the voice model; /speech dictate types by voice with no spoken " +
+        "replies. The agent itself can explain anything else about Mux: ask it with ask_agent.";
 
     /// <summary>Send the session setup and pump server events until the socket closes or <paramref name="ct"/> fires.</summary>
-    public async Task RunAsync(string agentName, string? voice, CancellationToken ct)
+    public async Task RunAsync(string? agentName, string? voice, CancellationToken ct)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        await _rt.SendAsync(RealtimeProtocol.SessionUpdate(Instructions(agentName), voice), ct).ConfigureAwait(false);
+        _cts = linked;
+        await _rt.StartAsync(Instructions(agentName, _confirmBeforeSend), voice, ct).ConfigureAwait(false);
         var sender = Task.Run(() => PumpUpAsync(linked.Token), CancellationToken.None);
         SetState(LiveState.Listening);
         try
@@ -108,6 +161,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
         }
         finally
         {
+            _cts = null;
             linked.Cancel();
             _up.Writer.TryComplete();
             try { await sender.ConfigureAwait(false); } catch { }
@@ -129,61 +183,129 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
         try
         {
             await foreach (var pcm in _up.Reader.ReadAllAsync(ct).ConfigureAwait(false))
-                await _rt.SendAsync(RealtimeProtocol.AppendAudio(pcm), ct).ConfigureAwait(false);
+                await _rt.SendAudioAsync(pcm, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { _notice($"[speech] sending audio failed: {ex.Message}"); }
     }
 
-    internal async Task HandleAsync(RealtimeEvent ev, CancellationToken ct)
+    internal async Task HandleAsync(SpeechEvent ev, CancellationToken ct)
     {
-        switch (ev.Type)
+        switch (ev.Kind)
         {
-            case "response.output_audio.delta" or "response.audio.delta":
+            case SpeechEventKind.AudioDelta:
                 if (ev.Audio is { Length: > 0 } && !_userSpeaking) _audio.Write(ev.ItemId, ev.Audio);
                 break;
 
-            case "input_audio_buffer.speech_started":
+            case SpeechEventKind.SpeechStarted:
                 _userSpeaking = true;
                 SetState(LiveState.Hearing);
                 if (_audio.IsPlaying())
                 {
-                    // Barge-in: stop playback now and tell the model how much the user actually heard.
+                    // Barge-in: stop playback now and tell the backend how much the user actually heard.
                     string? item = _audio.CurrentItemId;
                     int heard = _audio.PlayedMs;
                     _audio.Clear();
-                    await _rt.SendAsync(RealtimeProtocol.ResponseCancel(), ct).ConfigureAwait(false);
-                    if (item != null) await _rt.SendAsync(RealtimeProtocol.Truncate(item, heard), ct).ConfigureAwait(false);
+                    await _rt.InterruptAsync(item, heard, ct).ConfigureAwait(false);
                 }
                 break;
 
-            case "input_audio_buffer.speech_stopped":
+            case SpeechEventKind.SpeechStopped:
                 _userSpeaking = false;
                 SetState(AwaitingAgent ? LiveState.Working : LiveState.Listening);
                 break;
 
-            case "response.output_audio_transcript.done" or "response.audio_transcript.done":
+            case SpeechEventKind.ReplyTranscript:
                 if (!string.IsNullOrWhiteSpace(ev.Text)) _notice($"[speech] Mux: {ev.Text.Trim()}");
                 break;
 
-            case "response.function_call_arguments.done" when ev.Name == RealtimeProtocol.AskAgentTool && ev.CallId is { } callId:
+            case SpeechEventKind.UserTranscript:
+                if (!string.IsNullOrWhiteSpace(ev.Text)) _notice($"[speech] You: {ev.Text.Trim()}");
+                break;
+
+            case SpeechEventKind.ToolCall when ev.Name == RealtimeProtocol.AskAgentTool && ev.CallId is { } callId:
+                if (_confirmBeforeSend && RealtimeProtocol.Arg(ev.Arguments, "confirmed") != "true")
+                {
+                    // Held: the user may have paused mid-thought. The voice asks; the next call carries the whole request.
+                    var held = AsSpokenGoal(RealtimeProtocol.AskAgentRequest(ev.Arguments));
+                    await ReplyAsync(callId, held.Length == 0 ? "The request was empty. Ask the user what they want."
+                        : $"Held for confirmation, not sent yet. Ask the user: \"Ready to send, or anything to add?\" If they add something, " +
+                          $"call ask_agent again with the complete request; when they say send, call it with confirmed true. Held request: {held}",
+                        ct).ConfigureAwait(false);
+                    _notice($"[speech] ready to send? {held}");
+                    break;
+                }
                 await AskAgentAsync(callId, RealtimeProtocol.AskAgentRequest(ev.Arguments), ct).ConfigureAwait(false);
                 break;
 
-            case "response.function_call_arguments.done" when ev.CallId is { } other:
-                await ReplyAsync(other, $"Unknown tool '{ev.Name}'. Use {RealtimeProtocol.AskAgentTool}.", ct).ConfigureAwait(false);
+            case SpeechEventKind.ToolCall when ev.CallId is { } other:
+                await ReplyAsync(other, Control(ev.Name, ev.Arguments), ct).ConfigureAwait(false);
                 break;
 
-            case "error":
-                // A cancel with nothing to cancel is routine during barge-in; everything else is worth showing.
-                if (ev.ErrorCode is not ("response_cancel_not_active" or "cancel_not_active"))
-                    _notice($"[speech] provider error: {ev.ErrorMessage ?? ev.ErrorCode ?? "unknown"}");
+            case SpeechEventKind.Error:
+                _notice($"[speech] provider error: {ev.Text}");
                 break;
         }
     }
 
+    /// <summary>The voice-control tools (everything but ask_agent). Returns the tool result for the voice model.</summary>
+    internal string Control(string? name, string? args)
+    {
+        switch (name)
+        {
+            case RealtimeProtocol.StatusTool:
+                return VoiceBridge.Status();
+            case RealtimeProtocol.AnswerTool:
+                return VoiceBridge.Answer(RealtimeProtocol.Arg(args, "answer"));
+            case RealtimeProtocol.SteerTool:
+            {
+                var text = AsSpokenGoal(RealtimeProtocol.Arg(args, "text"));
+                if (text.Length == 0) return "The instruction was empty.";
+                if (!_agent.Busy) return "Nothing is running to steer. Use ask_agent for a new request.";
+                _agent.Steer(text);
+                _notice($"[speech] added to the running task: {text}");
+                return "Added to the running task.";
+            }
+            case RealtimeProtocol.StopTool:
+                return VoiceBridge.StopTurn();
+            case RealtimeProtocol.PanelTool:
+            {
+                var keys = RealtimeProtocol.Arg(args, "keys");
+                var result = VoiceBridge.PanelKeys(keys);
+                if (result.StartsWith("Pressed", StringComparison.Ordinal)) _notice($"[speech] panel keys: {keys}");
+                return result;
+            }
+            case RealtimeProtocol.CommandTool:
+            {
+                var line = RealtimeProtocol.Arg(args, "command");
+                bool confirmed = RealtimeProtocol.Arg(args, "confirmed") == "true";
+                if (VoiceBridge.CheckCommand(line, confirmed, _blocked) is { } why) return why;
+                if (_agent.RunCommand(line.Trim()) is { } fail) return $"Could not run it: {fail}.";
+                _notice($"[speech] ran {line.Trim()}");
+                return $"Ran {line.Trim()}. Its output is on screen; use mux_status if you need to know what changed.";
+            }
+            default:
+                return $"Unknown tool '{name}'.";
+        }
+    }
+
+    /// <summary>A Mux event the voice model should hear about (progress updates). Dropped while the user talks.</summary>
+    internal void OnProgress(string note)
+    {
+        if (!_progress || _userSpeaking || _cts is not { IsCancellationRequested: false } cts) return;
+        _ = NotifySafeAsync(note, cts.Token);
+    }
+
+    private async Task NotifySafeAsync(string note, CancellationToken ct)
+    {
+        try { await _rt.NotifyAsync(note, ct).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { _notice($"[speech] update failed: {ex.Message}"); }
+        catch (OperationCanceledException) { }
+    }
+
     private async Task AskAgentAsync(string callId, string request, CancellationToken ct)
     {
+        request = AsSpokenGoal(request);
         if (request.Length == 0)
         {
             await ReplyAsync(callId, "The request was empty. Ask the user what they want.", ct).ConfigureAwait(false);
@@ -220,17 +342,23 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
     private void OnAnswered(string goal, string answer, string outcome)
     {
         string? callId;
+        bool other;
         lock (_gate)
         {
             // A typed turn that ends first is not the spoken request's answer (a steered request has no own turn: any goal).
-            if (_pendingCallId == null) return;
-            if (_pendingRequest != null && !string.Equals(goal?.Trim(), _pendingRequest, StringComparison.Ordinal)) return;
-            callId = _pendingCallId;
-            _pendingCallId = null;
-            _pendingRequest = null;
+            other = _pendingCallId == null || (_pendingRequest != null && !string.Equals(goal?.Trim(), _pendingRequest, StringComparison.Ordinal));
+            callId = other ? null : _pendingCallId;
+            if (!other) { _pendingCallId = null; _pendingRequest = null; }
+        }
+        if (other)
+        {
+            // Still a progress update, so a user who only listens hears that it finished.
+            OnProgress($"A task finished ({outcome}). Its answer, for you to summarize only if the user would want to hear it: " +
+                       AnswerForVoice(answer, outcome));
+            return;
         }
         SetState(LiveState.Listening);
-        _ = ReplyAsync(callId, AnswerForVoice(answer, outcome), CancellationToken.None);
+        _ = ReplyAsync(callId!, AnswerForVoice(answer, outcome), CancellationToken.None);
     }
 
     /// <summary>The function result for an agent answer: capped, with a note when cut or when the turn did not finish.</summary>
@@ -250,8 +378,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
     {
         try
         {
-            await _rt.SendAsync(RealtimeProtocol.FunctionOutput(callId, output), ct).ConfigureAwait(false);
-            await _rt.SendAsync(RealtimeProtocol.ResponseCreate(), ct).ConfigureAwait(false);
+            await _rt.ToolResultAsync(callId, output, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { _notice($"[speech] reply failed: {ex.Message}"); }
         catch (OperationCanceledException) { }
@@ -267,6 +394,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _agent.Answered -= OnAnswered;
+        VoiceBridge.Progress -= OnProgress;
         _up.Writer.TryComplete();
         _audio.Clear();
         await _rt.DisposeAsync().ConfigureAwait(false);

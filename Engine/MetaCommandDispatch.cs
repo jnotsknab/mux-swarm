@@ -114,10 +114,6 @@ internal static class MetaCommandDispatch
                     line.Length > "/workflows".Length ? line.Substring("/workflows".Length).Trim() : "");
                 return Result.Handled;
 
-            case "/voice":
-                CliCmdUtils.HandleVoice(line);
-                return Result.Handled;
-
             case "/speech":
                 Speech.SpeechCommand.Run(line);
                 return Result.Handled;

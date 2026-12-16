@@ -21,7 +21,7 @@ internal class App
 {
     /// <summary>Product version string surfaced by <c>--version</c>, the splash, <c>/api/health</c> and the updater.
     /// A const so it can be read before <see cref="App"/> (and its config-loading static state) is touched.</summary>
-    public const string Version = "0.16.0-nightly.20261215.1";
+    public const string Version = "0.15.4";
     /// <summary>Local debug/build tag shown next to the version on the splash. Empty string = release (no tag rendered). Bump per local test build.</summary>
     public static readonly string DebugTag = "";
     
@@ -1265,9 +1265,6 @@ internal class App
                     break;
                 case var pp when Engine.Puppet.PuppetCommand.Matches(pp):
                     MuxConsole.WriteInfo(Engine.Puppet.PuppetCommand.Run(pp, Config));
-                    break;
-                case var vc when vc == "/voice" || vc.StartsWith("/voice ", StringComparison.Ordinal):
-                    CliCmdUtils.HandleVoice(vc);
                     break;
                 case var sp when Engine.Speech.SpeechCommand.Matches(sp):
                     Engine.Speech.SpeechCommand.Run(sp);

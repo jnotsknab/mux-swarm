@@ -8,6 +8,15 @@ namespace MuxSwarm.Engine.Speech;
 /// </summary>
 public sealed class SpeechConfig
 {
+    /// <summary>Voice front end: <c>realtime</c> (default; a realtime speech model over the OpenAI Realtime protocol) or
+    /// <c>local</c> (speech to text + a narrator chat model + text to speech, configured in <see cref="Local"/>).</summary>
+    [JsonPropertyName("backend")]
+    public string Backend { get; set; } = "realtime";
+
+    /// <summary>The local pipeline (used when <see cref="Backend"/> is <c>local</c>).</summary>
+    [JsonPropertyName("local")]
+    public LocalSpeechConfig Local { get; set; } = new();
+
     /// <summary>The mode <c>/speech on</c> starts. <c>live</c> (default) = realtime voice front end + lead agent back end.</summary>
     [JsonPropertyName("mode")]
     public string Mode { get; set; } = "live";
@@ -26,8 +35,113 @@ public sealed class SpeechConfig
     [JsonPropertyName("provider")]
     public string Provider { get; set; } = "";
 
-    /// <summary>False (default): the mic is muted while Mux speaks, so speakers cannot echo into the model.
-    /// True: full barge-in while Mux speaks (use headphones).</summary>
+    /// <summary>Direct realtime endpoint (e.g. <c>https://api.openai.com/v1</c>, <c>http://127.0.0.1:8080/v1</c> for a local
+    /// server). When set it wins over <see cref="Provider"/>, so voice needs no chat provider. Empty = use the provider.</summary>
+    [JsonPropertyName("endpoint")]
+    public string Endpoint { get; set; } = "";
+
+    /// <summary>Environment variable holding the bearer key for <see cref="Endpoint"/>. Empty = no key (local servers).</summary>
+    [JsonPropertyName("apiKeyEnvVar")]
+    public string ApiKeyEnvVar { get; set; } = "";
+
+    /// <summary>Extra headers for <see cref="Endpoint"/> (values may use <c>${ENV}</c>), e.g. Azure <c>api-key</c>.</summary>
+    [JsonPropertyName("headers")]
+    public Dictionary<string, string>? Headers { get; set; }
+
+    /// <summary>True (default): the mic stays open while Mux speaks, so talking interrupts it (barge-in); best with
+    /// headphones, since speakers can echo Mux back into the mic. False: the mic is muted while Mux speaks (no barge-in).</summary>
     [JsonPropertyName("duplex")]
-    public bool Duplex { get; set; }
+    public bool Duplex { get; set; } = true;
+
+    /// <summary>Slash commands the voice model may NOT run (e.g. <c>["/clear", "/qc"]</c>). Empty (default) = every command
+    /// is allowed; ones that end or clear the session still need the user's spoken yes. <c>!</c> shell is never allowed by voice.</summary>
+    [JsonPropertyName("blockedCommands")]
+    public List<string> BlockedCommands { get; set; } = [];
+
+    /// <summary>True (default): Mux tells the voice model when a question appears on screen or the agent finishes, so it can
+    /// speak up without being asked. False: it only speaks when spoken to.</summary>
+    [JsonPropertyName("progressUpdates")]
+    public bool ProgressUpdates { get; set; } = true;
+
+    /// <summary>True (default): before a spoken request goes to the agent, the voice asks "Ready to send, or anything to
+    /// add?" so a pause mid-thought never sends half a request. Only requests for the agent (ask_agent) are held; small talk,
+    /// status, stop and answers to on-screen questions are not. False: requests are sent as soon as they are heard.</summary>
+    [JsonPropertyName("confirmBeforeSend")]
+    public bool ConfirmBeforeSend { get; set; } = true;
+}
+
+/// <summary>
+/// <c>speech.local</c>: the local voice pipeline (<c>speech.backend: "local"</c>). Every stage is the user's choice; each
+/// points at an OpenAI-compatible server (local or hosted), so any engine that serves the standard routes works.
+/// </summary>
+public sealed class LocalSpeechConfig
+{
+    /// <summary>A speech server Mux runs for you (Docker): <c>speaches-cpu</c> or <c>speaches-cuda</c>, started on
+    /// <c>/speech local</c> if it is not already up and shared by every Mux process. Empty = you run your own servers.</summary>
+    [JsonPropertyName("server")]
+    public string Server { get; set; } = "";
+
+    /// <summary>Speech to text: base URL of a server with <c>/audio/transcriptions</c> (e.g. <c>http://127.0.0.1:8000/v1</c>).</summary>
+    [JsonPropertyName("sttEndpoint")]
+    public string SttEndpoint { get; set; } = "";
+
+    /// <summary>Model name sent to the speech-to-text server (e.g. <c>whisper-1</c>, <c>Systran/faster-whisper-small</c>).</summary>
+    [JsonPropertyName("sttModel")]
+    public string SttModel { get; set; } = "whisper-1";
+
+    /// <summary>Language hint for speech to text (e.g. <c>en</c>). Empty = the server detects it.</summary>
+    [JsonPropertyName("language")]
+    public string Language { get; set; } = "";
+
+    /// <summary>Text to speech: base URL of a server with <c>/audio/speech</c> returning PCM (e.g. Kokoro-FastAPI, speaches).</summary>
+    [JsonPropertyName("ttsEndpoint")]
+    public string TtsEndpoint { get; set; } = "";
+
+    /// <summary>Model name sent to the text-to-speech server (e.g. <c>kokoro</c>, <c>tts-1</c>).</summary>
+    [JsonPropertyName("ttsModel")]
+    public string TtsModel { get; set; } = "kokoro";
+
+    /// <summary>Voice name for text to speech (e.g. <c>af_heart</c>, <c>alloy</c>). Empty = <c>speech.voice</c>.</summary>
+    [JsonPropertyName("ttsVoice")]
+    public string TtsVoice { get; set; } = "";
+
+    /// <summary>Environment variable with a bearer key for the speech servers. Empty = no key (local servers).</summary>
+    [JsonPropertyName("apiKeyEnvVar")]
+    public string ApiKeyEnvVar { get; set; } = "";
+
+    /// <summary>The narrator: the chat model that talks with the user and drives the voice tools. Empty = the session's
+    /// lead model on the active provider. A small fast model is best (it only talks and routes; the agent does the work).</summary>
+    [JsonPropertyName("narratorModel")]
+    public string NarratorModel { get; set; } = "";
+
+    /// <summary>Optional OpenAI-compatible endpoint for the narrator (e.g. a local llama.cpp or Ollama <c>/v1</c>).
+    /// Empty = the active provider.</summary>
+    [JsonPropertyName("narratorEndpoint")]
+    public string NarratorEndpoint { get; set; } = "";
+
+    /// <summary>Environment variable with the key for <see cref="NarratorEndpoint"/>. Empty = no key.</summary>
+    [JsonPropertyName("narratorApiKeyEnvVar")]
+    public string NarratorApiKeyEnvVar { get; set; } = "";
+
+    /// <summary>Narrator reasoning effort: <c>none</c> (default; fastest replies), <c>low</c>, <c>medium</c>, <c>high</c>, or
+    /// <c>default</c> (send nothing, the model's own default). The narrator only talks and routes, so none is usually right.</summary>
+    [JsonPropertyName("narratorReasoning")]
+    public string NarratorReasoning { get; set; } = "none";
+
+    /// <summary>Silence (ms) that ends the user's turn. Lower = snappier, higher = fewer cut-offs mid-thought. The default
+    /// leaves room for a normal pause mid-sentence.</summary>
+    [JsonPropertyName("endOfTurnMs")]
+    public int EndOfTurnMs { get; set; } = 1200;
+
+    /// <summary>Mic speech threshold (normalized RMS). Raise it in a noisy room.</summary>
+    [JsonPropertyName("vadThreshold")]
+    public double VadThreshold { get; set; } = 0.012;
+
+    /// <summary><paramref name="baseUrl"/> + <paramref name="route"/> (a trailing route already present is kept once).</summary>
+    internal static Uri Join(Uri baseUrl, string route)
+    {
+        var s = baseUrl.ToString().TrimEnd('/');
+        if (s.EndsWith("/" + route, StringComparison.OrdinalIgnoreCase)) return new Uri(s);
+        return new Uri(s + "/" + route);
+    }
 }

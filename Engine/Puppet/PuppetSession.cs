@@ -9,7 +9,7 @@ internal sealed record PuppetResult(bool Done, string Message);
 
 /// <summary>The outcome of a batch: per-action lines, a change summary, the screenshot taken after it, and the element
 /// view (UI Automation) when the host has one.</summary>
-internal sealed record PuppetBatchResult(IReadOnlyList<PuppetResult> Steps, string Summary, PuppetShot Shot, string Elements = "")
+internal sealed record PuppetBatchResult(IReadOnlyList<PuppetResult> Steps, string Summary, PuppetShot? Shot, string Elements = "")
 {
     /// <summary>The text the model reads (the image travels separately).</summary>
     public string Text()
@@ -120,7 +120,7 @@ internal sealed class PuppetSession : IDisposable
         previous = _elements;
         if (_host is not IPuppetUiTree tree) return null;
         IReadOnlyList<PuppetElement> raw;
-        try { raw = tree.Elements(); } catch { raw = []; }
+        try { raw = PuppetUi.Unique(tree.Elements()); } catch { raw = []; }
         _elements = PuppetUi.Assign(raw, previous);
         return _elements;
     }
@@ -160,13 +160,13 @@ internal sealed class PuppetSession : IDisposable
         lock (_lock)
         {
             var before = _last;
-            var fgBefore = _host.Foreground();
+            var fgBefore = SafeForeground();
             var steps = new List<PuppetResult>();
             if (actions.Count == 0) steps.Add(new(false, "No actions given."));
             else if (actions.Count > MaxBatch) steps.Add(new(false, $"Too many actions ({actions.Count}); at most {MaxBatch} per call."));
             else
             {
-                if (before is null) { CaptureLocked(); before = _last; }
+                if (before is null) { try { CaptureLocked(); } catch (Exception ex) when (ex is not OperationCanceledException) { } before = _last; }
                 for (int i = 0; i < actions.Count; i++)
                 {
                     var a = actions[i];
@@ -175,19 +175,52 @@ internal sealed class PuppetSession : IDisposable
                     // causes at once still counts (only captured when such a wait follows).
                     if (a.Kind != PuppetActionKind.Wait)
                         _baselineCapture = i + 1 < actions.Count && actions[i + 1] is { Kind: PuppetActionKind.Wait, WaitFor: "change" }
-                            ? _host.Capture(Frame) : null;
-                    var r = ActLocked(a, staleGuard: true);
+                            ? TryCapture() : null;
+                    PuppetResult r;
+                    try { r = ActLocked(a, staleGuard: true); }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        // An unexpected error stops the batch like any failure, with its message (never a bare tool error).
+                        Log(a, "failed", ex.Message);
+                        r = new(false, $"Failed: {a.Describe()}: {ex.Message}.");
+                    }
                     steps.Add(r);
                     if (!r.Done) break;
                 }
                 int skipped = actions.Count - steps.Count;
                 if (skipped > 0) steps.Add(new(false, $"Skipped the remaining {skipped} action(s)."));
             }
-            var shot = CaptureLocked();
-            var now = ReadElements(out var prevElements);
-            string elements = now is null ? "" : prevElements is null ? PuppetUi.List(now, Frame) : PuppetUi.Diff(prevElements, now, Frame);
+            // The actions above already ran: a failing screenshot (a locked desktop, a shell menu or modal in the way) must
+            // not hide what happened. Retry once, then report the steps with the error instead of failing the whole call.
+            PuppetShot? shot = null;
+            string? captureError = null;
+            for (int attempt = 0; attempt < 2 && shot is null; attempt++)
+            {
+                try { shot = CaptureLocked(); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { captureError = ex.Message; if (attempt == 0) Sleep(300); }
+            }
+            if (shot is null)
+                return new PuppetBatchResult(steps,
+                    $"After: could not take a screenshot ({captureError}). The steps above ran as reported; take a new screenshot before acting again.", null);
+            string elements;
+            try
+            {
+                var now = ReadElements(out var prevElements);
+                elements = now is null ? "" : prevElements is null ? PuppetUi.List(now, Frame) : PuppetUi.Diff(prevElements, now, Frame);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) { elements = $"Elements: could not read them ({ex.Message})."; }
             return new PuppetBatchResult(steps, Summarize(before, shot, fgBefore, _lastForeground), shot, elements);
         }
+    }
+
+    private PuppetWindow SafeForeground()
+    {
+        try { return _host.Foreground(); } catch { return default; }
+    }
+
+    private PuppetPixels? TryCapture()
+    {
+        try { return _host.Capture(Frame); } catch { return null; }
     }
 
     private PuppetResult ActLocked(PuppetAction requested, bool staleGuard)
@@ -214,6 +247,8 @@ internal sealed class PuppetSession : IDisposable
 
         var (sx, sy) = a.HasPoint ? Frame.ToScreen(a.X, a.Y) : (0, 0);
         var (sx2, sy2) = a.Kind == PuppetActionKind.Drag ? Frame.ToScreen(a.X2, a.Y2) : (0, 0);
+        if (a.Kind == PuppetActionKind.Drag && a.Via is { Count: > 0 } via)
+            a = a with { ScreenVia = via.Select(p => Frame.ToScreen(p.X, p.Y)).ToList() };
         try { _host.Perform(a, sx, sy, sx2, sy2); }
         catch (Exception ex) { Log(a, "failed", ex.Message); return new(false, $"Failed: {a.Describe()}: {ex.Message}."); }
         _actions++;

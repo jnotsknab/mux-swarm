@@ -26,18 +26,26 @@ internal sealed record PuppetAction(PuppetActionKind Kind)
     /// <summary>For <see cref="PuppetActionKind.Wait"/>: <c>change</c> (until the screen changes) or <c>stable</c> (until it
     /// stops changing); null = a plain wait of <see cref="Amount"/> ms. <see cref="Amount"/> is then the timeout.</summary>
     public string? WaitFor { get; init; }
+    /// <summary>For a drag: the points between start and end (frame coordinates), followed in order.</summary>
+    public IReadOnlyList<(int X, int Y)>? Via { get; init; }
+    /// <summary>The same points in virtual-screen pixels (set by the session just before the host performs the drag).</summary>
+    public IReadOnlyList<(int X, int Y)>? ScreenVia { get; init; }
+    /// <summary>Modifier keys held during a click, scroll or drag, e.g. <c>ctrl</c> or <c>ctrl+shift</c> (null = none).</summary>
+    public string? Modifiers { get; init; }
 
     /// <summary>True for actions that need a point on screen.</summary>
     public bool HasPoint => Kind is PuppetActionKind.Click or PuppetActionKind.DoubleClick or PuppetActionKind.RightClick
         or PuppetActionKind.Move or PuppetActionKind.Scroll or PuppetActionKind.Drag;
 
     /// <summary>Short human description, e.g. <c>click (412,230)</c>.</summary>
-    public string Describe() => Kind switch
+    public string Describe() => (Modifiers is { Length: > 0 } m ? m + "+" : "") + DescribeAction();
+
+    private string DescribeAction() => Kind switch
     {
         PuppetActionKind.Type => $"type \"{Clip(Text)}\"",
         PuppetActionKind.Keypress => $"keypress {Keys}",
         PuppetActionKind.Scroll => $"scroll {Amount} at ({X},{Y})",
-        PuppetActionKind.Drag => $"drag ({X},{Y}) -> ({X2},{Y2})",
+        PuppetActionKind.Drag => $"drag ({X},{Y}) -> ({X2},{Y2})" + (Via is { Count: > 0 } v ? $" via {v.Count} point(s)" : ""),
         PuppetActionKind.Wait => WaitFor is null ? $"wait {Amount} ms" : $"wait_for {WaitFor} (up to {Amount} ms)",
         PuppetActionKind.DoubleClick => $"double_click ({X},{Y})",
         PuppetActionKind.RightClick => $"right_click ({X},{Y})",

@@ -4,11 +4,11 @@ using System.Security.Cryptography;
 namespace MuxSwarm.Engine.Voice;
 
 /// <summary>
-/// First-use provisioner for the local whisper.cpp speech-to-text assets that back /voice.
-/// Nothing is vendored in the repo: on the first /voice the pinned whisper.cpp release binary
+/// First-use provisioner for the local whisper.cpp speech-to-text assets that back /speech dictate.
+/// Nothing is vendored in the repo: on the first /speech dictate the pinned whisper.cpp release binary
 /// (whisper-cli + its ggml/whisper libraries) and the pinned ggml model are fetched in the
 /// BACKGROUND into <c>Runtime/whisper/{bin,models}</c> and SHA256-verified against the table
-/// below, so /voice returns instantly and listening starts automatically when assets land.
+/// below, so /speech dictate returns instantly and listening starts automatically when assets land.
 /// Subsequent starts are instant (assets cached on disk). Follows the CliProxyAssets /
 /// MonacoAssets precedent.
 /// </summary>
@@ -34,7 +34,7 @@ internal static class WhisperAssets
     }
 
     // Pinned v1.9.1 artifacts. SHA256 verified against the GitHub Releases API on 2026-07-02.
-    // No prebuilt macOS CLI asset is published (xcframework only), so /voice is win/linux for now.
+    // No prebuilt macOS CLI asset is published (xcframework only), so /speech dictate is win/linux for now.
     private static readonly IReadOnlyList<Asset> All = new[]
     {
         new Asset("win-x64",    "whisper-bin-x64.zip",            "7d8be46ecd31828e1eb7a2ecdd0d6b314feafd82163038ab6092594b0a063539", IsZip: true),

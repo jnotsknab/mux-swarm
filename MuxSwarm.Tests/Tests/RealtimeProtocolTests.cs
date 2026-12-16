@@ -141,8 +141,9 @@ public class RealtimeProtocolTests
         var msg = RealtimeProtocol.DescribeConnectFailure("prov", status, null);
         Assert.Contains("'prov'", msg);
         Assert.Contains(why, msg);
-        Assert.Contains("/proxy update", msg);
+        Assert.Contains("speech.endpoint", msg);   // any compatible server, not one vendor
         Assert.Contains("speech.provider", msg);
+        Assert.Contains("llama-server", msg);
     }
 
     [Fact]
@@ -153,10 +154,11 @@ public class RealtimeProtocolTests
         Assert.Equal("gpt-realtime-2.1", cfg.Speech.Model);
         Assert.Equal("", cfg.Speech.Voice);
         Assert.Equal("", cfg.Speech.Provider);
-        Assert.False(cfg.Speech.Duplex);
-        var round = JsonSerializer.Deserialize<AppConfig>("""{"speech":{"model":"grok-voice-latest","duplex":true}}""")!;
+        Assert.True(cfg.Speech.Duplex);   // barge-in works out of the box
+        Assert.Equal(1200, cfg.Speech.Local.EndOfTurnMs);   // a normal pause mid-sentence does not end the turn
+        var round = JsonSerializer.Deserialize<AppConfig>("""{"speech":{"model":"grok-voice-latest","duplex":false}}""")!;
         Assert.Equal("grok-voice-latest", round.Speech.Model);
-        Assert.True(round.Speech.Duplex);
+        Assert.False(round.Speech.Duplex);
         Assert.Equal("live", round.Speech.Mode);
     }
 
