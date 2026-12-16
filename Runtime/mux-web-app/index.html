@@ -3141,11 +3141,16 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
     const st = { ws: null, ctx: null, stream: null, node: null, src: null, playAt: 0, sources: [] };
     _live = st;
     liveBtn.classList.add('live'); liveBtn.setAttribute('aria-pressed', 'true'); liveState('connecting');
+    // Stopped while waiting (e.g. clicked again during the mic prompt): release what this start acquired and bail,
+    // so no mic or socket outlives the button.
+    const abandoned = () => { if (_live === st) return false; liveRelease(st); return true; };
     try {
       st.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+      if (abandoned()) return;
       st.ctx = new AudioContext({ sampleRate: LIVE_RATE });
       const url = URL.createObjectURL(new Blob([LIVE_WORKLET], { type: 'application/javascript' }));
       await st.ctx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
+      if (abandoned()) return;
       st.src = st.ctx.createMediaStreamSource(st.stream);
       st.node = new AudioWorkletNode(st.ctx, 'mux-live-capture');
       st.src.connect(st.node);
@@ -3165,6 +3170,7 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
         stopLive();
       };
     } catch (e) {
+      if (abandoned()) return;
       showToast('Live: ' + (e && e.message ? e.message : e), 'error');
       stopLive();
     }
@@ -3191,7 +3197,9 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
   function stopLive() {
     const st = _live; _live = null;
     liveBtn.classList.remove('live'); liveBtn.setAttribute('aria-pressed', 'false'); liveState('');
-    if (!st) return;
+    if (st) liveRelease(st);
+  }
+  function liveRelease(st) {
     try { st.ws && st.ws.close(); } catch (_) {}
     try { liveClear(st); } catch (_) {}
     try { st.node && st.node.disconnect(); st.src && st.src.disconnect(); } catch (_) {}

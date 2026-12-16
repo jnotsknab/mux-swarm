@@ -19,7 +19,7 @@ internal static class SpeechLiveRelay
 
     /// <summary>Opens the provider session; tests replace it.</summary>
     internal static Func<SpeechConfig, CancellationToken, Task<RealtimeSession>> Connect = async (cfg, ct) =>
-        await RealtimeSession.ConnectAsync(RealtimeSession.ResolveTarget(cfg, App.Config.LlmProviders, App.ActiveProvider), ct);
+        await RealtimeSession.ConnectAsync(await SpeechCommand.ResolveReadyTargetAsync(cfg, ct), ct);
 
     /// <summary>The agent requests go to; tests replace it.</summary>
     internal static Func<ILiveAgent> Agent = () => new SpeechCommand.LeadAgent();

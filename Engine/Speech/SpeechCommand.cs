@@ -123,13 +123,7 @@ internal static class SpeechCommand
         AudioPlayback? speaker = null;
         try
         {
-            var target = RealtimeSession.ResolveTarget(cfg, App.Config.LlmProviders, App.ActiveProvider);
-            // The local sidecar exports its key when it starts; make sure it runs, then re-read the key.
-            if (string.Equals(target.KeyEnvVar, CliProxyManager.ClientKeyEnvVar, StringComparison.Ordinal))
-            {
-                try { await CliProxyManager.EnsureRunningAsync(ct).ConfigureAwait(false); } catch (Exception ex) when (ex is not OperationCanceledException) { }
-                target = RealtimeSession.ResolveTarget(cfg, App.Config.LlmProviders, App.ActiveProvider);
-            }
+            var target = await ResolveReadyTargetAsync(cfg, ct).ConfigureAwait(false);
             var rt = await RealtimeSession.ConnectAsync(target, ct).ConfigureAwait(false);
 
             speaker = new AudioPlayback(RealtimeProtocol.SampleRate);
@@ -159,6 +153,22 @@ internal static class SpeechCommand
             if (ct.IsCancellationRequested && _state != LiveState.Error) _state = LiveState.Off;
             MuxConsole.TuiRepaintSoon();
         }
+    }
+
+    /// <summary>Starts the local sidecar; tests replace it.</summary>
+    internal static Func<CancellationToken, Task> EnsureSidecar = ct => CliProxyManager.EnsureRunningAsync(ct);
+
+    /// <summary>
+    /// The realtime target for <paramref name="cfg"/>, ready to connect. The local sidecar exports its key only when it
+    /// starts (and only as the active chat provider at startup), so when the speech provider uses the sidecar key it is
+    /// started first and the target is resolved again. Shared by <c>/speech live</c> and the web Live relay.
+    /// </summary>
+    internal static async Task<RealtimeTarget> ResolveReadyTargetAsync(SpeechConfig cfg, CancellationToken ct)
+    {
+        var target = RealtimeSession.ResolveTarget(cfg, App.Config.LlmProviders, App.ActiveProvider);
+        if (!string.Equals(target.KeyEnvVar, CliProxyManager.ClientKeyEnvVar, StringComparison.Ordinal)) return target;
+        try { await EnsureSidecar(ct).ConfigureAwait(false); } catch (Exception ex) when (ex is not OperationCanceledException) { }
+        return RealtimeSession.ResolveTarget(cfg, App.Config.LlmProviders, App.ActiveProvider);
     }
 
     private static void Fail(string message)
