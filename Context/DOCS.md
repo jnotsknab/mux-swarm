@@ -220,11 +220,15 @@ your config), `/speech setup` (choose the local stack again), `/speech model` (p
 silence, saying "send" sends in manual mode, `vol <1-10>` sets mic sensitivity; this replaces the old `/voice`),
 `/speech off` (stops voice or dictation), `/speech status`.
 
-`/speech model` lists the models your provider serves and saves your pick. With the realtime backend it sets
-`speech.model` and lists realtime and voice models first, from the speech target's catalog (`speech.endpoint`, else
-`speech.provider`, else the active provider). With the local backend it sets the narrator (`speech.local.narratorModel`),
-from `narratorEndpoint` or the active provider, leaving out speech and embedding models. `/speech model <id>` sets it
-directly (also by voice). It applies when voice next starts. `local` and `realtime`
+`/speech model` lists the models your active provider serves plus, when one is configured, the speech server's own
+(realtime: `speech.endpoint` or `speech.provider`; local: `speech.local.narratorEndpoint`), each labelled with where it
+runs, and saves your pick together with where it runs. With the realtime backend it sets `speech.model` (realtime and
+voice models first); with the local backend it sets the narrator (`speech.local.narratorModel`), leaving out speech and
+embedding models. Picking a model from the active provider clears the configured server (`endpoint`, `apiKeyEnvVar`,
+`headers`, `provider`, or `narratorEndpoint` and `narratorApiKeyEnvVar`), so that model is served by the active
+provider; picking one from the configured server keeps it. `/speech model <id>` sets it directly (also by voice),
+running it wherever it is listed (an id in neither list keeps the current server). If one source cannot be reached the
+other is still listed. It applies when voice next starts. `local` and `realtime`
 pick the backend for this session only; the saved `backend` is what `live` uses. The first `/speech local` without a
 `speech.local` block runs the setup: it offers a read-only scan of the machine (NVIDIA GPU and free memory, RAM, CPU
 threads, Docker, model servers already answering on local ports), recommends a stack (a speech server already running;

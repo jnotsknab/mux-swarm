@@ -44,15 +44,105 @@ public sealed class SpeechModelTests : IDisposable
         Assert.Contains("grok-voice-latest", line);
     }
 
+    /// <summary>Catalog per source: the configured speech server (by endpoint) or the active provider ("main").</summary>
+    private static Func<ProviderConfig?, CancellationToken, Task<ProviderModelCatalog.Result>> TwoSources(
+        string[] configured, string[] active, System.Collections.Concurrent.ConcurrentBag<string>? asked = null) =>
+        (p, _) =>
+        {
+            asked?.Add(p!.Endpoint + "|" + p.ApiKeyEnvVar);
+            return p!.Name == "main" ? Models(active) : Models(configured);
+        };
+
     [Fact]
-    public async Task Realtime_UsesTheSpeechEndpointsOwnCatalog()
+    public async Task Realtime_ListsTheSpeechEndpoint_AndTheActiveProvider()
     {
-        ProviderConfig? asked = null;
-        SpeechModel.Catalog = (p, _) => { asked = p; return Models("gpt-realtime-2.1"); };
-        SpeechModel.Pick = (_, o) => o[0];
+        var asked = new System.Collections.Concurrent.ConcurrentBag<string>();
+        IReadOnlyList<string>? shown = null;
+        SpeechModel.Catalog = TwoSources(["gpt-realtime-2.1"], ["gpt-realtime-mini", "gpt-5.5"], asked);
+        SpeechModel.Pick = (_, o) => { shown = o; return o[0]; };
         SpeechCommand.SaveSpeech = _ => { };
         await SpeechModel.Choose("", new SpeechConfig { Endpoint = "https://voice.example/v1", ApiKeyEnvVar = "VOICE_KEY" }, CancellationToken.None);
-        Assert.Equal(("https://voice.example/v1", "VOICE_KEY"), (asked!.Endpoint, asked.ApiKeyEnvVar));
+
+        Assert.Contains("https://voice.example/v1|VOICE_KEY", asked);   // the endpoint's own catalog, with its key
+        Assert.Contains("http://127.0.0.1:1/v1|", asked);               // and the active provider's
+        Assert.Equal(["gpt-realtime-2.1  (voice.example:443)", "gpt-realtime-mini  (main)", "gpt-5.5  (main)", SpeechSetup.Cancel], shown);
+    }
+
+    [Fact]
+    public async Task Realtime_PickFromActiveProvider_ClearsTheSpeechEndpoint()
+    {
+        SpeechConfig? saved = null;
+        SpeechModel.Catalog = TwoSources(["gpt-realtime-2.1"], ["gpt-realtime-mini"]);
+        SpeechModel.Pick = (_, o) => o.First(x => x.Contains("(main)"));
+        SpeechCommand.SaveSpeech = s => saved = s;
+        var cfg = new SpeechConfig { Endpoint = "https://voice.example/v1", ApiKeyEnvVar = "VOICE_KEY", Provider = "other",
+            Headers = new() { ["api-key"] = "x" }, Duplex = false };
+        var (line, _) = await SpeechModel.Choose("", cfg, CancellationToken.None);
+
+        Assert.Equal("gpt-realtime-mini", saved!.Model);
+        Assert.Equal(("", "", "", null), (saved.Endpoint, saved.ApiKeyEnvVar, saved.Provider, saved.Headers));   // runs on the active provider
+        Assert.False(saved.Duplex);
+        Assert.Contains("from main", line);
+    }
+
+    [Fact]
+    public async Task Local_NarratorEndpointSet_ActiveProviderModelsAreOfferedToo_AndPickingOneClearsTheEndpoint()
+    {
+        IReadOnlyList<string>? shown = null; SpeechConfig? saved = null;
+        SpeechModel.Catalog = TwoSources(["qwen-local"], ["claude-haiku-5-5", "text-embedding-3"]);
+        SpeechModel.Pick = (_, o) => { shown = o; return o.First(x => x.StartsWith("claude-haiku-5-5", StringComparison.Ordinal)); };
+        SpeechCommand.SaveSpeech = s => saved = s;
+        var cfg = new SpeechConfig { Backend = "local", Local = new LocalSpeechConfig
+            { NarratorEndpoint = "http://127.0.0.1:8091/v1", NarratorApiKeyEnvVar = "LOCAL_KEY", NarratorModel = "qwen-local", SttEndpoint = "http://a/v1" } };
+        await SpeechModel.Choose("", cfg, CancellationToken.None);
+
+        Assert.Equal(["qwen-local  (127.0.0.1:8091)", "claude-haiku-5-5  (main)", SpeechSetup.Cancel], shown);
+        Assert.Equal("claude-haiku-5-5", saved!.Local.NarratorModel);
+        Assert.Equal(("", ""), (saved.Local.NarratorEndpoint, saved.Local.NarratorApiKeyEnvVar));   // served by the active provider now
+        Assert.Equal("http://a/v1", saved.Local.SttEndpoint);
+    }
+
+    [Fact]
+    public async Task Local_PickFromNarratorServer_KeepsTheEndpoint()
+    {
+        SpeechConfig? saved = null;
+        SpeechModel.Catalog = TwoSources(["qwen-local", "qwen-small"], ["claude-haiku-5-5"]);
+        SpeechModel.Pick = (_, o) => o.First(x => x.StartsWith("qwen-small", StringComparison.Ordinal));
+        SpeechCommand.SaveSpeech = s => saved = s;
+        var cfg = new SpeechConfig { Backend = "local", Local = new LocalSpeechConfig { NarratorEndpoint = "http://127.0.0.1:8091/v1", NarratorModel = "qwen-local" } };
+        await SpeechModel.Choose("", cfg, CancellationToken.None);
+        Assert.Equal(("qwen-small", "http://127.0.0.1:8091/v1"), (saved!.Local.NarratorModel, saved.Local.NarratorEndpoint));
+    }
+
+    [Theory]
+    [InlineData("claude-haiku-5-5", "")]                            // served by the active provider -> endpoint cleared
+    [InlineData("QWEN-LOCAL", "http://127.0.0.1:8091/v1")]          // served by the narrator server -> kept (case-insensitive)
+    [InlineData("not-listed-anywhere", "http://127.0.0.1:8091/v1")] // unknown -> keep where it runs
+    public async Task Local_DirectId_RunsWhereItIsServed(string id, string endpoint)
+    {
+        SpeechConfig? saved = null;
+        SpeechModel.Catalog = TwoSources(["qwen-local"], ["claude-haiku-5-5"]);
+        SpeechModel.Pick = (_, _) => throw new InvalidOperationException("an id needs no picker");
+        SpeechCommand.SaveSpeech = s => saved = s;
+        var cfg = new SpeechConfig { Backend = "local", Local = new LocalSpeechConfig { NarratorEndpoint = "http://127.0.0.1:8091/v1" } };
+        await SpeechModel.Choose(id, cfg, CancellationToken.None);
+        Assert.Equal(endpoint, saved!.Local.NarratorEndpoint);
+    }
+
+    [Fact]
+    public async Task OneSourceDown_TheOtherIsStillListed_AndTheFailureIsShown()
+    {
+        string? question = null; IReadOnlyList<string>? shown = null;
+        SpeechModel.Catalog = (p, _) => p!.Name == "main" ? Models("claude-haiku-5-5")
+            : Task.FromResult(new ProviderModelCatalog.Result([], "connection refused"));
+        SpeechModel.Pick = (q, o) => { question = q; shown = o; return null; };
+        SpeechCommand.SaveSpeech = _ => throw new InvalidOperationException("cancelled: nothing saved");
+        var cfg = new SpeechConfig { Backend = "local", Local = new LocalSpeechConfig { NarratorEndpoint = "http://127.0.0.1:8091/v1" } };
+        var (_, changed) = await SpeechModel.Choose("", cfg, CancellationToken.None);
+
+        Assert.False(changed);
+        Assert.Equal(["claude-haiku-5-5  (main)", SpeechSetup.Cancel], shown);
+        Assert.Contains("127.0.0.1:8091: connection refused", question);
     }
 
     [Fact]
@@ -73,23 +163,11 @@ public sealed class SpeechModelTests : IDisposable
     }
 
     [Fact]
-    public async Task Local_NarratorEndpoint_IsWhereModelsAreListed()
-    {
-        ProviderConfig? asked = null;
-        SpeechModel.Catalog = (p, _) => { asked = p; return Models("qwen-local"); };
-        SpeechModel.Pick = (_, o) => o[0];
-        SpeechCommand.SaveSpeech = _ => { };
-        var cfg = new SpeechConfig { Backend = "local", Local = new LocalSpeechConfig { NarratorEndpoint = "http://127.0.0.1:8091/v1" } };
-        await SpeechModel.Choose("", cfg, CancellationToken.None);
-        Assert.Equal("http://127.0.0.1:8091/v1", asked!.Endpoint);
-    }
-
-    [Fact]
     public async Task DirectId_SkipsTheCatalog_CancelAndEmptyCatalogSaveNothing()
     {
         int saves = 0;
         SpeechCommand.SaveSpeech = _ => saves++;
-        SpeechModel.Catalog = (_, _) => throw new InvalidOperationException("an id needs no catalog");
+        SpeechModel.Catalog = (_, _) => throw new InvalidOperationException("catalog down");   // an id still saves
         var (_, changed) = await SpeechModel.Choose("gpt-realtime-mini", new SpeechConfig(), CancellationToken.None);
         Assert.True(changed); Assert.Equal(1, saves);
 
