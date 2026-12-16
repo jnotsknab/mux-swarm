@@ -138,6 +138,60 @@ public sealed class LocalBackendTests
         Assert.Contains(narrator.Seen[1], m => m.Role == ChatRole.Assistant && m.Text.Contains("[interrupted]"));
     }
 
+    /// <summary>
+    /// Throws like a strict provider (Anthropic via an OpenAI-compatible proxy): every assistant tool call must be answered
+    /// by a tool result before any other message, and every tool result must answer a known call.
+    /// </summary>
+    private static void AssertProviderValid(IList<ChatMessage> msgs)
+    {
+        var open = new List<string>();
+        var known = new HashSet<string>();
+        foreach (var m in msgs)
+        {
+            if (m.Role == ChatRole.Tool)
+            {
+                foreach (var r in m.Contents.OfType<FunctionResultContent>())
+                {
+                    if (!known.Contains(r.CallId)) throw new InvalidOperationException($"tool_result {r.CallId} answers no tool_use");
+                    open.Remove(r.CallId);
+                }
+                continue;
+            }
+            if (open.Count > 0)
+                throw new InvalidOperationException($"'tool_use' ids were found without 'tool_result' blocks immediately after: {string.Join(",", open)}");
+            foreach (var c in m.Contents.OfType<FunctionCallContent>()) { open.Add(c.CallId); known.Add(c.CallId); }
+        }
+    }
+
+    [Fact]
+    public async Task UserSpeaksWhileACallRuns_HistoryStaysValid_AndTheLateResultIsSpoken()
+    {
+        var tts = new FakeTts();
+        var narrator = new ScriptedNarrator(
+            m => { AssertProviderValid(m); return [Text("On it."), Call("c1", "ask_agent", "request", "run the tests")]; },
+            m => { AssertProviderValid(m); return [Text("Yes, the agent is still running your tests.")]; },
+            m => { AssertProviderValid(m); return [Text("The tests passed.")]; });
+        await using var b = new LocalBackend(new FakeStt("run the tests"), tts, narrator, new LocalSpeechConfig { EndOfTurnMs = 200 });
+        await b.StartAsync("i", null, CancellationToken.None);
+        await b.SendAudioAsync(Tone(400), CancellationToken.None);
+        await b.SendAudioAsync(new byte[24 * 400 * 2], CancellationToken.None);
+        await Collect(b, g => g.Any(e => e.Kind == SpeechEventKind.ToolCall));
+
+        // The agent is still working (no result for c1) and the user asks something else.
+        await b.NotifyAsync("is there an agent working right now?", CancellationToken.None);
+        await Collect(b, g => g.Any(e => e.Kind == SpeechEventKind.ReplyTranscript && e.Text!.Contains("still running")));
+        var second = narrator.Seen[1];
+        Assert.Contains(second, m => m.Contents.OfType<FunctionResultContent>().Any(r => r.CallId == "c1" && (string?)r.Result == LocalBackend.StillWorking));
+
+        // The real result arrives later: spoken as an update, and the history is still one a strict provider accepts.
+        await b.ToolResultAsync("c1", "All 12 tests passed.", CancellationToken.None);
+        await Collect(b, g => g.Any(e => e.Kind == SpeechEventKind.ReplyTranscript && e.Text == "The tests passed."));
+        var third = narrator.Seen[2];
+        Assert.Contains("All 12 tests passed.", third.Last().Text);
+        Assert.Equal(ChatRole.User, third.Last().Role);
+        Assert.Single(third.SelectMany(m => m.Contents.OfType<FunctionResultContent>()), r => r.CallId == "c1");   // answered exactly once
+    }
+
     [Fact]
     public async Task ShortNoise_EndsTheTurn_WithoutTranscribing()
     {

@@ -41,6 +41,9 @@ internal sealed class LocalBackend : ISpeechBackend
     private CancellationTokenSource? _reply;     // the narrator response being spoken (barge-in cancels it)
     private int _replySeq;
     private readonly List<(string CallId, string Name)> _pendingCalls = [];
+    // Calls that got a "still working" placeholder result because the conversation moved on before they finished;
+    // their real result arrives later as a Mux update message (id -> tool name).
+    private readonly Dictionary<string, string> _deferred = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _life = new();
     private Task? _worker;
 
@@ -146,13 +149,44 @@ internal sealed class LocalBackend : ISpeechBackend
     private async Task ToolDoneAsync(string callId, string output, CancellationToken ct)
     {
         bool last;
+        string? lateName;
         lock (_gate)
         {
-            _history.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent(callId, output)]));
-            _pendingCalls.RemoveAll(p => p.CallId == callId);
-            last = _pendingCalls.Count == 0;
+            if (_deferred.Remove(callId, out lateName)) last = false;
+            else
+            {
+                _history.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent(callId, output)]));
+                _pendingCalls.RemoveAll(p => p.CallId == callId);
+                last = _pendingCalls.Count == 0;
+            }
+        }
+        if (lateName is not null)
+        {
+            // Its slot already holds a placeholder: the real result comes in as an update the narrator can speak.
+            await RespondAsync(new ChatMessage(ChatRole.User,
+                $"[Mux update, not from the user] The result of your earlier {lateName} call is in: {output}"), ct).ConfigureAwait(false);
+            return;
         }
         if (last) await RespondAsync(null, ct).ConfigureAwait(false);   // all results in: let the narrator speak
+    }
+
+    /// <summary>Placeholder result for a call still running when a new message arrives.</summary>
+    internal const string StillWorking =
+        "Not finished yet: Mux is still working on this. Its result will arrive later as a [Mux update] message; do not call it again for this.";
+
+    /// <summary>
+    /// Every tool call must be followed by its result before the next message (providers reject the history otherwise).
+    /// When the user speaks or Mux sends an update while calls are still running, give each one a placeholder result now
+    /// and deliver the real one later as an update. Call under <see cref="_gate"/>.
+    /// </summary>
+    private void DeferPendingLocked()
+    {
+        foreach (var (id, name) in _pendingCalls)
+        {
+            _history.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent(id, StillWorking)]));
+            _deferred[id] = name;
+        }
+        _pendingCalls.Clear();
     }
 
     /// <summary>One narrator response: stream its text, speak finished sentences right away, surface its tool calls.</summary>
@@ -162,7 +196,11 @@ internal sealed class LocalBackend : ISpeechBackend
         int seq;
         lock (_gate)
         {
-            if (input != null) _history.Add(input);
+            if (input != null)
+            {
+                if (_pendingCalls.Count > 0) DeferPendingLocked();
+                _history.Add(input);
+            }
             _reply?.Cancel();
             _reply = reply = CancellationTokenSource.CreateLinkedTokenSource(ct);
             seq = ++_replySeq;
