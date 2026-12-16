@@ -43,4 +43,14 @@ public sealed class SpeechConfig
     /// headphones, since speakers can echo Mux back into the mic. False: the mic is muted while Mux speaks (no barge-in).</summary>
     [JsonPropertyName("duplex")]
     public bool Duplex { get; set; } = true;
+
+    /// <summary>Slash commands the voice model may NOT run (e.g. <c>["/clear", "/qc"]</c>). Empty (default) = every command
+    /// is allowed; ones that end or clear the session still need the user's spoken yes. <c>!</c> shell is never allowed by voice.</summary>
+    [JsonPropertyName("blockedCommands")]
+    public List<string> BlockedCommands { get; set; } = [];
+
+    /// <summary>True (default): Mux tells the voice model when a question appears on screen or the agent finishes, so it can
+    /// speak up without being asked. False: it only speaks when spoken to.</summary>
+    [JsonPropertyName("progressUpdates")]
+    public bool ProgressUpdates { get; set; } = true;
 }
