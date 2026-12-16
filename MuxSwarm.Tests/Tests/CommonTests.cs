@@ -69,6 +69,45 @@ public class CommonTests
         Assert.True(count > 0);
     }
 
+    [Fact]
+    public void EstimateTokenCount_JsonElement_InlineImageCountsAsFlatCost()
+    {
+        // A resumed session with one 400 KB base64 screenshot in a tool result must not read as ~160k tokens.
+        string image = "data:image/png;base64," + new string('A', 400_000);
+        var session = JsonSerializer.Serialize(new
+        {
+            stateBag = new
+            {
+                InMemoryChatHistoryProvider = new
+                {
+                    messages = new object[]
+                    {
+                        new { role = "user", contents = new object[] { new Dictionary<string, object> { ["$type"] = "text", ["text"] = "take a screenshot" } } },
+                        new { role = "tool", contents = new object[] { new Dictionary<string, object>
+                        {
+                            ["$type"] = "functionResult", ["callId"] = "c1",
+                            ["result"] = new object[] { new Dictionary<string, object> { ["$type"] = "data", ["uri"] = image } }
+                        } } }
+                    }
+                }
+            }
+        });
+
+        int count = Common.EstimateTokenCount(JsonDocument.Parse(session).RootElement);
+
+        Assert.InRange(count, 1_000, 2_000);   // one image ~ 1.6k tokens, not 400k chars / 2.5
+    }
+
+    [Fact]
+    public void EstimateTokenCount_JsonElement_CountsTextValues()
+    {
+        var session = JsonSerializer.Serialize(new { messages = new[] { new { role = "user", text = new string('x', 10_000) } } });
+
+        int count = Common.EstimateTokenCount(JsonDocument.Parse(session).RootElement);
+
+        Assert.InRange(count, 4_000, 4_010);
+    }
+
     // ── EstimateTokenCount (ChatMessage) ───────────────────────────────
 
     [Fact]
