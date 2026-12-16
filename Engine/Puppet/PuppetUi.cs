@@ -59,7 +59,7 @@ internal static class PuppetUi
         {
             if (!b.TryGetValue(k, out var old)) { if (Box(e, frame) is { } bx) lines.Add("+ " + Line(e, bx)); }
             else if (old.Value != e.Value || old.Enabled != e.Enabled)
-                lines.Add($"~ {e.Id} {e.Role} \"{Clip(e.Name)}\"{(old.Value != e.Value ? $" value \"{Clip(old.Value)}\" -> \"{Clip(e.Value)}\"" : "")}{(old.Enabled != e.Enabled ? (e.Enabled ? " now enabled" : " now disabled") : "")}");
+                lines.Add($"~ {e.Id} {e.Role} \"{Clip(e.Name)}\"{(old.Value != e.Value ? $" value \"{Clip(old.Value, ValueChars)}\" -> \"{Clip(e.Value, ValueChars)}\"" : "")}{(old.Enabled != e.Enabled ? (e.Enabled ? " now enabled" : " now disabled") : "")}");
         }
         foreach (var (k, e) in b)
             if (!a.ContainsKey(k)) lines.Add($"- {e.Role} \"{Clip(e.Name)}\"");
@@ -127,7 +127,7 @@ internal static class PuppetUi
     }
 
     private static string Line(PuppetElement e, (int X, int Y, int W, int H) b) =>
-        $"{e.Id} {e.Role} \"{Clip(e.Name)}\"{(e.Value is { Length: > 0 } v ? $" = \"{Clip(v)}\"" : "")}{(e.Enabled ? "" : " (disabled)")} [{b.X},{b.Y},{b.W},{b.H}]";
+        $"{e.Id} {e.Role} \"{Clip(e.Name)}\"{(e.Value is { Length: > 0 } v ? $" = \"{Clip(v, ValueChars)}\"" : "")}{(e.Enabled ? "" : " (disabled)")} [{b.X},{b.Y},{b.W},{b.H}]";
 
     /// <summary>Elements by <see cref="Key"/>; look-alikes (same role, name and spot, e.g. two unnamed buttons) get
     /// <c>#1</c>, <c>#2</c>... so they never collide.</summary>
@@ -148,5 +148,19 @@ internal static class PuppetUi
     private static string Key(PuppetElement e) =>
         $"{e.Role}|{e.Name}|{e.Bounds.Left / 8}|{e.Bounds.Top / 8}";
 
-    private static string Clip(string? s) => s is null ? "" : (s.Length <= 40 ? s : s[..40] + "...").Replace('"', '\'').Replace('\n', ' ');
+    /// <summary>Most characters shown of an element's value: enough to check typed text (names stay short).</summary>
+    internal const int ValueChars = 200;
+
+    /// <summary>
+    /// The same element read twice (an open menu is read as a pop-up and again under the window in front) listed once:
+    /// same role, name, value and bounds. Two different elements that only look alike keep their own entries.
+    /// </summary>
+    public static IReadOnlyList<PuppetElement> Unique(IReadOnlyList<PuppetElement> elements)
+    {
+        var seen = new HashSet<(string, string, string?, ScreenRect)>();
+        return [.. elements.Where(e => seen.Add((e.Role, e.Name, e.Value, e.Bounds)))];
+    }
+
+    private static string Clip(string? s, int max = 40) =>
+        s is null ? "" : (s.Length <= max ? s : s[..max] + "...").Replace('"', '\'').Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' ');
 }

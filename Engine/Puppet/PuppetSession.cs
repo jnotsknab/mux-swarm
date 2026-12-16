@@ -120,7 +120,7 @@ internal sealed class PuppetSession : IDisposable
         previous = _elements;
         if (_host is not IPuppetUiTree tree) return null;
         IReadOnlyList<PuppetElement> raw;
-        try { raw = tree.Elements(); } catch { raw = []; }
+        try { raw = PuppetUi.Unique(tree.Elements()); } catch { raw = []; }
         _elements = PuppetUi.Assign(raw, previous);
         return _elements;
     }
