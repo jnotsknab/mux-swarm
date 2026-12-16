@@ -17,6 +17,7 @@ public sealed class SpeechLiveRelayTests : IAsyncLifetime
         public ConcurrentQueue<string> Submitted { get; } = new();
         public string? Submit(string request) { Submitted.Enqueue(request); return null; }
         public void Steer(string request) { }
+        public string? RunCommand(string line) => null;
         public event Action<string, string, string>? Answered;
         public void Answer(string goal, string text) => Answered?.Invoke(goal, text, "ok");
     }
