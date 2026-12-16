@@ -544,7 +544,7 @@ body.header-collapsed .header-toggle svg { transform: rotate(180deg); }
 .sidebar.open { transform: translateX(0); }
 
 .sidebar-header {
-  padding: 16px; border-bottom: 1px solid var(--border);
+  padding: 12px; border-bottom: 1px solid var(--border);
   display: flex; gap: 6px; align-items: center;
   /* Tabs scroll rather than wrap: a wrapped tab row clipped 'Tool Output'
      at narrow widths and hid the tab entirely. */
@@ -586,7 +586,8 @@ body.header-collapsed .header-toggle svg { transform: rotate(180deg); }
 /* Sandbox file viewer: same look as the Skills / Tools catalog (shared search head, mono names,
    hairline rows, square hover); icons and colors come from theme tokens. */
 .file-item {
-  display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+  /* One rhythm for every sidebar list: 32px rows, 12px sides, 8px icon-to-text, icons on one left edge. */
+  display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px; box-sizing: border-box; line-height: 1.3;
   border-bottom: 1px solid rgba(127,127,127,0.10);
   cursor: pointer; transition: background 0.1s;
   font-family: var(--font-mono, monospace); color: var(--text);
@@ -594,14 +595,19 @@ body.header-collapsed .header-toggle svg { transform: rotate(180deg); }
 .file-item:hover { background: rgba(var(--mux-tint-rgb), 0.025); }
 .file-item.dir .name { font-weight: 600; }
 .file-item .icon { flex: 0 0 auto; width: 14px; display: flex; align-items: center; justify-content: center; color: var(--muted); }
-.file-item.dir .icon { color: var(--accent); }
-.file-item .icon svg { width: 14px; height: 14px; }
-.file-item .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-item .size { flex: 0 0 auto; color: var(--muted); font-family: var(--font-mono, monospace); font-size: calc(10.5px * var(--ui-font-scale, 1)); }
+/* One ink: row icons stay muted; the accent marks hover/selection only. Stroke 1.75 at 14px ~ the text's stem. */
+.file-item .icon svg { width: 14px; height: 14px; stroke-width: 1.75; transform: translateY(-0.5px); }
+.file-item:hover .icon { color: var(--accent); }
+.file-item .name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; }
+/* Middle truncation: the head shrinks with an ellipsis, the tail (extension / date stamp) stays. */
+.file-item .nm { display: flex; min-width: 0; }
+.file-item .nm-a { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-item .nm-b { flex: 0 0 auto; white-space: nowrap; }
+.file-item .size { flex: 0 0 auto; min-width: 8ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-family: var(--font-mono, monospace); font-size: calc(10.5px * var(--ui-font-scale, 1)); }
 /* Trailing slot (folder chevron / file download) has one width so sizes line up on every row. */
 .file-item .go, .file-item .dl-btn { flex: 0 0 22px; width: 22px; justify-content: center; }
-.file-item .go { display: flex; color: var(--muted); opacity: 0.6; }
-.file-item .go svg { width: 12px; height: 12px; }
+.file-item .go { display: flex; color: var(--muted); opacity: 0.45; }
+.file-item .go svg { width: 14px; height: 14px; stroke-width: 1.5; }
 .file-item:hover .go { opacity: 1; color: var(--accent); }
 
 .file-item .dl-btn {
@@ -613,13 +619,13 @@ body.header-collapsed .header-toggle svg { transform: rotate(180deg); }
 
 /* Breadcrumb: back button styled like the panel close button, then clickable path segments. */
 .file-path {
-  padding: 6px 10px; color: var(--muted); font-family: var(--font-mono, monospace);
+  padding: 6px 12px; color: var(--muted); font-family: var(--font-mono, monospace);
   font-size: calc(11px * var(--ui-font-scale, 1));
   border-bottom: 1px solid var(--border);
   display: flex; align-items: center; gap: 6px; min-width: 0;
 }
 .file-path .back-btn {
-  flex: 0 0 auto; background: var(--bg-input); border: 1px solid var(--border); border-radius: 6px;
+  flex: 0 0 auto; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius, 6px);
   color: var(--muted); cursor: pointer; padding: 2px 7px; line-height: 1; font: inherit;
 }
 .file-path .back-btn:hover { color: var(--text); border-color: var(--accent); }
@@ -634,7 +640,7 @@ body.header-collapsed .header-toggle svg { transform: rotate(180deg); }
 .loading { padding: 20px; text-align: center; color: var(--muted); }
 .error-msg { padding: 10px; color: var(--red); font-size: calc(12px * var(--ui-font-scale, 1)); }
 
-.sidebar-content.drag-over { background: rgba(var(--accent-rgb),0.05); outline: 2px dashed var(--accent); outline-offset: -4px; }
+.sidebar-content.drag-over { background: rgba(var(--accent-rgb),0.05); box-shadow: inset 0 0 0 1px var(--accent); }
 
 /* ── Output ── */
 .output { flex: 1; overflow-y: auto; padding: 16px 0; scroll-behavior: smooth;
@@ -2257,7 +2263,7 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--bg);
   position: sticky;
@@ -2274,26 +2280,19 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
 .diffs-count {
   display: inline-flex;
   align-items: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 7px;
-  border-radius: 999px;
-  background: rgba(var(--muted-rgb), 0.16);
+  flex: 0 0 auto;
+  white-space: nowrap;
   color: var(--muted);
+  font-family: var(--font-mono);
   font-size: calc(11px * var(--ui-font-scale, 1));
-  font-weight: 700;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
-  justify-content: center;
-}
-.diffs-bar.has-items .diffs-count {
-  background: color-mix(in srgb, var(--accent, #8b9cff) 18%, transparent);
-  color: var(--accent, #b8a3ff);
 }
 .diffs-bar-spacer { flex: 1 1 auto; }
 .diffs-clear {
   height: 26px;
   padding: 0 11px;
-  border-radius: 6px;
+  border-radius: var(--radius, 6px);
   border: 1px solid var(--border);
   background: transparent;
   color: var(--muted);
@@ -2310,7 +2309,7 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 10px;
+  padding: 0;
   display: block;
 }
 
@@ -2334,20 +2333,23 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
 .diffs-empty-sub  { font-size: calc(12px * var(--ui-font-scale, 1)); color: var(--muted); margin-top: 4px; }
 
 /* Change card */
+/* Cards are rows on the panel's hairline grid (no floating rounded tiles). */
 .diff-card {
   border: none;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--text) 3%, transparent);
+  border-bottom: 1px solid rgba(127,127,127,0.10);
+  border-radius: 0;
+  background: none;
   overflow: hidden;
   flex: none;
-  margin-bottom: 8px;
+  margin: 0;
 }
-.diff-card:last-child { margin-bottom: 0; }
 .diff-card-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
+  min-height: 32px;
+  box-sizing: border-box;
+  padding: 0 12px;
   border-bottom: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
 }
 
@@ -2359,13 +2361,15 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
 .diff-chevron {
   flex: 0 0 auto;
   display: inline-flex; align-items: center; justify-content: center;
-  width: 14px;
+  width: 14px; height: 14px;
   color: var(--muted);
-  font-size: calc(13px * var(--ui-font-scale, 1));
+  opacity: 0.6;
   transform: rotate(90deg);
   transition: transform 0.22s ease;
 }
 .diff-card.mux-coll-collapsed .diff-chevron { transform: rotate(0deg); }
+.diff-chevron svg { width: 14px; height: 14px; stroke-width: 1.5; }
+.diff-card-head:hover .diff-chevron { opacity: 1; color: var(--accent); }
 /* The wrapped body animates open/closed via the generic mux-coll rules. */
 .diff-card > .mux-coll-body {
   max-height: 100000px;
@@ -2377,21 +2381,20 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
   max-height: 0 !important;
   opacity: 0;
 }
+/* Kind tag: one ink, a hairline box (the +/- stats keep the only colour). */
 .diff-tag {
   flex: 0 0 auto;
   display: inline-flex; align-items: center;
-  height: 18px;
-  padding: 0 7px;
-  border-radius: 5px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 2px;
+  border: 1px solid var(--border);
+  color: var(--muted);
   font-family: var(--font-mono);
-  font-size: calc(10px * var(--ui-font-scale, 1));
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  font-size: calc(9.5px * var(--ui-font-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0.08em;
 }
-.tag-diff  { background: rgba(var(--green-rgb),0.14);  color: var(--green); }
-.tag-json  { background: rgba(139,156,255,0.16); color: var(--accent, #b8a3ff); }
-.tag-shell { background: rgba(var(--amber-rgb),0.16);  color: var(--amber, #f59e0b); }
-.tag-text  { background: rgba(var(--muted-rgb), 0.16); color: var(--muted); }
 .diff-tool {
   flex: 0 1 auto;
   min-width: 0;
@@ -2778,6 +2781,12 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
   }
   html[data-mux-style="broadsheet"] :is(.header-actions .icon-btn, .mux-rail-toggle):active { transform: none; }
   html[data-mux-style="broadsheet"] .header-toggle { background: transparent; border-radius: 0; }
+  /* Side panel tabs: ink on paper, the active tab ruled underneath (no filled pill). */
+  html[data-mux-style="broadsheet"] .sidebar-tab { border-radius: 0; padding: 6px 8px; letter-spacing: 0.02em; }
+  html[data-mux-style="broadsheet"] .sidebar-tab:hover { background: transparent; color: var(--text); }
+  html[data-mux-style="broadsheet"] .sidebar-tab.active { background: transparent; color: var(--text); box-shadow: inset 0 -1px 0 currentColor; }
+  html[data-mux-style="broadsheet"] .sidebar-close { background: transparent; border-color: transparent; border-radius: 0; }
+  html[data-mux-style="broadsheet"] .sidebar-close:hover { background: transparent; border-color: transparent; color: var(--text); }
   html[data-mux-style="broadsheet"] .header-toggle:hover { background: transparent; border-color: transparent; color: var(--text); }
   @media (min-width: 641px) {
     html[data-mux-style="broadsheet"] .header-logo { font-weight: 500; font-size: calc(18px * var(--ui-font-scale, 1)); letter-spacing: 0.2em; }
@@ -4633,7 +4642,7 @@ const icons = {
           const cardHtml =
             '<div class="diff-card mux-collapsible' + (startCollapsed ? ' mux-coll-collapsed' : '') + '">' +
               '<div class="diff-card-head" role="button" tabindex="0">' +
-                '<span class="diff-chevron" aria-hidden="true">\u203A</span>' +
+                '<span class="diff-chevron" aria-hidden="true">' + icons.chevronRight + '</span>' +
                 '<span class="diff-tag ' + kindCls + '">' + kind + '</span>' +
                 '<span class="diff-tool" title="' + esc(toolRaw) + '">' + esc(toolName) + '</span>' +
                 headExtra +
@@ -6944,6 +6953,19 @@ const icons = {
 
   function getExt(name) { const d = name.lastIndexOf('.'); return d >= 0 ? name.substring(d).toLowerCase() : ''; }
 
+  /** File name split for middle truncation: the head shrinks with an ellipsis, the tail (extension, or the
+   *  last 8 chars of an extensionless name) always shows. The full name stays in the row's title. */
+  function midName(n) {
+    n = String(n || '');
+    const dot = n.lastIndexOf('.');
+    const end = dot > 0 && n.length - dot <= 10 ? dot : n.length;
+    // Keep the last word before the extension whole when it is short (`-v3.csv`, `-073737.png`).
+    const sep = Math.max(n.lastIndexOf('-', end - 1), n.lastIndexOf('_', end - 1), n.lastIndexOf(' ', end - 1));
+    const cut = sep >= 0 && end - sep <= 9 ? sep + 1 : Math.max(0, end - (end === n.length ? 8 : 4));
+    if (n.length <= 18 || cut <= 0) return `<span class="nm"><span class="nm-a">${esc(n)}</span></span>`;
+    return `<span class="nm"><span class="nm-a">${esc(n.slice(0, cut))}</span><span class="nm-b">${esc(n.slice(cut))}</span></span>`;
+  }
+
   function formatSize(b) {
     if (b < 1024) return b + ' B';
     if (b < 1048576) return (b/1024).toFixed(1) + ' KB';
@@ -7354,9 +7376,9 @@ const icons = {
         html += '<div class="file-list">';
         for (const item of data.items) {
           html += `<div class="file-item-container" data-path="${esc(item.path)}" data-isdir="${item.isDir}" data-name="${esc(item.name)}">
-            <div class="file-item ${item.isDir ? 'dir' : 'file'}" title="${esc(item.name)}">
-              <span class="icon" style="display:flex;align-items:center">${item.isDir ? icons.folder : icons.file}</span>
-              <span class="name">${esc(item.name)}</span>
+            <div class="file-item ${item.isDir ? 'dir' : 'file'}" ${item.isDir ? 'title' : 'data-full'}="${esc(item.name)}" aria-label="${esc(item.name)}">
+              <span class="icon">${item.isDir ? icons.folder : icons.file}</span>
+              <span class="name">${midName(item.name)}</span>
               ${item.size ? `<span class="size">${formatSize(item.size)}</span>` : ''}
               ${!item.isDir ? `<button class="dl-btn" data-dl="${esc(item.path)}" title="Download" style="display:flex;align-items:center;pointer-events:auto"><span style="pointer-events:none;display:flex">${icons.download}</span></button>` : `<span class="go">${icons.chevronRight}</span>`}
             </div>
@@ -7469,9 +7491,9 @@ const icons = {
     for (const [, e] of top) {
       const dir = e.path.split(/[\\/]/).slice(0, -1).join('/');
       h += `<div class="file-item-container" data-path="${esc(e.path)}" data-isdir="${e.isDir}" data-name="${esc(e.name)}">
-        <div class="file-item ${e.isDir ? 'dir' : 'file'} mux-find-hit" title="${esc(e.path)}">
-          <span class="icon" style="display:flex;align-items:center">${e.isDir ? icons.folder : icons.file}</span>
-          <span class="name">${esc(e.name)}${dir ? `<span class="mux-find-path">${esc(dir)}</span>` : ''}</span>
+        <div class="file-item ${e.isDir ? 'dir' : 'file'} mux-find-hit" ${e.isDir ? 'title' : 'data-full'}="${esc(e.path)}" aria-label="${esc(e.path)}">
+          <span class="icon">${e.isDir ? icons.folder : icons.file}</span>
+          <span class="name">${midName(e.name)}${dir ? `<span class="mux-find-path">${esc(dir)}</span>` : ''}</span>
           ${e.size ? `<span class="size">${formatSize(e.size)}</span>` : ''}
           ${!e.isDir ? `<button class="dl-btn" data-dl="${esc(e.path)}" title="Download" style="display:flex;align-items:center;pointer-events:auto"><span style="pointer-events:none;display:flex">${icons.download}</span></button>` : `<span class="go">${icons.chevronRight}</span>`}
         </div>
@@ -7671,7 +7693,7 @@ const icons = {
       .mux-cat-root { display: flex; flex-direction: column; height: 100%; min-height: 0; }
       .mux-cat-head {
         display: flex; align-items: center; gap: 8px;
-        padding: 8px 10px;
+        padding: 8px 12px;
         border-bottom: 1px solid var(--border, #27272a);
         flex: 0 0 auto;
       }
@@ -7679,19 +7701,22 @@ const icons = {
         flex: 1; min-width: 0;
         background: var(--bg-input, rgba(255,255,255,0.03));
         border: 1px solid var(--border, #27272a);
-        border-radius: 6px;
+        border-radius: var(--radius, 6px);
         padding: 5px 9px;
         color: var(--text);
-        font-family: var(--font-sans, system-ui);
-        font-size: calc(12px * var(--ui-font-scale, 1));
+        font-family: var(--mux-font-ui, var(--font-sans, system-ui));
+        font-size: calc(12.5px * var(--ui-font-scale, 1));
         outline: none;
       }
-      .mux-cat-search:focus { border-color: var(--accent, #64b4dc); }
+      .mux-cat-search::placeholder { color: var(--muted, #71717a); font-style: italic; }
+      .mux-cat-search:focus { border-color: var(--accent, #64b4dc); box-shadow: inset 0 -1px 0 var(--accent, #64b4dc); }
+      /* Count: a fixed tabular slot that never shrinks, so it cannot clip at the panel edge. */
       .mux-cat-count {
         color: var(--muted, #71717a);
         font-family: var(--font-mono, monospace);
         font-size: calc(11px * var(--ui-font-scale, 1));
-        flex: 0 0 auto;
+        font-variant-numeric: tabular-nums;
+        flex: 0 0 auto; min-width: 4ch; text-align: right; white-space: nowrap;
       }
       .mux-cat-body {
         flex: 1 1 auto; overflow-y: auto; min-height: 0; padding: 4px 0 12px;
@@ -7705,24 +7730,25 @@ const icons = {
       .mux-cat-group-head {
         display: flex; align-items: center; justify-content: space-between; gap: 8px;
         position: sticky; top: 0; z-index: 1;
-        background: var(--bg, #0a0a0a);
-        padding: 7px 10px 5px;
-        color: var(--accent, #64b4dc);
+        background: var(--mux-surface-solid, var(--bg, #0a0a0a));
+        padding: 10px 12px 5px;
+        border-bottom: 1px solid var(--border, #27272a);
+        color: var(--muted, #71717a);
         font-size: calc(10.5px * var(--ui-font-scale, 1));
-        font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em;
+        font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em;
       }
       .mux-cat-group-n {
         color: var(--muted, #71717a); font-weight: 500;
         letter-spacing: 0; text-transform: none;
-        font-family: var(--font-mono, monospace);
+        font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums;
       }
       .mux-cat-item {
-        padding: 6px 10px 7px;
+        padding: 7px 12px 8px;
         border-bottom: 1px solid rgba(127,127,127,0.10);
       }
       .mux-cat-item:hover { background: rgba(var(--mux-tint-rgb), 0.025); }
       .mux-cat-name {
-        display: flex; align-items: center; gap: 6px;
+        display: flex; align-items: center; gap: 8px;
         color: var(--text);
         font-family: var(--font-mono, monospace);
         font-size: calc(12px * var(--ui-font-scale, 1));
@@ -7731,11 +7757,11 @@ const icons = {
       }
       .mux-cat-tag {
         flex: 0 0 auto;
-        padding: 1px 5px; border-radius: 4px;
-        background: rgba(var(--accent-rgb, 100,180,220), 0.15);
-        color: var(--accent, #64b4dc);
-        font-size: calc(9px * var(--ui-font-scale, 1));
-        font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+        padding: 0 5px; border-radius: 2px;
+        border: 1px solid var(--border, #27272a); background: none;
+        color: var(--muted, #71717a);
+        font-size: calc(9px * var(--ui-font-scale, 1)); line-height: 1.5;
+        font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
       }
       .mux-cat-desc {
         margin-top: 2px;
@@ -8328,18 +8354,20 @@ const icons = {
   /* Cursor-following hint pill (single global element) */
   #mux-cursor-hint {
     position: fixed; z-index: 10001; pointer-events: none;
-    background: var(--bg-card, #1a1a1f);
-    color: var(--text, #e4e4e7);
+    background: var(--mux-surface-solid, var(--bg-card, #1a1a1f));
+    color: var(--muted, #a1a1aa);
     border: 1px solid var(--border, #2a2a30);
-    border-radius: 999px;
-    padding: 3px 8px;
-    font-size: calc(10px * var(--ui-font-scale, 1)); line-height: 1; letter-spacing: 0.02em;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.4);
-    opacity: 0; transform: translateY(-50%);
+    border-radius: var(--radius, 4px);
+    padding: 3px 7px;
+    font-family: var(--mux-font-ui, inherit);
+    font-size: calc(10.5px * var(--ui-font-scale, 1)); line-height: 1.2; letter-spacing: 0.02em;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+    opacity: 0;
     transition: opacity 0.1s;
     white-space: nowrap;
   }
-  #mux-cursor-hint.show { opacity: 0.95; }
+  #mux-cursor-hint.show { opacity: 1; }
+  #mux-cursor-hint .nm { color: var(--text, #e4e4e7); font-family: var(--font-mono, monospace); margin-bottom: 2px; max-width: 360px; overflow-wrap: anywhere; white-space: normal; }
 
   @media (max-width: 640px) {
     .mux-preview-fab { right: 6px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; }
@@ -8858,16 +8886,20 @@ const icons = {
     const isCoarse = window.matchMedia('(hover: none), (pointer: coarse)').matches;
     if (isCoarse) return; // mobile/touch: hover hint isn't useful
 
+    // File rows carry their full name here instead of a native title, so one styled tip shows (not two).
     const pill = document.createElement('div');
     pill.id = 'mux-cursor-hint';
-    pill.textContent = 'click: download · right-click: menu';
+    const pillName = document.createElement('div'); pillName.className = 'nm';
+    const pillAct = document.createElement('div'); pillAct.textContent = 'click: download \u00b7 right-click: menu';
+    pill.append(pillName, pillAct);
     document.body.appendChild(pill);
 
     let activeRow = null;
     function position(e){
-      // Place pill to the right of the cursor, vertically centered on it.
+      // Below-right of the cursor, starting under the hovered row so it never covers the row above.
       const x = e.clientX + 14;
-      const y = e.clientY;
+      const r = activeRow && activeRow.getBoundingClientRect();
+      const y = r ? r.bottom + 4 : e.clientY + 16;
       // Keep within viewport
       const maxX = window.innerWidth - pill.offsetWidth - 6;
       pill.style.left = Math.min(x, maxX) + 'px';
@@ -8878,6 +8910,8 @@ const icons = {
       if (row && row.dataset.isdir !== 'true') {
         if (activeRow !== row) {
           activeRow = row;
+          const it = row.querySelector('.file-item');
+          pillName.textContent = (it && it.dataset.full) || row.dataset.name || '';
           pill.classList.add('show');
         }
         position(e);
@@ -15116,20 +15150,24 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   .mux-rail-btn:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
   .mux-rail-btn.ghost { border-color: transparent; background: none; color: var(--muted); padding: 4px 6px; }
   .mux-rail-btn.ghost:hover { color: var(--text); background: rgba(var(--mux-tint-rgb), .06); }
-  .mux-rail-search { margin: 0 12px 10px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius, 6px); background: var(--mux-inset-bg);
-    color: var(--text); font: inherit; font-size: calc(12.5px * var(--ui-font-scale, 1)); }
-  .mux-rail-list { flex: 1; overflow-y: auto; padding: 0 6px 12px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+  .mux-rail-search { margin: 0 8px 10px; padding: 5px 3px 5px 4px; border-width: 0 0 1px; border-radius: 0; background: transparent; border: 1px solid var(--border); border-radius: var(--radius, 6px); background: var(--mux-inset-bg);
+    color: var(--text); font: inherit; font-size: calc(12.5px * var(--ui-font-scale, 1)); outline: none; }
+  .mux-rail-search::placeholder { color: var(--muted); font-style: italic; }
+  .mux-rail-search:focus { border-color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); }
+  .mux-rail-list { flex: 1; overflow-y: auto; padding: 0 0 12px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
   .mux-rail-list::-webkit-scrollbar { width: 8px; } .mux-rail-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
   .mux-rail-sec { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none; font: inherit; cursor: pointer; text-align: left;
-    padding: 12px 8px 4px; font-size: calc(10.5px * var(--ui-font-scale, 1)); color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
-  .mux-rail-sec .n { margin-left: auto; letter-spacing: 0; opacity: .7; }
-  .mux-rail-sec .c { display: inline-flex; transition: transform .15s; } .mux-rail-sec.shut .c { transform: rotate(-90deg); }
+    padding: 14px 12px 5px; font-size: calc(10.5px * var(--ui-font-scale, 1)); color: var(--muted); letter-spacing: .1em; text-transform: uppercase; }
+  .mux-rail-sec .n { margin-left: auto; letter-spacing: 0; opacity: .7; font-variant-numeric: tabular-nums; }
+  .mux-rail-sec .c { display: inline-flex; opacity: .6; transition: transform .15s; } .mux-rail-sec.shut .c { transform: rotate(-90deg); }
+  .mux-rail-sec .c svg { width: 12px; height: 12px; stroke-width: 1.5; }
   .mux-rail-sec:hover { color: var(--text); }
-  .mux-rail-row { position: relative; border-radius: var(--radius, 6px); }
+  .mux-rail-row { position: relative; }
   .mux-rail-row:hover, .mux-rail-row:focus-within { background: rgba(var(--mux-tint-rgb), .05); }
-  .mux-rail-row.current { background: rgba(var(--accent-rgb), .16); box-shadow: inset 3px 0 0 var(--accent); }
+  /* Current session: a 1px accent hairline inside the row, no filled block. */
+  .mux-rail-row.current { background: rgba(var(--accent-rgb), .07); box-shadow: inset 2px 0 0 var(--accent); }
   .mux-rail-item { display: block; width: 100%; text-align: left; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer;
-    padding: 6px 8px 6px 10px; border-radius: inherit; }
+    padding: 7px 12px; border-radius: inherit; }
   .mux-rail-item .t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
     font-size: calc(13px * var(--ui-font-scale, 1)); line-height: 1.35; }
   .mux-rail-item .d { display: flex; gap: 8px; margin-top: 2px; font-size: calc(11px * var(--ui-font-scale, 1)); color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -15389,7 +15427,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
       if (!groups[g]) return;
       var shut = !q && !!st.shut[g];
       var h = document.createElement('button'); h.type = 'button'; h.className = 'mux-rail-sec' + (shut ? ' shut' : '');
-      h.innerHTML = '<span class="c"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span><span></span><span class="n"></span>';
+      h.innerHTML = '<span class="c"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 10 12 15.5 17.5 10"/></svg></span><span></span><span class="n"></span>';
       h.children[1].textContent = g; h.children[2].textContent = groups[g].length;
       h.addEventListener('click', function(){ st.shut[g] = !st.shut[g]; save(); render(); });
       list.appendChild(h);

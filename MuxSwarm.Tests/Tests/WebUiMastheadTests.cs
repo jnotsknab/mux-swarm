@@ -51,4 +51,33 @@ public class WebUiMastheadTests
         Assert.Contains("body:has(.sidebar.open) .mux-preview-fab:not(.placed) { right: calc(var(--sidebar-width) + 10px); }", Html);
         Assert.Contains("body:has(.sidebar.open) .mux-preview-fab { opacity: 0; pointer-events: none; }", Html);   // phones: full-width sidebar
     }
+
+    [Fact]
+    public void SidebarLists_ShareOneInk_AndOneRhythm()
+    {
+        Assert.Contains("display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px;", Html);   // file rows
+        Assert.Contains(".file-item:hover .icon { color: var(--accent); }", Html);                                  // accent on hover only
+        Assert.DoesNotContain(".tag-json  {", Html);                                                                // no tinted kind pills
+        Assert.Contains("min-height: 32px;\n  box-sizing: border-box;\n  padding: 0 12px;", Html.Replace("\r\n", "\n")); // Tool Output rows
+        Assert.Contains(".mux-rail-row.current { background: rgba(var(--accent-rgb), .07); box-shadow: inset 2px 0 0 var(--accent); }", Html);
+        Assert.Contains("'<span class=\"diff-chevron\" aria-hidden=\"true\">' + icons.chevronRight + '</span>'", Html);  // hairline glyph, not a text caret
+    }
+
+    [Fact]
+    public void FileNames_TruncateInTheMiddle_SizesAndCountsAreTabular()
+    {
+        Assert.Contains("<span class=\"name\">${midName(item.name)}</span>", Html);
+        Assert.Contains("<span class=\"name\">${midName(e.name)}", Html);
+        Assert.Contains(".file-item .nm-b { flex: 0 0 auto; white-space: nowrap; }", Html);
+        Assert.Contains("min-width: 8ch; text-align: right; font-variant-numeric: tabular-nums;", Html);
+        Assert.Contains("flex: 0 0 auto; min-width: 4ch; text-align: right; white-space: nowrap;", Html);              // count never clips
+    }
+
+    [Fact]
+    public void FileTip_IsThemed_AndSitsBelowTheHoveredRow()
+    {
+        Assert.Contains("const y = r ? r.bottom + 4 : e.clientY + 16;", Html);
+        Assert.Contains("${item.isDir ? 'title' : 'data-full'}=\"${esc(item.name)}\"", Html);   // no native tooltip on file rows
+        Assert.Contains("background: var(--mux-surface-solid, var(--bg-card, #1a1a1f));", Html);
+    }
 }
