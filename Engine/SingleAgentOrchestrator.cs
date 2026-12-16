@@ -3203,16 +3203,9 @@ public static class SingleAgentOrchestrator
                     // Editable team board for the active taskboard team; a no-op hint off-team.
                     KanbanCommand.Run(metaCmd);
                 }
-                else if (metaCmd.Equals("/voice", StringComparison.OrdinalIgnoreCase)
-                      || metaCmd.StartsWith("/voice ", StringComparison.OrdinalIgnoreCase))
-                {
-                    // Voice dictation toggle (whisper.cpp). Session-agnostic app-wide mode; the
-                    // TUI compose caret becomes the live state dot while active.
-                    CliCmdUtils.HandleVoice(metaCmd);
-                }
                 else if (Speech.SpeechCommand.Matches(metaCmd))
                 {
-                    // Realtime voice (/speech live|off|status): app-wide like /voice; spoken requests arrive as typed lines.
+                    // Voice (/speech local|realtime|dictate|...): app-wide; spoken requests arrive as typed lines.
                     Speech.SpeechCommand.Run(metaCmd);
                 }
                 else if (metaCmd.Equals("/background", StringComparison.OrdinalIgnoreCase) || metaCmd.Equals("/bg", StringComparison.OrdinalIgnoreCase)

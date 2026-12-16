@@ -347,7 +347,7 @@ internal sealed partial class TuiDriver
     // stashed here and replayed through the normal edit path so nothing is dropped.
     private readonly Queue<ConsoleKeyInfo> _ungetq = new();
 
-    // --- /voice: transcripts + submit requests from the voice worker thread. Drained by the
+    // --- /speech dictate: transcripts + submit requests from the voice worker thread. Drained by the
     // input thread inside ReadLine's poll loop (active only while voice is on), so the line
     // editor is NEVER mutated cross-thread. The poll tick doubles as the animation clock for
     // the compose-field voice indicator (pulsing dot replaces the prompt caret).
@@ -3659,7 +3659,7 @@ internal sealed partial class TuiDriver
                         }
                         if (Voice.VoiceSession.IsActive)
                         {
-                            // /voice on: poll so the loop services transcript injects, voice-driven
+                            // dictation on: poll so the loop services transcript injects, voice-driven
                             // submits, and the indicator animation between keys (~30 fps).
                             bool changed = DrainVoice(out var submitted);
                             if (submitted is not null) return submitted;
@@ -3730,7 +3730,7 @@ internal sealed partial class TuiDriver
                 }
                 else if (Voice.VoiceSession.IsActive)
                 {
-                    // /voice on: poll instead of blocking so the loop can service transcript
+                    // dictation on: poll instead of blocking so the loop can service transcript
                     // injects, voice-driven submits, and the indicator animation between keys.
                     ConsoleKeyInfo? polled = null;
                     int frame = 0;
