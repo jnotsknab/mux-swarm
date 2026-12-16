@@ -50,7 +50,9 @@ internal sealed partial class TuiDriver
                 int outerW = Math.Max(1, _term.Width - 1), outerH = Math.Max(1, _term.Height);
                 var (width, height) = ViewFrame.Inner(outerW, outerH);
                 ViewFrame.Prepare(hits, outerW, outerH);
-                var rows = ViewFrame.Wrap(view.Render(width, height, hits), outerW, outerH).Select(TuiMarkup.ToAnsi).ToList();
+                var marked = ViewFrame.Wrap(view.Render(width, height, hits), outerW, outerH).ToList();
+                Speech.VoiceBridge.PanelShown("extensions", marked);
+                var rows = marked.Select(TuiMarkup.ToAnsi).ToList();
                 lock (MuxConsole.ConsoleLock) presenter.Present(rows);
                 if (!pump.TryTake(out var ev, 100)) continue;
                 if (width < ExtensionsPanelView.MinWidth || height < ExtensionsPanelView.MinHeight
@@ -109,6 +111,7 @@ internal sealed partial class TuiDriver
                 {
                     _frame.Invalidate();
                     _navActive = false;
+                    Speech.VoiceBridge.PanelClosed();
                     ConsoleInputPump.ModalActive = previousModal;
                     ConsoleInputPump.PromptActive = previousPrompt;
                 }

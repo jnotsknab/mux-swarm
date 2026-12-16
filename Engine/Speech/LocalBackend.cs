@@ -75,8 +75,8 @@ internal sealed class LocalBackend : ISpeechBackend
     /// <summary>Extra instruction for a text narrator (its words are spoken by a separate voice).</summary>
     internal const string NarratorNote =
         "Your replies are turned into speech by a text-to-speech voice: write exactly what should be said, as plain spoken " +
-        "sentences, never markdown, lists, code or emoji. The user's words reach you as transcribed speech and may contain " +
-        "recognition errors; ask if something is unclear.";
+        "sentences, never markdown, lists, code or emoji, and keep them short (every extra sentence is seconds of listening). " +
+        "The user's words reach you as transcribed speech and may contain recognition errors; ask if something is unclear.";
 
     public Task SendAudioAsync(ReadOnlyMemory<byte> pcm, CancellationToken ct)
     {

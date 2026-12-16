@@ -62,6 +62,12 @@ public sealed class SpeechConfig
     /// speak up without being asked. False: it only speaks when spoken to.</summary>
     [JsonPropertyName("progressUpdates")]
     public bool ProgressUpdates { get; set; } = true;
+
+    /// <summary>True (default): before a spoken request goes to the agent, the voice asks "Ready to send, or anything to
+    /// add?" so a pause mid-thought never sends half a request. Only requests for the agent (ask_agent) are held; small talk,
+    /// status, stop and answers to on-screen questions are not. False: requests are sent as soon as they are heard.</summary>
+    [JsonPropertyName("confirmBeforeSend")]
+    public bool ConfirmBeforeSend { get; set; } = true;
 }
 
 /// <summary>
