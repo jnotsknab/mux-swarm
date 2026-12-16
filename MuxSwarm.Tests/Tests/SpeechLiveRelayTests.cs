@@ -99,7 +99,7 @@ public sealed class SpeechLiveRelayTests : IAsyncLifetime
         Assert.Contains("\"item_id\":\"it\"", _provider.Expect("conversation.item.truncate"));
 
         // ask_agent -> agent -> function result back to the provider.
-        await _provider.SendAsync("""{"type":"response.function_call_arguments.done","call_id":"c1","name":"ask_agent","arguments":"{\"request\":\"what time is it\"}"}""");
+        await _provider.SendAsync("""{"type":"response.function_call_arguments.done","call_id":"c1","name":"ask_agent","arguments":"{\"request\":\"what time is it\",\"confirmed\":true}"}""");
         for (int i = 0; i < 100 && _agent.Submitted.IsEmpty; i++) await Task.Delay(20);
         Assert.Equal("what time is it", Assert.Single(_agent.Submitted));
         _agent.Answer("what time is it", "It is noon.");

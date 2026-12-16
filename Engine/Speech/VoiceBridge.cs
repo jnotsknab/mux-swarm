@@ -17,6 +17,8 @@ internal static class VoiceBridge
     private static readonly ConcurrentQueue<PromptAnswer> _answers = new();
     private static string? _turnGoal;
     private static DateTime _turnStart;
+    private static string? _panelTitle;
+    private static string? _panelText;
 
     /// <summary>A question on screen waiting for the user (ask_user, confirms, pickers).</summary>
     internal sealed record OpenQuestion(PromptModalView.Kind Kind, string Text, IReadOnlyList<string> Choices)
@@ -52,6 +54,93 @@ internal static class VoiceBridge
     }
 
     internal static void QuestionClosed() { lock (Gate) _question = null; }
+
+    /// <summary>Most characters of a panel's text kept for the voice model (it summarizes; the full view stays on screen).</summary>
+    internal const int MaxPanelChars = 2500;
+
+    /// <summary>
+    /// A full-screen panel (/resume, /history, /setmodel, /settings, /theme, /keybinds, /extensions, text panels) is showing
+    /// <paramref name="rows"/> (TUI markup). Called on every repaint, so the voice model always sees what is on screen now.
+    /// </summary>
+    internal static void PanelShown(string title, IEnumerable<string> rows)
+    {
+        // Plain text without the frame: box-drawing characters (U+2500-U+257F) become spaces, then lines are trimmed and
+        // blank ones dropped, so a border with a title ("History") keeps just the title.
+        var lines = rows.Select(r => new string(Tui.TuiMarkup.Plain(r).Select(c => c is >= '\u2500' and <= '\u257f' ? ' ' : c).ToArray()))
+            .Select(l => System.Text.RegularExpressions.Regex.Replace(l.Trim(' ', '|'), @"\s{3,}", "  "))
+            .Where(l => l.Length > 0);
+        var text = string.Join("\n", lines);
+        if (text.Length > MaxPanelChars) text = text[..MaxPanelChars] + "\n...";
+        lock (Gate) { _panelTitle = title; _panelText = text; }
+    }
+
+    internal static void PanelClosed() { lock (Gate) { _panelTitle = null; _panelText = null; } }
+
+    /// <summary>The panel on screen, or null.</summary>
+    internal static (string Title, string Text)? Panel { get { lock (Gate) return _panelTitle is null ? null : (_panelTitle, _panelText ?? ""); } }
+
+    /// <summary>Delivers a key to the open panel; tests replace it. Default: the live TUI input pump.</summary>
+    internal static Func<ConsoleKeyInfo, bool> SendKey = k =>
+    {
+        var pump = ConsoleInputPump.Current;
+        if (pump is null || pump.Disposed) return false;
+        pump.Enqueue(ConsoleInputPump.InputEvent.OfKey(k));
+        return true;
+    };
+
+    /// <summary>
+    /// Press keys in the open panel, as the user would: a space- or comma-separated list of key names (up, down, left,
+    /// right, enter, escape, tab, space, backspace, home, end, pageup, pagedown, delete), each optionally with "xN" to repeat
+    /// (<c>down x3</c>), and <c>type:some text</c> to type text (search boxes). Returns what was done, for the voice model.
+    /// </summary>
+    internal static string PanelKeys(string keys)
+    {
+        if (Panel is null) return "No panel is open. Use mux_status to see what is on screen, or run_command to open one (e.g. /resume).";
+        var plan = ParseKeys(keys, out var error);
+        if (error != null) return error;
+        if (plan.Count == 0) return "No keys given.";
+        foreach (var k in plan)
+            if (!SendKey(k)) return "Could not reach the panel (the terminal UI is not taking input).";
+        return $"Pressed {plan.Count} key(s). Call mux_status to see the panel now.";
+    }
+
+    /// <summary>Key names (and <c>type:</c> text) as console keys; <paramref name="error"/> names the first unknown key.</summary>
+    internal static List<ConsoleKeyInfo> ParseKeys(string keys, out string? error)
+    {
+        error = null;
+        var list = new List<ConsoleKeyInfo>();
+        var s = (keys ?? "").Trim();
+        int ti = s.IndexOf("type:", StringComparison.OrdinalIgnoreCase);
+        string? typed = null;
+        if (ti >= 0) { typed = s[(ti + 5)..]; s = s[..ti]; }
+        foreach (var raw in s.Split([' ', ',', ';'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var t = raw.Trim().ToLowerInvariant();
+            int times = 1;
+            // "x3" (or "*3", or a bare "3") after a key repeats that key; "down3"/"downx3" work too.
+            var rep = System.Text.RegularExpressions.Regex.Match(t, @"^[x\*]?(\d{1,2})$");
+            if (rep.Success && list.Count > 0) { for (int i = 1; i < Math.Clamp(int.Parse(rep.Groups[1].Value), 1, 50); i++) list.Add(list[^1]); continue; }
+            var m = System.Text.RegularExpressions.Regex.Match(t, @"^([a-z]+?)[x\*]?(\d{1,2})$");
+            if (m.Success) { t = m.Groups[1].Value; times = int.Parse(m.Groups[2].Value); }
+            ConsoleKeyInfo? key = t switch
+            {
+                "up" => K(ConsoleKey.UpArrow), "down" => K(ConsoleKey.DownArrow), "left" => K(ConsoleKey.LeftArrow), "right" => K(ConsoleKey.RightArrow),
+                "enter" or "return" or "open" or "select" => K(ConsoleKey.Enter, '\r'), "escape" or "esc" or "back" or "close" => K(ConsoleKey.Escape, '\x1b'),
+                "tab" => K(ConsoleKey.Tab, '\t'), "space" => K(ConsoleKey.Spacebar, ' '), "backspace" => K(ConsoleKey.Backspace, '\b'),
+                "home" => K(ConsoleKey.Home), "end" => K(ConsoleKey.End), "pageup" or "pgup" => K(ConsoleKey.PageUp),
+                "pagedown" or "pgdn" => K(ConsoleKey.PageDown), "delete" or "del" => K(ConsoleKey.Delete),
+                _ => null,
+            };
+            if (key is null) { error = $"Unknown key \"{raw}\". Use up, down, left, right, enter, escape, tab, space, backspace, home, end, pageup, pagedown, delete, or type:text."; return []; }
+            for (int i = 0; i < Math.Clamp(times, 1, 50); i++) list.Add(key.Value);
+        }
+        if (typed != null)
+            foreach (var c in typed.TrimStart())
+                list.Add(new ConsoleKeyInfo(c, char.IsAsciiLetter(c) ? (ConsoleKey)char.ToUpperInvariant(c) : c == ' ' ? ConsoleKey.Spacebar : 0, char.IsUpper(c), false, false));
+        return list;
+    }
+
+    private static ConsoleKeyInfo K(ConsoleKey k, char c = '\0') => new(c, k, false, false, false);
 
     internal static void TurnStarted(string goal)
     {
@@ -99,7 +188,10 @@ internal static class VoiceBridge
                 if (RecentTools.Count > 0) sb.Append($"Recent tools: {string.Join(", ", RecentTools)}. ");
             }
             else if (lead != null) sb.Append("Idle, waiting for a request. ");
-            if (_question != null) sb.Append($"Waiting for the user to answer: {Describe(_question)}");
+            if (_question != null) sb.Append($"Waiting for the user to answer: {Describe(_question)} ");
+            if (_panelTitle != null)
+                sb.Append($"The {_panelTitle} panel is open on screen (use panel_keys to move in it, enter to open, escape to close). " +
+                          $"It shows:\n{_panelText}");
         }
         return sb.ToString().Trim();
     }
@@ -219,7 +311,7 @@ internal static class VoiceBridge
     /// <summary>Reset (tests, session end).</summary>
     internal static void Reset()
     {
-        lock (Gate) { _question = null; _turnGoal = null; RecentTools.Clear(); }
+        lock (Gate) { _question = null; _turnGoal = null; _panelTitle = null; _panelText = null; RecentTools.Clear(); }
         while (_answers.TryDequeue(out _)) { }
     }
 }
