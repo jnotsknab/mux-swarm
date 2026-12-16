@@ -255,11 +255,11 @@ a whisper server, Kokoro-FastAPI, a Piper server, llama.cpp, Ollama) and hosted 
 | `narratorModel` | `""` | Narrator model. Empty = the lead agent's model on the active provider. |
 | `narratorEndpoint` / `narratorApiKeyEnvVar` | `""` | Optional OpenAI-compatible endpoint for the narrator (e.g. a local llama.cpp). Empty = the active provider. |
 | `narratorReasoning` | `"none"` | Narrator reasoning effort (`none`, `low`, `medium`, `high`, `default`). None keeps replies fast; thinking models otherwise add seconds before every reply. |
-| `endOfTurnMs` | `600` | Silence that ends your turn. Lower = snappier, higher = fewer cut-offs. |
+| `endOfTurnMs` | `1200` | Silence that ends your turn. Lower = snappier but cuts in on pauses mid-sentence, higher = fewer cut-offs. |
 | `vadThreshold` | `0.012` | Mic speech threshold (normalized RMS); raise it in a noisy room. |
 
-Measured on a desktop GPU with CPU-only speaches (faster-distil-whisper small + Kokoro) and a local 35B MoE narrator:
-about 2.3 s from the end of speech to the request reaching the agent, about 1.9 s from the agent's answer to the
+Measured on a desktop GPU with CPU-only speaches (faster-distil-whisper small + Kokoro) and a local 35B MoE narrator,
+with `endOfTurnMs` 600 (the default 1200 adds about 0.6 s): about 2.3 s from the end of speech to the request reaching the agent, about 1.9 s from the agent's answer to the
 first spoken audio. With the terminal on speakers there is no echo cancellation: use headphones or `duplex: false`.
 
 Audio: Windows (NAudio) and Linux (`arecord`/`aplay` from alsa-utils); macOS is not supported in the terminal yet.

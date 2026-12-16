@@ -122,9 +122,10 @@ public sealed class LocalSpeechConfig
     [JsonPropertyName("narratorReasoning")]
     public string NarratorReasoning { get; set; } = "none";
 
-    /// <summary>Silence (ms) that ends the user's turn. Lower = snappier, higher = fewer cut-offs mid-thought.</summary>
+    /// <summary>Silence (ms) that ends the user's turn. Lower = snappier, higher = fewer cut-offs mid-thought. The default
+    /// leaves room for a normal pause mid-sentence.</summary>
     [JsonPropertyName("endOfTurnMs")]
-    public int EndOfTurnMs { get; set; } = 600;
+    public int EndOfTurnMs { get; set; } = 1200;
 
     /// <summary>Mic speech threshold (normalized RMS). Raise it in a noisy room.</summary>
     [JsonPropertyName("vadThreshold")]
