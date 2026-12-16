@@ -8364,10 +8364,9 @@ const icons = {
     box-shadow: 0 2px 8px rgba(0,0,0,0.12);
     opacity: 0;
     transition: opacity 0.1s;
-    white-space: nowrap;
   }
   #mux-cursor-hint.show { opacity: 1; }
-  #mux-cursor-hint .nm { color: var(--text, #e4e4e7); font-family: var(--font-mono, monospace); margin-bottom: 2px; max-width: 360px; overflow-wrap: anywhere; white-space: normal; }
+  #mux-cursor-hint .nm { color: var(--text, #e4e4e7); font-family: var(--font-mono, monospace); margin-bottom: 2px; overflow-wrap: anywhere; }
 
   @media (max-width: 640px) {
     .mux-preview-fab { right: 6px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; }
@@ -8896,14 +8895,15 @@ const icons = {
 
     let activeRow = null;
     function position(e){
-      // Below-right of the cursor, starting under the hovered row so it never covers the row above.
-      const x = e.clientX + 14;
+      // Beside the file list, level with the hovered row: it covers no row (neither neighbour, nor the row itself).
       const r = activeRow && activeRow.getBoundingClientRect();
-      const y = r ? r.bottom + 4 : e.clientY + 16;
-      // Keep within viewport
-      const maxX = window.innerWidth - pill.offsetWidth - 6;
-      pill.style.left = Math.min(x, maxX) + 'px';
-      pill.style.top  = y + 'px';
+      const list = activeRow && (activeRow.closest('.sidebar') || activeRow).getBoundingClientRect();
+      if (!r || !list) return;
+      const room = list.left - 14;
+      pill.style.maxWidth = Math.max(160, Math.min(360, room)) + 'px';
+      const w = pill.offsetWidth, h = pill.offsetHeight;
+      pill.style.left = Math.max(6, list.left - 8 - w) + 'px';
+      pill.style.top  = Math.max(6, Math.min(r.top, window.innerHeight - h - 6)) + 'px';
     }
     document.addEventListener('pointermove', (e) => {
       const row = e.target.closest && e.target.closest('.file-item-container');
@@ -15150,7 +15150,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   .mux-rail-btn:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
   .mux-rail-btn.ghost { border-color: transparent; background: none; color: var(--muted); padding: 4px 6px; }
   .mux-rail-btn.ghost:hover { color: var(--text); background: rgba(var(--mux-tint-rgb), .06); }
-  .mux-rail-search { margin: 0 8px 10px; padding: 5px 3px 5px 4px; border-width: 0 0 1px; border-radius: 0; background: transparent; border: 1px solid var(--border); border-radius: var(--radius, 6px); background: var(--mux-inset-bg);
+  .mux-rail-search { margin: 0 8px 10px; padding: 5px 3px 5px 4px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent;
     color: var(--text); font: inherit; font-size: calc(12.5px * var(--ui-font-scale, 1)); outline: none; }
   .mux-rail-search::placeholder { color: var(--muted); font-style: italic; }
   .mux-rail-search:focus { border-color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); }

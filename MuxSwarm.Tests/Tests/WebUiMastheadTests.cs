@@ -71,12 +71,14 @@ public class WebUiMastheadTests
         Assert.Contains(".file-item .nm-b { flex: 0 0 auto; white-space: nowrap; }", Html);
         Assert.Contains("min-width: 8ch; text-align: right; font-variant-numeric: tabular-nums;", Html);
         Assert.Contains("flex: 0 0 auto; min-width: 4ch; text-align: right; white-space: nowrap;", Html);              // count never clips
+        Assert.Contains("border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent;", Html); // rail search: underline only
     }
 
     [Fact]
-    public void FileTip_IsThemed_AndSitsBelowTheHoveredRow()
+    public void FileTip_IsThemed_AndSitsBesideTheList()
     {
-        Assert.Contains("const y = r ? r.bottom + 4 : e.clientY + 16;", Html);
+        Assert.Contains("pill.style.left = Math.max(6, list.left - 8 - w) + 'px';", Html);              // beside the list: covers no row
+        Assert.Contains("pill.style.top  = Math.max(6, Math.min(r.top, window.innerHeight - h - 6)) + 'px';", Html);
         Assert.Contains("${item.isDir ? 'title' : 'data-full'}=\"${esc(item.name)}\"", Html);   // no native tooltip on file rows
         Assert.Contains("background: var(--mux-surface-solid, var(--bg-card, #1a1a1f));", Html);
     }
