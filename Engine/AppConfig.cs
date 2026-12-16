@@ -108,6 +108,10 @@ public class AppConfig
     [JsonPropertyName("lsp")]
     public Lsp.LspConfig Lsp { get; set; } = new();
 
+    /// <summary>Speech (<c>/speech</c>): realtime voice front end settings (see <see cref="Speech.SpeechConfig"/>). Absent = defaults.</summary>
+    [JsonPropertyName("speech")]
+    public Speech.SpeechConfig Speech { get; set; } = new();
+
 }
 
 /// <summary>
