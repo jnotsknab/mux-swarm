@@ -96,15 +96,120 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
 
     // ------------------------------------------------------------------ input
 
+    /// <summary>Pause between timed input steps (a drag's hold and moves); tests replace it to run instantly.</summary>
+    internal Action<int> SleepFn = Thread.Sleep;
+
     public void Perform(PuppetAction a, int sx, int sy, int sx2, int sy2)
     {
-        var batch = BuildInput(a, sx, sy, sx2, sy2, VirtualScreen());
-        if (batch.Length == 0) return;
-        uint sent = SendInputFn(batch);
-        if (sent != batch.Length) throw new InvalidOperationException($"Windows accepted {sent} of {batch.Length} input events (another app may be blocking input)");
+        var steps = BuildSteps(a, sx, sy, sx2, sy2, VirtualScreen());
+        bool buttonDown = false;
+        var held = a.Modifiers is { Length: > 0 } m ? ParseModifiers(m) : [];
+        try
+        {
+            foreach (var (events, pauseMs) in steps)
+            {
+                if (events.Length > 0)
+                {
+                    uint sent = SendInputFn(events);
+                    if (sent != events.Length) throw new InvalidOperationException($"Windows accepted {sent} of {events.Length} input events (another app may be blocking input)");
+                    foreach (var e in events)
+                        if (e.type == Win32.INPUT_MOUSE)
+                        {
+                            if ((e.U.mi.dwFlags & Win32.MOUSEEVENTF_LEFTDOWN) != 0) buttonDown = true;
+                            if ((e.U.mi.dwFlags & Win32.MOUSEEVENTF_LEFTUP) != 0) buttonDown = false;
+                        }
+                }
+                if (pauseMs > 0) SleepFn(pauseMs);
+            }
+        }
+        catch
+        {
+            // Never leave the button or a modifier stuck down if a timed sequence breaks off half way.
+            var release = new List<Win32.INPUT>();
+            if (buttonDown) release.Add(Mouse(0, 0, Win32.MOUSEEVENTF_LEFTUP, 0));
+            foreach (var mod in Enumerable.Reverse(held)) release.Add(Key(mod, 0, Win32.KEYEVENTF_KEYUP));
+            if (release.Count > 0) try { SendInputFn([.. release]); } catch { }
+            throw;
+        }
     }
 
-    /// <summary>The INPUT events for one action (pure: no side effects). Mouse uses absolute virtual-desk coordinates.</summary>
+    /// <summary>How long a drag holds the button before moving, and pauses between its moves (apps need both to see a drag).</summary>
+    internal const int DragHoldMs = 80, DragStepMs = 15, DragDropMs = 60;
+    /// <summary>Most moves a drag makes (the path is interpolated up to this many steps).</summary>
+    internal const int DragSteps = 12;
+
+    /// <summary>
+    /// The input for one action as timed steps (events, then a pause in ms). Only a drag is spread over time: move to the
+    /// start, press, hold, follow the path in small steps, pause, release. Apps with a drag threshold or hover (Explorer
+    /// file drop, tab bars, UWP title bars) ignore an instant press-jump-release. Held modifiers wrap the whole action.
+    /// </summary>
+    internal static IReadOnlyList<(Win32.INPUT[] Events, int PauseMs)> BuildSteps(PuppetAction a, int sx, int sy, int sx2, int sy2, ScreenRect virt)
+    {
+        var mods = a.Modifiers is { Length: > 0 } m ? ParseModifiers(m) : [];
+        var down = mods.Select(k => Key(k, 0, 0)).ToArray();
+        var up = Enumerable.Reverse(mods).Select(k => Key(k, 0, Win32.KEYEVENTF_KEYUP)).ToArray();
+        if (a.Kind != PuppetActionKind.Drag)
+            return [([.. down, .. BuildInput(a with { Modifiers = null }, sx, sy, sx2, sy2, virt), .. up], 0)];
+
+        var steps = new List<(Win32.INPUT[], int)>
+        {
+            ([Move(sx, sy, virt)], 0),
+            ([.. down, Mouse(0, 0, Win32.MOUSEEVENTF_LEFTDOWN, 0)], DragHoldMs),
+        };
+        foreach (var (px, py) in DragPath(sx, sy, a.ScreenVia, sx2, sy2))
+            steps.Add(([Move(px, py, virt)], DragStepMs));
+        steps[^1] = (steps[^1].Item1, DragDropMs);   // settle on the target before letting go (drop targets highlight on hover)
+        steps.Add(([Mouse(0, 0, Win32.MOUSEEVENTF_LEFTUP, 0), .. up], 0));
+        return steps;
+    }
+
+    /// <summary>
+    /// The points a drag moves through after pressing at (<paramref name="sx"/>,<paramref name="sy"/>): the path's points
+    /// with straight-line steps between them, at most <see cref="DragSteps"/> moves in total, always ending exactly at the
+    /// end point. The first step is small, so the press reliably crosses the system drag threshold early.
+    /// </summary>
+    internal static List<(int X, int Y)> DragPath(int sx, int sy, IReadOnlyList<(int X, int Y)>? via, int ex, int ey)
+    {
+        var corners = new List<(int X, int Y)> { (sx, sy) };
+        if (via is not null) corners.AddRange(via);
+        corners.Add((ex, ey));
+        double total = 0;
+        for (int i = 1; i < corners.Count; i++) total += Dist(corners[i - 1], corners[i]);
+        var pts = new List<(int X, int Y)>();
+        if (total < 1) { pts.Add((ex, ey)); return pts; }
+        // Nudge a few pixels toward the next corner first (crosses the drag threshold), then even steps along the path.
+        var first = corners[1];
+        double d0 = Dist(corners[0], first);
+        if (d0 >= 1)
+        {
+            double k = Math.Min(1.0, 6.0 / d0);
+            pts.Add(((int)Math.Round(sx + (first.X - sx) * k), (int)Math.Round(sy + (first.Y - sy) * k)));
+        }
+        int n = Math.Max(1, Math.Min(DragSteps - pts.Count, (int)Math.Ceiling(total / 8)));
+        for (int s = 1; s <= n; s++)
+        {
+            double target = total * s / n, walked = 0;
+            for (int i = 1; i < corners.Count; i++)
+            {
+                double seg = Dist(corners[i - 1], corners[i]);
+                if (walked + seg >= target || i == corners.Count - 1)
+                {
+                    double t = seg < 1e-9 ? 1 : Math.Clamp((target - walked) / seg, 0, 1);
+                    pts.Add(((int)Math.Round(corners[i - 1].X + (corners[i].X - corners[i - 1].X) * t),
+                             (int)Math.Round(corners[i - 1].Y + (corners[i].Y - corners[i - 1].Y) * t)));
+                    break;
+                }
+                walked += seg;
+            }
+        }
+        pts[^1] = (ex, ey);
+        return pts;
+    }
+
+    private static double Dist((int X, int Y) a, (int X, int Y) b) => Math.Sqrt((double)(a.X - b.X) * (a.X - b.X) + (double)(a.Y - b.Y) * (a.Y - b.Y));
+
+    /// <summary>The INPUT events for one action as a single instant burst (pure: no side effects). Mouse uses absolute
+    /// virtual-desk coordinates. A drag here is the untimed shape; <see cref="BuildSteps"/> is what <see cref="Perform"/> sends.</summary>
     internal static Win32.INPUT[] BuildInput(PuppetAction a, int sx, int sy, int sx2, int sy2, ScreenRect virt)
     {
         var list = new List<Win32.INPUT>();
@@ -129,9 +234,10 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
                 list.Add(Mouse(0, 0, Win32.MOUSEEVENTF_LEFTUP, 0));
                 break;
             case PuppetActionKind.Type:
-                foreach (char c in (a.Text ?? "").Replace("\r\n", "\n"))
+                // "\r\n", a lone "\r" and "\n" are all Enter (a raw CR character is ignored by many editors).
+                foreach (char c in (a.Text ?? "").Replace("\r\n", "\n").Replace('\r', '\n'))
                 {
-                    if (c == '\n') { list.AddRange(Vk(Win32.VK_RETURN)); continue; }
+                    if (c == '\n') { list.Add(Key(Win32.VK_RETURN, EnterScan, 0)); list.Add(Key(Win32.VK_RETURN, EnterScan, Win32.KEYEVENTF_KEYUP)); continue; }
                     list.Add(Key(0, c, Win32.KEYEVENTF_UNICODE));
                     list.Add(Key(0, c, Win32.KEYEVENTF_UNICODE | Win32.KEYEVENTF_KEYUP));
                 }
@@ -147,21 +253,28 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
         return [.. list];
     }
 
+    /// <summary>Hardware scan code of Enter (some editors read it from the key message).</summary>
+    private const int EnterScan = 0x1C;
+
+    /// <summary>Modifier names (<c>ctrl+shift</c>) as virtual keys. Throws on anything that is not a modifier.</summary>
+    internal static ushort[] ParseModifiers(string mods) =>
+        [.. mods.ToLowerInvariant().Replace(" ", "").Split('+', StringSplitOptions.RemoveEmptyEntries).Select(ModifierKey).Distinct()];
+
+    private static ushort ModifierKey(string p) => p switch
+    {
+        "ctrl" or "control" => Win32.VK_CONTROL,
+        "alt" or "option" => Win32.VK_MENU,
+        "shift" => Win32.VK_SHIFT,
+        "win" or "cmd" or "meta" or "super" => Win32.VK_LWIN,
+        _ => throw new ArgumentException($"'{p}' is not a modifier (ctrl, alt, shift, win)"),
+    };
+
     /// <summary>A combo like <c>ctrl+shift+s</c> as modifier VKs and the main VK. Throws on an unknown key name.</summary>
     internal static (ushort[] Mods, ushort Main) ParseCombo(string combo)
     {
         var parts = combo.ToLowerInvariant().Replace(" ", "").Split('+', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length == 0) throw new ArgumentException("no key given");
-        var mods = new List<ushort>();
-        foreach (var p in parts[..^1])
-            mods.Add(p switch
-            {
-                "ctrl" or "control" => Win32.VK_CONTROL,
-                "alt" or "option" => Win32.VK_MENU,
-                "shift" => Win32.VK_SHIFT,
-                "win" or "cmd" or "meta" or "super" => Win32.VK_LWIN,
-                _ => throw new ArgumentException($"'{p}' is not a modifier (ctrl, alt, shift, win)"),
-            });
+        var mods = parts[..^1].Select(ModifierKey).ToList();
         return ([.. mods.Distinct()], KeyCode(parts[^1]));
     }
 
@@ -176,14 +289,40 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
             "home" => 0x24, "end" => 0x23, "pageup" or "pgup" => 0x21, "pagedown" or "pgdn" => 0x22,
             "left" => 0x25, "up" => 0x26, "right" => 0x27, "down" => 0x28,
             "ctrl" or "control" => Win32.VK_CONTROL, "alt" => Win32.VK_MENU, "shift" => Win32.VK_SHIFT, "win" => Win32.VK_LWIN,
-            "-" or "minus" => 0xBD, "=" or "plus" => 0xBB, "," or "comma" => 0xBC, "." or "period" => 0xBE,
-            "/" => 0xBF, ";" => 0xBA, "'" => 0xDE, "[" => 0xDB, "]" => 0xDD, "\\" => 0xDC, "`" => 0xC0,
-            _ => throw new ArgumentException($"unknown key '{k}'"),
+            "-" or "minus" => 0xBD, "=" or "plus" or "equal" or "equals" => 0xBB, "," or "comma" => 0xBC, "." or "period" => 0xBE,
+            "/" or "slash" => 0xBF, ";" or "semicolon" => 0xBA, "'" or "quote" or "apostrophe" => 0xDE, "[" or "bracketleft" => 0xDB,
+            "]" or "bracketright" => 0xDD, "\\" or "backslash" => 0xDC, "`" or "backquote" or "grave" => 0xC0,
+            _ => NamedKey(k) ?? throw new ArgumentException($"unknown key '{k}'"),
+        };
+    }
+
+    /// <summary>Key names beyond the basics, matched without '_' and '-' (numpad_add = numpadadd): numpad keys, the
+    /// numpad operators, OEM keys and a few others (caps lock, print screen, menu, media volume).</summary>
+    private static ushort? NamedKey(string k)
+    {
+        var n = k.Replace("_", "").Replace("-", "");
+        if (n.StartsWith("numpad", StringComparison.Ordinal) && n.Length == 7 && char.IsAsciiDigit(n[6])) return (ushort)(0x60 + (n[6] - '0'));
+        if (n.StartsWith("num", StringComparison.Ordinal) && n.Length == 4 && char.IsAsciiDigit(n[3])) return (ushort)(0x60 + (n[3] - '0'));
+        return n switch
+        {
+            "add" or "numpadadd" or "numadd" or "numpadplus" => 0x6B,
+            "subtract" or "numpadsubtract" or "numsubtract" or "numpadminus" => 0x6D,
+            "multiply" or "numpadmultiply" or "nummultiply" or "asterisk" => 0x6A,
+            "divide" or "numpaddivide" or "numdivide" => 0x6F,
+            "decimal" or "numpaddecimal" or "numdecimal" or "numpadperiod" => 0x6E,
+            "numpadenter" or "numenter" => Win32.VK_RETURN,
+            "oemplus" => 0xBB, "oemminus" => 0xBD, "oemcomma" => 0xBC, "oemperiod" => 0xBE,
+            "oem1" => 0xBA, "oem2" => 0xBF, "oem3" => 0xC0, "oem4" => 0xDB, "oem5" => 0xDC, "oem6" => 0xDD, "oem7" => 0xDE, "oem8" => 0xDF, "oem102" => 0xE2,
+            "capslock" or "caps" => 0x14, "numlock" => 0x90, "scrolllock" => 0x91, "pause" or "break" => 0x13,
+            "printscreen" or "prtsc" or "print" => 0x2C, "menu" or "apps" or "contextmenu" => 0x5D,
+            "volumemute" or "mute" => 0xAD, "volumedown" => 0xAE, "volumeup" => 0xAF,
+            "medianext" => 0xB0, "mediaprev" or "mediaprevious" => 0xB1, "mediastop" => 0xB2, "mediaplaypause" or "playpause" => 0xB3,
+            _ => null,
         };
     }
 
     private static uint ExtendedFlag(ushort vk) =>
-        vk is 0x21 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x27 or 0x28 or 0x2D or 0x2E ? Win32.KEYEVENTF_EXTENDEDKEY : 0;
+        vk is 0x21 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x27 or 0x28 or 0x2D or 0x2E or 0x6F or 0x5D or 0x2C or 0x90 ? Win32.KEYEVENTF_EXTENDEDKEY : 0;
 
     private static Win32.INPUT Move(int sx, int sy, ScreenRect v)
     {
@@ -235,20 +374,63 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
     private readonly WindowsUiTree _tree = new();
     private readonly object _treeLock = new();
 
-    /// <summary>UI Automation elements of the window in front (read on the STA message-loop thread; empty on timeout).</summary>
+    /// <summary>
+    /// UI Automation elements of the window in front plus the pop-ups that belong to it (an open right-click or menu-bar
+    /// menu, the Start menu's panels): read on the STA message-loop thread. Popup menus are separate top-level windows, so
+    /// reading only the front window missed them. On timeout returns what was read so far (the front window first).
+    /// </summary>
     public IReadOnlyList<PuppetElement> Elements()
     {
         var hwnd = Win32.GetForegroundWindow();
         if (hwnd == IntPtr.Zero) return [];
+        var extra = PuppetUi.PopupsToRead(new PuppetWindow(hwnd.ToInt64(), PidOf(hwnd), ""), TopWindows())
+            .Select(h => new IntPtr(h)).ToList();
         lock (_treeLock)
         {
             if (_loopThreadId == 0) return [];
             var done = new TaskCompletionSource<IReadOnlyList<PuppetElement>>(TaskCreationOptions.RunContinuationsAsynchronously);
-            Volatile.Write(ref _treeWork, () => { try { done.TrySetResult(_tree.Read(hwnd)); } catch (Exception ex) { done.TrySetException(ex); } });
+            IReadOnlyList<PuppetElement>? partial = null;
+            Volatile.Write(ref _treeWork, () =>
+            {
+                try
+                {
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    var list = new List<PuppetElement>();
+                    // Pop-ups first: an open menu sits on top of the window, and its items are what the model wants.
+                    foreach (var h in extra)
+                    {
+                        if (sw.Elapsed > WindowsUiTree.Budget / 2) break;
+                        list.AddRange(_tree.Read(h));
+                        Volatile.Write(ref partial, list.ToList());
+                    }
+                    list.AddRange(_tree.Read(hwnd));
+                    done.TrySetResult(list);
+                }
+                catch (Exception ex) { done.TrySetException(ex); }
+            });
             Win32.PostThreadMessage(_loopThreadId, Win32.WM_APP_TREE, IntPtr.Zero, IntPtr.Zero);
-            try { return done.Task.Wait(WindowsUiTree.Budget + TimeSpan.FromMilliseconds(500)) ? done.Task.Result : []; }
-            catch { return []; }
+            try { return done.Task.Wait(WindowsUiTree.Budget + TimeSpan.FromMilliseconds(500)) ? done.Task.Result : Volatile.Read(ref partial) ?? []; }
+            catch { return Volatile.Read(ref partial) ?? []; }
         }
+    }
+
+    /// <summary>Visible top-level windows in z-order (topmost first) with the facts <see cref="PuppetUi.PopupsToRead"/> needs.</summary>
+    private static List<PuppetTopWindow> TopWindows()
+    {
+        var list = new List<PuppetTopWindow>();
+        Win32.EnumWindows((h, _) =>
+        {
+            if (list.Count >= 64) return false;
+            if (!Win32.IsWindowVisible(h)) return true;
+            if (!Win32.GetWindowRect(h, out var r) || r.Right <= r.Left || r.Bottom <= r.Top) return true;
+            var cls = new System.Text.StringBuilder(128);
+            Win32.GetClassName(h, cls, cls.Capacity);
+            long style = Win32.GetWindowLongPtr(h, Win32.GWL_STYLE).ToInt64(), ex = Win32.GetWindowLongPtr(h, Win32.GWL_EXSTYLE).ToInt64();
+            list.Add(new PuppetTopWindow(h.ToInt64(), PidOf(h), cls.ToString(), new ScreenRect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top),
+                (style & Win32.WS_POPUP) != 0, (ex & Win32.WS_EX_TOPMOST) != 0));
+            return true;
+        }, IntPtr.Zero);
+        return list;
     }
 
     private Action? _treeWork;   // read/cleared with Interlocked on the loop thread
@@ -440,6 +622,13 @@ internal static class Win32
     [DllImport("user32.dll")] public static extern bool InvalidateRect(IntPtr h, IntPtr rect, bool erase);
     [DllImport("gdi32.dll")] public static extern IntPtr CreateSolidBrush(uint color);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int max);
+    public delegate bool EnumWindowsProc(IntPtr h, IntPtr data);
+    public const int GWL_STYLE = -16, GWL_EXSTYLE = -20;
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc cb, IntPtr data);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int max);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
 
     public const int HALFTONE = 4;
     public const uint SRCCOPY = 0x00CC0020, CAPTUREBLT = 0x40000000;
