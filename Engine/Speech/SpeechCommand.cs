@@ -33,7 +33,7 @@ internal static class SpeechCommand
     }
 
     /// <summary>What a <c>/speech</c> line asks for.</summary>
-    internal enum Action { Status, Live, Off, Usage }
+    internal enum Action { Status, Live, Local, Realtime, Setup, Off, Usage }
 
     /// <summary>Parse the argument of a <c>/speech</c> line (<paramref name="mode"/> is what <c>on</c> means).</summary>
     internal static Action Parse(string input, string mode)
@@ -43,6 +43,9 @@ internal static class SpeechCommand
         {
             "" or "status" => Action.Status,
             "live" => Action.Live,
+            "local" => Action.Local,
+            "realtime" => Action.Realtime,
+            "setup" => Action.Setup,
             "on" => string.Equals(mode, "live", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(mode) ? Action.Live : Action.Usage,
             "off" or "stop" => Action.Off,
             _ => Action.Usage,
@@ -53,34 +56,83 @@ internal static class SpeechCommand
     internal static void Run(string input)
     {
         var cfg = App.Config.Speech ?? new SpeechConfig();
-        switch (Parse(input, cfg.Mode))
+        var action = Parse(input, cfg.Mode);
+        switch (action)
         {
             case Action.Off: MuxConsole.WriteInfo(Stop()); return;
             case Action.Status: MuxConsole.WriteInfo(Status(cfg)); return;
             case Action.Usage:
-                MuxConsole.WriteMuted("Usage: /speech live | /speech off | /speech status  (live = talk with Mux; a realtime voice model hands work to the agent)");
+                MuxConsole.WriteMuted("Usage: /speech local | realtime | live | setup | off | status  (local = your own speech-to-text, " +
+                                      "narrator and text-to-speech; realtime = a realtime voice model; live = the backend in your config)");
                 return;
         }
         if (!MuxConsole.IsTui)
         {
             MuxConsole.WriteWarning(MuxConsole.StdioMode
-                ? "/speech live runs in the terminal UI, not over --serve/--stdio."
-                : "/speech live needs the terminal UI (/tui).");
+                ? "/speech runs in the terminal UI, not over --serve/--stdio."
+                : "/speech needs the terminal UI (/tui).");
             return;
         }
-        MuxConsole.WriteInfo(Start(cfg));
+        if (ResolveStart(action, cfg, new ConsoleSpeechSetupPrompts(), m => MuxConsole.WriteMuted(m)) is { } start)
+            MuxConsole.WriteInfo(Start(start));
+    }
+
+    /// <summary>Saves the <c>speech</c> block after setup; tests replace it.</summary>
+    internal static Action<SpeechConfig> SaveSpeech = s => { App.Config.Speech = s; Common.SaveConfig(App.Config); };
+
+    /// <summary>
+    /// The config to start for <paramref name="action"/>, or null when nothing should start. <c>setup</c> (and
+    /// <c>local</c> while <c>speech.local</c> has no servers) runs <see cref="SpeechSetup"/> first and saves its result;
+    /// <c>local</c> / <c>realtime</c> pick the backend for this session without changing the saved one.
+    /// </summary>
+    internal static SpeechConfig? ResolveStart(Action action, SpeechConfig cfg, ISpeechSetupPrompts ui, Action<string> notice)
+    {
+        if (action == Action.Setup || (action == Action.Local && SpeechSetup.NeedsSetup(cfg)))
+        {
+            if (IsActive) { notice("[speech] stop voice first (/speech off), then run the setup."); return null; }
+            var saved = SpeechSetup.RunAsync(cfg, CurrentModel(), ui, notice, CancellationToken.None).GetAwaiter().GetResult();
+            if (saved is null) { notice("[speech] setup cancelled; nothing was changed."); return null; }
+            SaveSpeech(saved);
+            notice($"[speech] saved. {SpeechSetup.Summary(saved)}");
+            if (action == Action.Setup && !ui.Confirm("Start voice now?", true)) return null;
+            cfg = saved;
+            if (action == Action.Local && cfg.Backend != "local") return cfg;   // chose realtime during setup
+        }
+        if (action is Action.Local or Action.Realtime)
+        {
+            cfg = SpeechSetup.Copy(cfg);
+            cfg.Backend = action == Action.Local ? "local" : "realtime";
+        }
+        return cfg;
+    }
+
+    private static string? CurrentModel()
+    {
+        try
+        {
+            var models = Common.LoadAgentModels();
+            return SingleAgentOrchestrator.AgentDef?.Name is { } lead && models.TryGetValue(lead, out var m) ? m : models.Values.FirstOrDefault();
+        }
+        catch { return null; }
     }
 
     /// <summary>Status line: mode, model, provider, duplex, state and minutes.</summary>
     internal static string Status(SpeechConfig cfg)
     {
-        string prov = string.IsNullOrWhiteSpace(cfg.Provider) ? (App.ActiveProvider?.Name ?? "active provider") : cfg.Provider;
         string head = IsActive
             ? $"Speech: {State.ToString().ToLowerInvariant()} ({Uptime.Elapsed:mm\\:ss}){(_detail.Length > 0 ? " - " + _detail : "")}"
             : "Speech: off";
-        return $"{head}. Model {cfg.Model}, voice {(cfg.Voice.Length > 0 ? cfg.Voice : "default")}, provider {prov}, " +
-               $"{(cfg.Duplex ? "duplex (talk over Mux to interrupt)" : "half-duplex (mic muted while Mux speaks, no interrupting)")}. /speech live | off.";
+        string duplex = cfg.Duplex ? "duplex (talk over Mux to interrupt)" : "half-duplex (mic muted while Mux speaks, no interrupting)";
+        if (IsLocal(cfg))
+            return $"{head}. Backend local: {(SpeechSetup.NeedsSetup(cfg) ? "not set up yet (/speech local runs the setup)" : SpeechSetup.Summary(cfg))} " +
+                   $"{duplex}. /speech local | realtime | setup | off.";
+        string prov = !string.IsNullOrWhiteSpace(cfg.Endpoint) ? cfg.Endpoint
+            : string.IsNullOrWhiteSpace(cfg.Provider) ? (App.ActiveProvider?.Name ?? "active provider") : cfg.Provider;
+        return $"{head}. Backend realtime: model {cfg.Model}, voice {(cfg.Voice.Length > 0 ? cfg.Voice : "default")}, {prov}, " +
+               $"{duplex}. /speech local | realtime | setup | off.";
     }
+
+    private static bool IsLocal(SpeechConfig cfg) => string.Equals(cfg.Backend, "local", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Start the live session in the background. Returns a status line.</summary>
     internal static string Start(SpeechConfig cfg)
@@ -98,7 +150,9 @@ internal static class SpeechCommand
             _run = Task.Run(() => RunAsync(cfg, ct), CancellationToken.None);
         }
         MuxConsole.TuiRepaintSoon();
-        return $"Speech live: connecting to {cfg.Model}... Talk when the dot turns solid; /speech off to stop.";
+        return IsLocal(cfg)
+            ? "Speech local: starting your local voice pipeline... Talk when the dot turns solid; /speech off to stop."
+            : $"Speech live: connecting to {cfg.Model}... Talk when the dot turns solid; /speech off to stop.";
     }
 
     /// <summary>Stop the session. Returns a status line.</summary>
@@ -161,7 +215,13 @@ internal static class SpeechCommand
     /// </summary>
     internal static async Task<(ISpeechBackend Backend, string Name)> OpenBackendAsync(SpeechConfig cfg, CancellationToken ct)
     {
-        if (string.Equals(cfg.Backend, "local", StringComparison.OrdinalIgnoreCase)) return OpenLocal(cfg);
+        if (string.Equals(cfg.Backend, "local", StringComparison.OrdinalIgnoreCase))
+        {
+            // A server Mux runs: reuse it if any Mux already started it, else start it (one copy per machine).
+            if (SpeechServer.IsManaged(cfg.Local?.Server))
+                await SpeechServer.EnsureAsync(cfg.Local!, m => MuxConsole.WriteMuted(m), ct).ConfigureAwait(false);
+            return OpenLocal(cfg);
+        }
         if (!string.IsNullOrWhiteSpace(cfg.Backend) && !string.Equals(cfg.Backend, "realtime", StringComparison.OrdinalIgnoreCase))
             throw new RealtimeConnectException($"speech.backend '{cfg.Backend}' is not known. Use \"realtime\" or \"local\".");
         var target = await ResolveReadyTargetAsync(cfg, ct).ConfigureAwait(false);

@@ -105,7 +105,7 @@ internal static class TuiCommands
         new("/extensions reload", "Reload extensions from disk (same as /refresh for extensions)", Scope.Both),
         new("/detach",       "Detach this session to the background (re-attach with /attach)", Scope.SessionOnly),
         new("/voice",        "Voice dictation into the compose field (/voice [auto|off|vol <1-10>]) - TUI only", Scope.SessionOnly),
-        new("/speech",       "Voice: talk with Mux and control it by voice (/speech live|off|status) - TUI only", Scope.Both),
+        new("/speech",       "Voice: talk with Mux and control it by voice (/speech local|realtime|live|setup|off|status) - TUI only", Scope.Both),
         new("/unhide",       "Restore a hidden sub-agent to the viewport (/unhide <agent>; hide via \\ Agent View 'h')", Scope.SessionOnly),
         new("/qc",           "Quit the session loop", Scope.SessionOnly),
         new("/qm",           "Quit the session loop", Scope.SessionOnly),
