@@ -121,10 +121,10 @@ internal static class SpeechServer
             }
         }
 
-        var deadline = DateTime.UtcNow + StartTimeout;
+        var starting = Stopwatch.StartNew();
         while (!await IsUp(root, ct).ConfigureAwait(false))
         {
-            if (DateTime.UtcNow > deadline)
+            if (starting.Elapsed > StartTimeout)
                 throw new RealtimeConnectException($"The speech server did not answer on {root} in time. 'docker logs {ContainerName}' shows why.");
             await Task.Delay(1000, ct).ConfigureAwait(false);
         }
@@ -150,11 +150,12 @@ internal static class SpeechServer
     /// </summary>
     internal static async Task<IDisposable> AcquireLockAsync(string path, TimeSpan timeout, CancellationToken ct)
     {
-        var deadline = DateTime.UtcNow + timeout;
+        // Monotonic clock: the wall clock can jump (WSL and VMs resync it), which would end the wait early or late.
+        var waited = Stopwatch.StartNew();
         while (true)
         {
             try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && DateTime.UtcNow < deadline) { await Task.Delay(250, ct).ConfigureAwait(false); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && waited.Elapsed < timeout) { await Task.Delay(250, ct).ConfigureAwait(false); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             { throw new RealtimeConnectException("Another Mux is still setting up the speech server; try again in a moment."); }
         }
