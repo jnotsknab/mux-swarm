@@ -32,8 +32,11 @@ internal static class PuppetTools
             description: "Take a screenshot of the user's desktop (the area Puppet controls). Returns its size and the image. " + Guidance),
         AIFunctionFactory.Create(
             ([Description("Ordered actions (at most 16). Each is an object with \"type\" and its fields: " +
-                          "click / double_click / right_click / move {x, y} or {element: \"e3\"} (an id from the element list); type {text}; keypress {keys, e.g. \"ctrl+s\" or [\"ctrl\",\"s\"]}; " +
-                          "scroll {x, y, scroll_y (notches, positive = down)}; drag {path: [[x1,y1],[x2,y2]]} or {x, y, x2, y2}; " +
+                          "click / double_click / right_click / move {x, y} or {element: \"e3\"} (an id from the element list); type {text}; keypress {keys, e.g. \"ctrl+s\" or [\"ctrl\",\"s\"]; names: enter, tab, esc, arrows, f1-f24, plus, minus, " +
+                          "equal, numpad0-9, add, subtract, multiply, divide, decimal, oem_*}; " +
+                          "scroll {x, y, scroll_y (notches, positive = down)}; drag {path: [[x1,y1],...,[xn,yn]]} (every point is followed and " +
+                          "the button is held briefly first, like a person) or {x, y, x2, y2}; click / double_click / right_click / scroll / " +
+                          "drag also take \"keys\" to hold modifiers, e.g. \"ctrl\" (ctrl+scroll zooms) or [\"ctrl\",\"shift\"]; " +
                           "wait {ms}; wait_for {until: \"change\" | \"stable\", timeout_ms}. Optional \"reason\" on any action says why.")]
              JsonElement actions,
              CancellationToken cancellationToken = default) => Act(session(), actions, cancellationToken),
@@ -46,6 +49,15 @@ internal static class PuppetTools
     {
         if (s is null) return Text(NotOn);
         if (s.Stopped.IsCancellationRequested) return Text($"Puppet is stopped ({s.StopReason}).");
+        try { return ScreenshotCore(s, region); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return Text($"Could not take a screenshot: {ex.Message}. Try again in a moment.");
+        }
+    }
+
+    private static List<AIContent> ScreenshotCore(PuppetSession s, int[]? region)
+    {
         var f = s.Frame;
         if (region is { Length: 4 })
         {
@@ -76,11 +88,18 @@ internal static class PuppetTools
         {
             return Text($"Invalid actions: {ex.Message}. Nothing was done.");
         }
-        var r = s.ActBatch(parsed, ct);
+        PuppetBatchResult r;
+        try { r = s.ActBatch(parsed, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Never a bare "Function failed": say what broke. Some actions may have run, so look before acting again.
+            return Text($"Puppet hit an error: {ex.GetType().Name}: {ex.Message}. Some actions may have run; take a screenshot before acting again.");
+        }
+        if (r.Shot is not { } shot) return Text(r.Text());
         return new List<AIContent>
         {
-            new TextContent(r.Text() + $"\nScreenshot {r.Shot.Frame.FrameWidth}x{r.Shot.Frame.FrameHeight} px follows."),
-            PuppetImageClient.Screenshot(r.Shot.Image, r.Shot.MediaType),
+            new TextContent(r.Text() + $"\nScreenshot {shot.Frame.FrameWidth}x{shot.Frame.FrameHeight} px follows."),
+            PuppetImageClient.Screenshot(shot.Image, shot.MediaType),
         };
     }
 
@@ -150,17 +169,23 @@ internal static class PuppetTools
     private static PuppetAction Point(PuppetActionKind k, JsonElement a, string? reason)
     {
         // An element id (from the element view) stands in for coordinates; the session resolves it to its centre.
-        if (Str(a, "element") is { Length: > 0 } el) return new PuppetAction(k) { Element = el.Trim(), Reason = reason };
+        if (Str(a, "element") is { Length: > 0 } el) return new PuppetAction(k) { Element = el.Trim(), Reason = reason, Modifiers = Mods(a) };
         var (x, y) = XY(a);
-        return new PuppetAction(k) { X = x, Y = y, Reason = reason };
+        return new PuppetAction(k) { X = x, Y = y, Reason = reason, Modifiers = Mods(a) };
     }
 
     private static PuppetAction Drag(JsonElement a, string? reason)
     {
         if (a.TryGetProperty("path", out var path) && path.ValueKind == JsonValueKind.Array && path.GetArrayLength() >= 2)
         {
-            var p0 = Pair(path[0]); var p1 = Pair(path[path.GetArrayLength() - 1]);
-            return new PuppetAction(PuppetActionKind.Drag) { X = p0.X, Y = p0.Y, X2 = p1.X, Y2 = p1.Y, Reason = reason };
+            // Every point is kept: apps that need a real drag (file drop, tab reorder) follow the path between the ends.
+            var pts = path.EnumerateArray().Select(Pair).ToList();
+            return new PuppetAction(PuppetActionKind.Drag)
+            {
+                X = pts[0].X, Y = pts[0].Y, X2 = pts[^1].X, Y2 = pts[^1].Y,
+                Via = pts.Count > 2 ? pts.GetRange(1, pts.Count - 2) : null,
+                Reason = reason, Modifiers = Mods(a),
+            };
         }
         var (x, y) = XY(a);
         return new PuppetAction(PuppetActionKind.Drag)
@@ -168,8 +193,29 @@ internal static class PuppetTools
             X = x, Y = y,
             X2 = Int(a, "x2") ?? throw new FormatException("drag needs \"path\" or x2/y2"),
             Y2 = Int(a, "y2") ?? throw new FormatException("drag needs \"path\" or x2/y2"),
-            Reason = reason,
+            Reason = reason, Modifiers = Mods(a),
         };
+    }
+
+    private static readonly HashSet<string> ModifierNames = new(StringComparer.OrdinalIgnoreCase)
+        { "ctrl", "control", "alt", "option", "shift", "win", "cmd", "meta", "super" };
+
+    /// <summary>Modifier keys to hold during a mouse action: <c>keys</c> / <c>modifiers</c> / <c>hold</c> as <c>"ctrl"</c>,
+    /// <c>"ctrl+shift"</c> or <c>["ctrl","shift"]</c>; null when none. Anything else is rejected before input runs.</summary>
+    private static string? Mods(JsonElement a)
+    {
+        foreach (var name in new[] { "modifiers", "hold", "keys" })
+        {
+            if (!a.TryGetProperty(name, out var v)) continue;
+            var parts = v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().Select(e => (e.GetString() ?? "").Trim()).Where(p => p.Length > 0).ToList()
+                : v.ValueKind == JsonValueKind.String ? v.GetString()!.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList()
+                : [];
+            if (parts.Count == 0) continue;
+            foreach (var p in parts)
+                if (!ModifierNames.Contains(p)) throw new FormatException($"\"{p}\" is not a modifier key (ctrl, alt, shift, win)");
+            return string.Join("+", parts.Select(p => p.ToLowerInvariant()));
+        }
+        return null;
     }
 
     private static (int X, int Y) XY(JsonElement a)
