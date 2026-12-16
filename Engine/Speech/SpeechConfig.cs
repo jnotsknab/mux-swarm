@@ -70,6 +70,11 @@ public sealed class SpeechConfig
 /// </summary>
 public sealed class LocalSpeechConfig
 {
+    /// <summary>A speech server Mux runs for you (Docker): <c>speaches-cpu</c> or <c>speaches-cuda</c>, started on
+    /// <c>/speech local</c> if it is not already up and shared by every Mux process. Empty = you run your own servers.</summary>
+    [JsonPropertyName("server")]
+    public string Server { get; set; } = "";
+
     /// <summary>Speech to text: base URL of a server with <c>/audio/transcriptions</c> (e.g. <c>http://127.0.0.1:8000/v1</c>).</summary>
     [JsonPropertyName("sttEndpoint")]
     public string SttEndpoint { get; set; } = "";
