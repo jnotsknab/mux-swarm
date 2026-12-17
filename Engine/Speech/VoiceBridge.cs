@@ -109,18 +109,33 @@ internal static class VoiceBridge
         var plan = ParseKeys(keys, out var error);
         if (error != null) return error;
         if (plan.Count == 0) return "No keys given.";
-        // Enter or Escape can close the panel (or open another view). Keys after it would land wherever the user is next,
-        // e.g. the main input box, where text plus Enter runs as a prompt or a shell escape. So a call ends at the first
-        // Enter/Escape; the voice reads the new state with mux_status and calls again.
-        int end = plan.FindIndex(k => k.Key is ConsoleKey.Enter or ConsoleKey.Escape);
-        int dropped = end >= 0 ? plan.Count - end - 1 : 0;
-        if (end >= 0) plan = plan.GetRange(0, end + 1);
+        // One key at a time, and only while the SAME panel is still open: any key may close it (Enter, Escape, a typed
+        // "q" in a text panel, ...) or open another view, and a key sent after that would land wherever the user is next,
+        // e.g. the main input box, where text plus Enter runs as a prompt or a shell escape.
+        int sent = 0;
         foreach (var k in plan)
+        {
+            if (Panel is not { } now || now.Title != panel.Title) break;
             if (!SendKey(k)) return "Could not reach the panel (the terminal UI is not taking input).";
+            sent++;
+            WaitForPanel();
+        }
+        int dropped = plan.Count - sent;
         return dropped > 0
-            ? $"Pressed {plan.Count} key(s), up to the first enter/escape; {dropped} key(s) after it were not sent. Call mux_status, then send the rest if the same panel is still open."
-            : $"Pressed {plan.Count} key(s). Call mux_status to see the panel now.";
+            ? $"Pressed {sent} key(s); the panel closed or changed, so {dropped} key(s) after that were not sent. Call mux_status to see what is on screen now."
+            : $"Pressed {sent} key(s). Call mux_status to see the panel now.";
     }
+
+    /// <summary>After a key: wait until the panel loop took it (the input queue drained), so the next check sees whether
+    /// it closed the panel. Tests replace it (their SendKey is synchronous).</summary>
+    internal static Action WaitForPanel = () =>
+    {
+        var pump = ConsoleInputPump.Current;
+        if (pump is null) return;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (pump.PendingCount > 0 && sw.ElapsedMilliseconds < 1000) Thread.Sleep(5);
+        Thread.Sleep(30);   // the panel handles the key and repaints (or closes and reports PanelClosed)
+    };
 
     /// <summary>Key names (and <c>type:</c> text) as console keys; <paramref name="error"/> names the first unknown key.</summary>
     internal static List<ConsoleKeyInfo> ParseKeys(string keys, out string? error)

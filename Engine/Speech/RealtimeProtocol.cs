@@ -138,7 +138,7 @@ internal static class RealtimeProtocol
         Fn(PanelTool, "Press keys in the panel open on screen (for example the /resume or /history list, /setmodel, /settings, /theme), the way " +
                       "the user would with the keyboard: up, down, left, right, enter, escape, tab, space, backspace, home, end, pageup, " +
                       "pagedown, delete; \"down x3\" repeats; \"type:some words\" types into a search box. Check mux_status afterwards to read the panel.",
-            ("keys", "string", "Keys in order, separated by spaces; typed text runs to the next comma; a call ends at the first enter or escape, e.g. \"down x2 enter\" or \"type:release notes, enter\".")));
+            ("keys", "string", "Keys in order, separated by spaces; typed text runs to the next comma; a call ends as soon as the panel closes or changes, e.g. \"down x2 enter\" or \"type:release notes, enter\".")));
 
     private static JsonObject Fn(string name, string description, params (string Name, string Type, string Description)[] args)
     {
