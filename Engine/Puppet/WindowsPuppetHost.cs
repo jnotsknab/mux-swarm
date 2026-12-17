@@ -51,6 +51,7 @@ internal sealed class WindowsPuppetHost : IPuppetHost
     {
         get
         {
+            using var _ = PhysicalPixels.Enter();
             var list = new List<(ScreenRect R, bool Primary)>();
             Win32.EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr h, IntPtr _, ref Win32.RECT _, IntPtr _) =>
             {
@@ -64,7 +65,11 @@ internal sealed class WindowsPuppetHost : IPuppetHost
         }
     }
 
-    public PuppetPixels Capture(PuppetFrame frame) => new(CaptureBgra(frame), frame.FrameWidth, frame.FrameHeight);
+    public PuppetPixels Capture(PuppetFrame frame)
+    {
+        using var _ = PhysicalPixels.Enter();
+        return new(CaptureBgra(frame), frame.FrameWidth, frame.FrameHeight);
+    }
 
     /// <summary>The area of <paramref name="frame"/> scaled to the frame size, as top-down 32-bit BGRA rows.</summary>
     internal static byte[] CaptureBgra(PuppetFrame frame)
@@ -98,6 +103,7 @@ internal sealed class WindowsPuppetHost : IPuppetHost
 
     public void Perform(PuppetAction a, int sx, int sy, int sx2, int sy2)
     {
+        using var _ = PhysicalPixels.Enter();
         var batch = BuildInput(a, sx, sy, sx2, sy2, VirtualScreen());
         if (batch.Length == 0) return;
         uint sent = SendInputFn(batch);
@@ -249,19 +255,29 @@ internal sealed class WindowsPuppetHost : IPuppetHost
         return (int)pid;
     }
 
-    /// <summary>Mux and its ancestors (the terminal it runs in, e.g. a console host or terminal app), up to 6 levels.</summary>
+    /// <summary>Mux and its ancestors (the terminal or multiplexer app it runs in), up to 10 levels. The walk stops at the
+    /// desktop shell (explorer: it owns the taskbar and desktop, which must stay usable) and at a "parent" that started
+    /// after its child (the real parent exited and its id was reused by an unrelated process).</summary>
     private static HashSet<int> MuxProcessTree()
     {
-        var set = new HashSet<int> { Environment.ProcessId };
-        int pid = Environment.ProcessId;
-        for (int i = 0; i < 6 && Win32.ParentPid(pid) is int parent && parent > 4; i++)
-        {
-            set.Add(parent);
-            pid = parent;
-        }
+        var set = MuxProcessTree(Environment.ProcessId, PidOf(Win32.GetShellWindow()), Win32.ParentPid, Win32.StartTime);
         // The console window of a classic console host belongs to conhost/OpenConsole, not to Mux: add its owner.
         var con = Win32.GetConsoleWindow();
         if (con != IntPtr.Zero) set.Add(PidOf(con));
+        return set;
+    }
+
+    /// <summary>The ancestor walk with its OS lookups passed in (tests use fakes).</summary>
+    internal static HashSet<int> MuxProcessTree(int self, int shell, Func<int, int?> parentOf, Func<int, long?> startOf)
+    {
+        var set = new HashSet<int> { self };
+        int pid = self;
+        for (int i = 0; i < 10 && parentOf(pid) is int parent && parent > 4 && parent != shell; i++)
+        {
+            if (startOf(parent) is long ps && startOf(pid) is long cs && ps > cs) break;   // reused id: not our ancestor
+            set.Add(parent);
+            pid = parent;
+        }
         return set;
     }
 
@@ -272,6 +288,7 @@ internal sealed class WindowsPuppetHost : IPuppetHost
         try
         {
             _loopThreadId = Win32.GetCurrentThreadId();
+            PhysicalPixels.Enter();   // the loop thread (border windows) stays per-monitor DPI aware for its life
             if (_hooks)
             {
                 var (mods, vk) = ParseCombo(_hotkey);
@@ -355,6 +372,23 @@ internal sealed class WindowsPuppetHost : IPuppetHost
         _loop.Join(TimeSpan.FromSeconds(2));
         _ready.Dispose();
     }
+}
+
+/// <summary>
+/// Makes the calling thread per-monitor DPI aware for a scope, so monitor rectangles, capture and injected input all use
+/// physical pixels. Without it a console process (no DPI manifest) gets scaled coordinates on 125%/150% displays while a
+/// screen DC copies physical pixels: screenshots come out cropped and clicks land off target. Thread-scoped, so the rest
+/// of Mux is unaffected; dispose restores the previous context.
+/// </summary>
+[SupportedOSPlatform("windows")]
+internal readonly struct PhysicalPixels : IDisposable
+{
+    private readonly IntPtr _previous;
+    private PhysicalPixels(IntPtr previous) => _previous = previous;
+
+    public static PhysicalPixels Enter() => new(Win32.SetThreadDpi(Win32.PerMonitorAwareV2));
+
+    public void Dispose() { if (_previous != IntPtr.Zero) Win32.SetThreadDpi(_previous); }
 }
 
 /// <summary>Win32 declarations used by <see cref="WindowsPuppetHost"/>.</summary>
@@ -452,6 +486,29 @@ internal static class Win32
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool Process32FirstW(IntPtr snap, ref PROCESSENTRY32 e);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool Process32NextW(IntPtr snap, ref PROCESSENTRY32 e);
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
+
+    [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll")] private static extern bool GetProcessTimes(IntPtr h, out long creation, out long exit, out long kernel, out long user);
+    [DllImport("user32.dll")] public static extern IntPtr GetShellWindow();
+    [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+
+    /// <summary>DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2.</summary>
+    public static readonly IntPtr PerMonitorAwareV2 = new(-4);
+
+    /// <summary>Sets this thread's DPI awareness; returns the previous context (zero when unsupported or refused).</summary>
+    public static IntPtr SetThreadDpi(IntPtr context)
+    {
+        try { return SetThreadDpiAwarenessContext(context); } catch (EntryPointNotFoundException) { return IntPtr.Zero; }
+    }
+
+    /// <summary>Creation time of <paramref name="pid"/> (FILETIME ticks), or null when it cannot be read.</summary>
+    public static long? StartTime(int pid)
+    {
+        IntPtr h = OpenProcess(0x1000, false, pid);   // PROCESS_QUERY_LIMITED_INFORMATION
+        if (h == IntPtr.Zero) return null;
+        try { return GetProcessTimes(h, out long c, out _, out _, out _) ? c : null; }
+        finally { CloseHandle(h); }
+    }
 
     /// <summary>Parent process id of <paramref name="pid"/>, or null.</summary>
     public static int? ParentPid(int pid)

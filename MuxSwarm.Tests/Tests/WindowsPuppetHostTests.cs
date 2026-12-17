@@ -115,6 +115,36 @@ public sealed class WindowsPuppetHostTests
     }
 
     [Fact]
+    public void MuxProcessTree_StopsAtTheShell_AndAtAReusedParentId()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        // self 100 -> terminal 50 -> shell 10 (explorer) -> 4: explorer and above are not Mux.
+        var parents = new Dictionary<int, int> { [100] = 50, [50] = 10, [10] = 8, [8] = 4 };
+        var starts = new Dictionary<int, long> { [100] = 300, [50] = 200, [10] = 100, [8] = 50 };
+        var set = WindowsPuppetHost.MuxProcessTree(100, shell: 10, p => parents.TryGetValue(p, out var x) ? x : null, p => starts.TryGetValue(p, out var t) ? t : null);
+        Assert.Equal(new HashSet<int> { 100, 50 }, set);
+
+        // The terminal's recorded parent 70 exited and its id now belongs to an app started later: stop there.
+        parents = new() { [100] = 50, [50] = 70, [70] = 60 };
+        starts = new() { [100] = 300, [50] = 200, [70] = 900, [60] = 10 };
+        set = WindowsPuppetHost.MuxProcessTree(100, shell: 1, p => parents.TryGetValue(p, out var x) ? x : null, p => starts.TryGetValue(p, out var t) ? t : null);
+        Assert.Equal(new HashSet<int> { 100, 50 }, set);
+    }
+
+    [Fact]
+    public void PhysicalPixels_MakesTheThreadPerMonitorAware_ThenRestores()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var before = GetAwarenessFromDpiAwarenessContext(GetThreadDpiAwarenessContext());
+        using (PhysicalPixels.Enter())
+            Assert.Equal(2, GetAwarenessFromDpiAwarenessContext(GetThreadDpiAwarenessContext()));   // DPI_AWARENESS_PER_MONITOR_AWARE
+        Assert.Equal(before, GetAwarenessFromDpiAwarenessContext(GetThreadDpiAwarenessContext()));
+    }
+
+    [DllImport("user32.dll")] private static extern IntPtr GetThreadDpiAwarenessContext();
+    [DllImport("user32.dll")] private static extern int GetAwarenessFromDpiAwarenessContext(IntPtr ctx);
+
+    [Fact]
     public void Host_MonitorsCaptureAndFacts()
     {
         if (!OperatingSystem.IsWindows()) return;
