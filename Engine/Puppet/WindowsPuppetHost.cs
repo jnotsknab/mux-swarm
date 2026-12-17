@@ -145,8 +145,11 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
         }
         catch
         {
-            // Never leave the button or a modifier stuck down if a timed sequence breaks off half way.
+            // Never leave the button or a modifier stuck down if a timed sequence breaks off half way. A drag stopped part way
+            // is cancelled first (Esc while the button is down cancels Windows drag-and-drop and most in-app drags), so the
+            // release does not drop the item wherever the pointer happens to be.
             var release = new List<Win32.INPUT>();
+            if (buttonDown) release.AddRange([Key(0x1B, 0, 0), Key(0x1B, 0, Win32.KEYEVENTF_KEYUP)]);
             if (buttonDown) release.Add(Mouse(0, 0, Win32.MOUSEEVENTF_LEFTUP, 0));
             foreach (var mod in Enumerable.Reverse(held)) release.Add(Key(mod, 0, Win32.KEYEVENTF_KEYUP));
             if (release.Count > 0) try { SendInputFn([.. release]); } catch { }
@@ -227,7 +230,7 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
         for (int i = 1; i < corners.Count; i++) total += Dist(corners[i - 1], corners[i]);
         var pts = new List<(int X, int Y)>();
         if (total < 1) { pts.Add((ex, ey)); return pts; }
-        // Nudge a few pixels toward the next corner first (crosses the drag threshold), then even steps along the path.
+        // Nudge a few pixels toward the next corner first (crosses the drag threshold).
         var first = corners[1];
         double d0 = Dist(corners[0], first);
         if (d0 >= 1)
@@ -235,24 +238,22 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
             double k = Math.Min(1.0, 6.0 / d0);
             pts.Add(((int)Math.Round(sx + (first.X - sx) * k), (int)Math.Round(sy + (first.Y - sy) * k)));
         }
-        int n = Math.Max(1, Math.Min(DragSteps - pts.Count, (int)Math.Ceiling(total / 8)));
-        for (int s = 1; s <= n; s++)
+        // Every via point and the end are landed on exactly (they mark the targets the pointer must pass over); the
+        // remaining step budget is shared out per segment by length, at most one step per 8 px.
+        int segments = corners.Count - 1;
+        int spare = Math.Max(0, DragSteps - pts.Count - segments);
+        for (int i = 1; i < corners.Count; i++)
         {
-            double target = total * s / n, walked = 0;
-            for (int i = 1; i < corners.Count; i++)
+            var (a, b) = (corners[i - 1], corners[i]);
+            double seg = Dist(a, b);
+            int extra = total < 1e-9 ? 0 : Math.Min((int)Math.Floor(spare * seg / total), (int)Math.Ceiling(seg / 8) - 1);
+            for (int s = 1; s <= Math.Max(0, extra); s++)
             {
-                double seg = Dist(corners[i - 1], corners[i]);
-                if (walked + seg >= target || i == corners.Count - 1)
-                {
-                    double t = seg < 1e-9 ? 1 : Math.Clamp((target - walked) / seg, 0, 1);
-                    pts.Add(((int)Math.Round(corners[i - 1].X + (corners[i].X - corners[i - 1].X) * t),
-                             (int)Math.Round(corners[i - 1].Y + (corners[i].Y - corners[i - 1].Y) * t)));
-                    break;
-                }
-                walked += seg;
+                double t = (double)s / (extra + 1);
+                pts.Add(((int)Math.Round(a.X + (b.X - a.X) * t), (int)Math.Round(a.Y + (b.Y - a.Y) * t)));
             }
+            pts.Add(b);
         }
-        pts[^1] = (ex, ey);
         return pts;
     }
 
