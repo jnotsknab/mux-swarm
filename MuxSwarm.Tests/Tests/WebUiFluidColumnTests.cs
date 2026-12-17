@@ -2,7 +2,7 @@
 
 namespace MuxSwarm.Tests.Tests;
 
-/// <summary>Broadsheet reading column grows with the window instead of a fixed 760px.</summary>
+/// <summary>Gazette reading column grows with the window instead of a fixed 760px.</summary>
 public class WebUiFluidColumnTests
 {
     private static readonly string Html = File.ReadAllText(Path.Combine(RepoRoot(), "Runtime", "mux-web-app", "index.html"));
@@ -15,7 +15,7 @@ public class WebUiFluidColumnTests
     }
 
     [Fact]
-    public void Broadsheet_ColumnIsFluid_AndCapped()
+    public void Gazette_ColumnIsFluid_AndCapped()
     {
         Assert.Contains("--mux-content-max: clamp(760px, 62vw, calc(1180px * var(--ui-font-scale, 1)));", Html);
         Assert.DoesNotContain("--mux-content-max: 760px;", Html);

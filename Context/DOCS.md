@@ -1877,13 +1877,14 @@ run a turn, a **context gauge** (tokens until auto-compact, from `/api/status`) 
 **Actions** menu (Compact, Undo, Retry, Copy last reply, Wipe with a confirm). The chevron at the left of the controls
 collapses the composer to a slim bar (`/` or Ctrl+Shift+Space reopens it; it also reopens when the agent asks a question).
 
-**Default theme: Broadsheet.** New installs (and Settings > Reset) open in Broadsheet: a 760px centered reading column,
+**Default theme: Gazette.** New installs (and Settings > Reset) open in Gazette: a 760px centered reading column,
 the bundled Newsreader serif for all text (`--font-serif`; change it under Settings > Typography > Reading font; code,
 diffs and tool output stay monospace), square 3px corners and hairline rules, and a stacked composer (full-width input,
 controls below), with Paper (light) and Ink (dark) variants that follow the system scheme. Every other built-in preset
-uses the same layout with its own palette (Matrix keeps monospace type): the rules key on `html[data-mux-style="broadsheet"]`,
+uses the same layout with its own palette (Matrix keeps monospace type): the rules key on `html[data-mux-style="gazette"]`,
 which the web UI sets for built-ins. **Classic** (id `zinc`, so a saved choice keeps working) and extension themes keep the
-original layout (`data-mux-style="classic"`). A theme already picked in the browser is kept.
+original layout (`data-mux-style="classic"`). A theme already picked in the browser is kept; the old id `broadsheet` (the
+earlier name of Gazette) still loads as Gazette.
 
 **Hooks** (stable contract; class names are not): `data-mux="header | header-actions | transcript |
 msg-user | msg-agent | prose | tool | event | thinking | composer | composer-input | composer-actions |

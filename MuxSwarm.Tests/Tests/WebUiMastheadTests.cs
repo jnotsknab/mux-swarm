@@ -4,8 +4,8 @@ using Xunit;
 namespace MuxSwarm.Tests.Tests;
 
 /// <summary>
-/// Web UI line icons and the Broadsheet masthead: one hairline icon set that keeps every data-icon name,
-/// a masthead scoped to the Broadsheet layout, and the preview button kept clear of the open file sidebar.
+/// Web UI line icons and the Gazette masthead: one hairline icon set that keeps every data-icon name,
+/// a masthead scoped to the Gazette layout, and the preview button kept clear of the open file sidebar.
 /// </summary>
 public class WebUiMastheadTests
 {
@@ -38,9 +38,9 @@ public class WebUiMastheadTests
     }
 
     [Fact]
-    public void Masthead_IsScopedToTheBroadsheetLayout()
+    public void Masthead_IsScopedToTheGazetteLayout()
     {
-        Assert.Contains("html[data-mux-style=\"broadsheet\"] [data-mux=\"header\"] { border-bottom: 3px double", Html);
+        Assert.Contains("html[data-mux-style=\"gazette\"] [data-mux=\"header\"] { border-bottom: 3px double", Html);
         Assert.Contains("font-variant-caps: all-small-caps;", Html);
         Assert.DoesNotContain("html[data-mux-style=\"classic\"] [data-mux=\"header\"]", Html);   // Classic keeps its bar
     }

@@ -2684,13 +2684,13 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
 }
 </style>
 <style>
-/* ── Broadsheet layout: the default theme's look, shared by every built-in preset except Classic
+/* ── Gazette layout: the default theme's look, shared by every built-in preset except Classic
    (applyThemeState sets data-mux-style; Classic and extension themes keep the original layout). Centered
    reading column, the reading serif for all text (code stays mono), square-cornered chrome with hairline
    rules, a stacked composer. Each preset only brings its palette. Tokens first, then rules tokens cannot
    express. ── */
 @layer mux.theme {
-  html[data-mux-style="broadsheet"] {
+  html[data-mux-style="gazette"] {
     --font-sans: var(--font-serif);
     --mux-font-ui: var(--font-serif);
     --mux-font-prose: var(--font-serif);
@@ -2712,16 +2712,16 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
     --mux-header-border: var(--border);
     --composer-opacity: 1;
   }
-  html[data-mux-style="broadsheet"][data-mux-scheme="light"] {
+  html[data-mux-style="gazette"][data-mux-scheme="light"] {
     --mux-composer-shadow: 0 1px 0 var(--border), 0 8px 24px rgba(20, 24, 32, 0.07);
   }
   /* Matrix keeps its terminal type. */
-  html[data-mux-style="broadsheet"][data-mux-theme="matrix"] {
+  html[data-mux-style="gazette"][data-mux-theme="matrix"] {
     --font-sans: var(--font-mono); --mux-font-ui: var(--font-mono); --mux-font-prose: var(--font-mono);
   }
 }
 @layer mux.base {
-  html[data-mux-style="broadsheet"] [data-mux="composer"] {
+  html[data-mux-style="gazette"] [data-mux="composer"] {
     left: 50%; right: auto; transform: translateX(-50%);
     width: min(calc(var(--mux-content-max) + 160px), calc(100% - 48px - var(--composer-left-inset, 0px) - var(--composer-right-inset, 0px)));
     /* The side rail and docked panel can squeeze the column to nothing; keep a usable composer. */
@@ -2733,81 +2733,81 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
   }
   /* Controls stay inside the box: they wrap to a second line instead of spilling past the edge,
      and the pickers give up width first (their labels truncate). */
-  html[data-mux-style="broadsheet"] .input-area .btn-group { align-self: stretch; flex-wrap: wrap; min-width: 0; row-gap: 6px; }
-  html[data-mux-style="broadsheet"] .input-area :is(.session-btn, .model-btn) { flex: 0 1 auto; min-width: 72px; }
-  html[data-mux-style="broadsheet"] .input-area .btn-group > * { flex-shrink: 0; }
-  html[data-mux-style="broadsheet"] .input-area .btn-group > :is(.session-btn, .model-btn) { flex-shrink: 1; }
-  html[data-mux-style="broadsheet"] .input-area .send-btn { margin-left: auto; }
-  html[data-mux-style="broadsheet"] .output { padding-bottom: 140px; }
+  html[data-mux-style="gazette"] .input-area .btn-group { align-self: stretch; flex-wrap: wrap; min-width: 0; row-gap: 6px; }
+  html[data-mux-style="gazette"] .input-area :is(.session-btn, .model-btn) { flex: 0 1 auto; min-width: 72px; }
+  html[data-mux-style="gazette"] .input-area .btn-group > * { flex-shrink: 0; }
+  html[data-mux-style="gazette"] .input-area .btn-group > :is(.session-btn, .model-btn) { flex-shrink: 1; }
+  html[data-mux-style="gazette"] .input-area .send-btn { margin-left: auto; }
+  html[data-mux-style="gazette"] .output { padding-bottom: 140px; }
   /* Chrome that hard-codes the mono stack reads in the UI font too; code, diffs and tool output stay mono. */
-  html[data-mux-style="broadsheet"] :is(.input-area textarea, .send-btn, .session-btn, .model-btn, .cmd-palette, .agent-badge, .msg-time) {
+  html[data-mux-style="gazette"] :is(.input-area textarea, .send-btn, .session-btn, .model-btn, .cmd-palette, .agent-badge, .msg-time) {
     font-family: var(--mux-font-ui);
   }
-  html[data-mux-style="broadsheet"] .stream-block { padding: 6px 4px; }
-  html[data-mux-style="broadsheet"] .stream-block :is(h1, h2, h3, h4) {
+  html[data-mux-style="gazette"] .stream-block { padding: 6px 4px; }
+  html[data-mux-style="gazette"] .stream-block :is(h1, h2, h3, h4) {
     font-family: var(--font-serif); font-weight: 600; color: var(--text); letter-spacing: -0.005em;
   }
-  html[data-mux-style="broadsheet"] .stream-block :is(h1, h2) { border-bottom: 1px solid var(--border); }
-  html[data-mux-style="broadsheet"] .stream-block code {
+  html[data-mux-style="gazette"] .stream-block :is(h1, h2) { border-bottom: 1px solid var(--border); }
+  html[data-mux-style="gazette"] .stream-block code {
     font-weight: 400; color: var(--text); background: var(--bg-card); border: 1px solid var(--border); border-radius: 2px;
   }
-  html[data-mux-style="broadsheet"] .stream-block pre { border: 1px solid var(--border); border-radius: 2px; }
-  html[data-mux-style="broadsheet"] .stream-block blockquote { border-left-width: 2px; background: transparent; }
-  html[data-mux-style="broadsheet"] .stream-block a { color: var(--accent); border-bottom: 1px solid rgba(var(--accent-rgb), 0.35); }
+  html[data-mux-style="gazette"] .stream-block pre { border: 1px solid var(--border); border-radius: 2px; }
+  html[data-mux-style="gazette"] .stream-block blockquote { border-left-width: 2px; background: transparent; }
+  html[data-mux-style="gazette"] .stream-block a { color: var(--accent); border-bottom: 1px solid rgba(var(--accent-rgb), 0.35); }
   /* Dateline: agent name and time in tracked caps, ruled off from the previous turn. */
-  html[data-mux-style="broadsheet"] .agent-turn {
+  html[data-mux-style="gazette"] .agent-turn {
     margin-top: 22px; padding-top: 10px; border-top: 1px solid var(--border);
   }
-  html[data-mux-style="broadsheet"] .agent-badge { letter-spacing: 0.12em; color: var(--muted); font-weight: 600; }
-  html[data-mux-style="broadsheet"] .agent-turn .msg-time { opacity: 0.7; font-variant-numeric: tabular-nums; }
+  html[data-mux-style="gazette"] .agent-badge { letter-spacing: 0.12em; color: var(--muted); font-weight: 600; }
+  html[data-mux-style="gazette"] .agent-turn .msg-time { opacity: 0.7; font-variant-numeric: tabular-nums; }
   /* Tool calls and events read as margin notes: mono, small, quiet. */
-  html[data-mux-style="broadsheet"] :is(.tool-call, .tool-result) { font-family: var(--font-mono); }
-  html[data-mux-style="broadsheet"] .user-msg .bubble { border-color: var(--border); }
+  html[data-mux-style="gazette"] :is(.tool-call, .tool-result) { font-family: var(--font-mono); }
+  html[data-mux-style="gazette"] .user-msg .bubble { border-color: var(--border); }
   /* Square controls: buttons, pills and chips share the 3px corner of the frame. */
-  html[data-mux-style="broadsheet"] :is(.send-btn, .stop-btn, .mic-btn, .upload-btn, .session-btn, .model-btn, .pill-tag, .mux-token-badge, .icon-btn, .mux-preview-fab) { border-radius: 3px; }
-  html[data-mux-style="broadsheet"] .send-btn { color: var(--mux-on-accent); }
-  html[data-mux-style="broadsheet"] :is(.model-menu, .session-menu, .theme-panel, .mux-settings) { border-radius: 4px; }
-  html[data-mux-style="broadsheet"] { --mux-cmd-radius: 4px; }
-  html[data-mux-style="broadsheet"] [data-mux="header"] { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  html[data-mux-style="gazette"] :is(.send-btn, .stop-btn, .mic-btn, .upload-btn, .session-btn, .model-btn, .pill-tag, .mux-token-badge, .icon-btn, .mux-preview-fab) { border-radius: 3px; }
+  html[data-mux-style="gazette"] .send-btn { color: var(--mux-on-accent); }
+  html[data-mux-style="gazette"] :is(.model-menu, .session-menu, .theme-panel, .mux-settings) { border-radius: 4px; }
+  html[data-mux-style="gazette"] { --mux-cmd-radius: 4px; }
+  html[data-mux-style="gazette"] [data-mux="header"] { backdrop-filter: none; -webkit-backdrop-filter: none; }
   /* Masthead: tracked serif wordmark, small-caps status set off by a hairline, a quiet icon row, and a
      double rule under the bar. Padding stays as is (desktop shells size the titlebar slot from it). */
-  html[data-mux-style="broadsheet"] [data-mux="header"] { border-bottom: 3px double color-mix(in srgb, var(--text) 32%, transparent); box-shadow: none; }
-  html[data-mux-style="broadsheet"] .header-logo { font-family: var(--font-serif); font-weight: 600; letter-spacing: 0.04em; }
-  html[data-mux-style="broadsheet"] .header-actions { gap: 2px; }
-  html[data-mux-style="broadsheet"] .header-actions .icon-btn,
-  html[data-mux-style="broadsheet"] .mux-rail-toggle { color: var(--muted); border-color: transparent; }
-  html[data-mux-style="broadsheet"] :is(.header-actions .icon-btn, .mux-rail-toggle):is(:hover, .active, [aria-pressed="true"]) {
+  html[data-mux-style="gazette"] [data-mux="header"] { border-bottom: 3px double color-mix(in srgb, var(--text) 32%, transparent); box-shadow: none; }
+  html[data-mux-style="gazette"] .header-logo { font-family: var(--font-serif); font-weight: 600; letter-spacing: 0.04em; }
+  html[data-mux-style="gazette"] .header-actions { gap: 2px; }
+  html[data-mux-style="gazette"] .header-actions .icon-btn,
+  html[data-mux-style="gazette"] .mux-rail-toggle { color: var(--muted); border-color: transparent; }
+  html[data-mux-style="gazette"] :is(.header-actions .icon-btn, .mux-rail-toggle):is(:hover, .active, [aria-pressed="true"]) {
     color: var(--text); background: transparent; border-color: transparent; box-shadow: inset 0 -1px 0 currentColor;
   }
-  html[data-mux-style="broadsheet"] :is(.header-actions .icon-btn, .mux-rail-toggle):active { transform: none; }
-  html[data-mux-style="broadsheet"] .header-toggle { background: transparent; border-radius: 0; }
+  html[data-mux-style="gazette"] :is(.header-actions .icon-btn, .mux-rail-toggle):active { transform: none; }
+  html[data-mux-style="gazette"] .header-toggle { background: transparent; border-radius: 0; }
   /* Side panel tabs: ink on paper, the active tab ruled underneath (no filled pill). */
-  html[data-mux-style="broadsheet"] .sidebar-tab { border-radius: 0; padding: 6px 8px; letter-spacing: 0.02em; }
-  html[data-mux-style="broadsheet"] .sidebar-tab:hover { background: transparent; color: var(--text); }
-  html[data-mux-style="broadsheet"] .sidebar-tab.active { background: transparent; color: var(--text); box-shadow: inset 0 -1px 0 currentColor; }
-  html[data-mux-style="broadsheet"] .sidebar-close { background: transparent; border-color: transparent; border-radius: 0; }
-  html[data-mux-style="broadsheet"] .sidebar-close:hover { background: transparent; border-color: transparent; color: var(--text); }
-  html[data-mux-style="broadsheet"] .header-toggle:hover { background: transparent; border-color: transparent; color: var(--text); }
+  html[data-mux-style="gazette"] .sidebar-tab { border-radius: 0; padding: 6px 8px; letter-spacing: 0.02em; }
+  html[data-mux-style="gazette"] .sidebar-tab:hover { background: transparent; color: var(--text); }
+  html[data-mux-style="gazette"] .sidebar-tab.active { background: transparent; color: var(--text); box-shadow: inset 0 -1px 0 currentColor; }
+  html[data-mux-style="gazette"] .sidebar-close { background: transparent; border-color: transparent; border-radius: 0; }
+  html[data-mux-style="gazette"] .sidebar-close:hover { background: transparent; border-color: transparent; color: var(--text); }
+  html[data-mux-style="gazette"] .header-toggle:hover { background: transparent; border-color: transparent; color: var(--text); }
   @media (min-width: 641px) {
-    html[data-mux-style="broadsheet"] .header-logo { font-weight: 500; font-size: calc(18px * var(--ui-font-scale, 1)); letter-spacing: 0.2em; }
-    html[data-mux-style="broadsheet"] .header-status {
+    html[data-mux-style="gazette"] .header-logo { font-weight: 500; font-size: calc(18px * var(--ui-font-scale, 1)); letter-spacing: 0.2em; }
+    html[data-mux-style="gazette"] .header-status {
       margin-left: 2px; padding: 2px 0 2px 16px; border-left: 1px solid var(--border); border-radius: 0; background: transparent;
     }
-    html[data-mux-style="broadsheet"] .header-status:hover { background: transparent; }
-    html[data-mux-style="broadsheet"] .header-status:hover #statusText { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
-    html[data-mux-style="broadsheet"] #statusText {
+    html[data-mux-style="gazette"] .header-status:hover { background: transparent; }
+    html[data-mux-style="gazette"] .header-status:hover #statusText { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+    html[data-mux-style="gazette"] #statusText {
       font-family: var(--font-serif); text-transform: lowercase; font-variant-caps: all-small-caps;
       font-size: calc(14px * var(--ui-font-scale, 1)); font-weight: 500; letter-spacing: 0.16em;
     }
-    html[data-mux-style="broadsheet"] .header-actions { padding-left: 10px; border-left: 1px solid var(--border); }
+    html[data-mux-style="gazette"] .header-actions { padding-left: 10px; border-left: 1px solid var(--border); }
   }
-  html[data-mux-style="broadsheet"] [data-mux="splash-title"] {
+  html[data-mux-style="gazette"] [data-mux="splash-title"] {
     font-family: var(--font-serif); font-weight: 500; letter-spacing: 0.06em;
     background: none; -webkit-text-fill-color: currentColor; color: var(--text);
   }
-  html[data-mux-style="broadsheet"] [data-mux="splash-tip"] { font-family: var(--font-serif); font-size: calc(15px * var(--ui-font-scale, 1)); }
+  html[data-mux-style="gazette"] [data-mux="splash-tip"] { font-family: var(--font-serif); font-size: calc(15px * var(--ui-font-scale, 1)); }
   @media (max-width: 640px) {
-    html[data-mux-style="broadsheet"] [data-mux="composer"] { width: calc(100% - 16px); }
+    html[data-mux-style="gazette"] [data-mux="composer"] { width: calc(100% - 16px); }
   }
 }
 </style>
@@ -3281,8 +3281,8 @@ const icons = {
   
   const themes = [
     // Default look: Mux's own newsprint/ink palette (Paper light, Ink dark; follows the system).
-    // Its layout (shared by every built-in except Classic) lives in the `html[data-mux-style="broadsheet"]` block.
-    { id: 'broadsheet', name: 'Broadsheet', dot: '#1f3a5f', defaultVariant: 'system',
+    // Its layout (shared by every built-in except Classic) lives in the `html[data-mux-style="gazette"]` block.
+    { id: 'gazette', name: 'Gazette', dot: '#1f3a5f', defaultVariant: 'system',
       vars: { '--bg': '#141820', '--bg-card': '#1b2029', '--bg-input': '#20262f', '--border': 'rgba(196, 204, 216, 0.14)', '--text': '#e8e6e1', '--muted': '#9aa1ab', '--blue': '#86a8d8', '--green': '#7fb592', '--amber': '#d6aa5b', '--red': '#e07b72', '--agent': '#a99ad6', '--accent': '#8fb0e0', '--accent-rgb': '143, 176, 224', '--green-rgb': '127, 181, 146', '--blue-rgb': '134, 168, 216', '--amber-rgb': '214, 170, 91', '--red-rgb': '224, 123, 114', '--agent-rgb': '169, 154, 214' },
       variants: {
         light: { vars: { '--bg': '#f4f2ed', '--bg-card': '#fbfaf7', '--bg-input': '#ffffff', '--border': 'rgba(28, 32, 40, 0.14)', '--text': '#1b1e24', '--muted': '#5f6570', '--blue': '#2a4f86', '--green': '#2f7a4b', '--amber': '#9a6510', '--red': '#b23a32', '--agent': '#5b4a9c', '--accent': '#1f3a5f', '--accent-rgb': '31, 58, 95', '--accent-fg': '#ffffff', '--green-rgb': '47, 122, 75', '--blue-rgb': '42, 79, 134', '--amber-rgb': '154, 101, 16', '--red-rgb': '178, 58, 50', '--agent-rgb': '91, 74, 156', '--muted-rgb': '95, 101, 112' } },
@@ -3307,7 +3307,7 @@ const icons = {
     { id: 'synthwave', name: 'SynthWave', dot: '#262335', vars: { '--bg': '#262335', '--bg-card': 'rgba(36, 27, 47, 0.7)', '--bg-input': 'rgba(42, 33, 57, 0.6)', '--border': 'rgba(73, 84, 149, 0.45)', '--text': '#ffffff', '--muted': '#848bbd', '--blue': '#36f9f6', '--green': '#72f1b8', '--amber': '#fede5d', '--red': '#fe4450', '--agent': '#f97e72', '--accent': '#ff7edb', '--accent-rgb': '255, 126, 219', '--green-rgb': '114, 241, 184', '--blue-rgb': '54, 249, 246', '--amber-rgb': '254, 222, 93', '--red-rgb': '254, 68, 80', '--agent-rgb': '249, 126, 114' } }
   ];
 
-  let currentThemeId = 'broadsheet';
+  let currentThemeId = 'gazette';
   let customOverrides = {}; // { '--bg': '#...', ... }
 
   function hexToRgbA(hex, alpha) {
@@ -3331,6 +3331,7 @@ const icons = {
   }
 
   function applyThemeState() {
+    if (currentThemeId === 'broadsheet') currentThemeId = 'gazette';   // pre-rename id (saved state, extensions, hosts)
     const baseTheme = themes.find(t => t.id === currentThemeId) || themes[0];
     document.body.dataset.themePreset = baseTheme.id;
     
@@ -3354,8 +3355,8 @@ const icons = {
     const _changed = _root.dataset.muxTheme !== baseTheme.id || _root.dataset.muxScheme !== _scheme;
     _root.dataset.muxTheme = baseTheme.id;
     _root.dataset.muxScheme = _scheme;
-    // Layout family: built-ins share the Broadsheet layout; Classic and extension themes keep the original one.
-    _root.dataset.muxStyle = (baseTheme.ext || baseTheme.id === 'zinc') ? 'classic' : 'broadsheet';
+    // Layout family: built-ins share the Gazette layout; Classic and extension themes keep the original one.
+    _root.dataset.muxStyle = (baseTheme.ext || baseTheme.id === 'zinc') ? 'classic' : 'gazette';
     if (typeof applyExtensionAssets === 'function') { applyExtensionAssets(baseTheme, _extAssetStamp); renderVariantControl(baseTheme); }
     // Fires on every apply (custom color edits included); `changed` says whether id/scheme moved.
     {
@@ -3529,7 +3530,8 @@ const icons = {
   try {
     const saved = JSON.parse(localStorage.getItem('mux-theme-state'));
     if (saved && saved.id) {
-      currentThemeId = saved.id;
+      // 'broadsheet' was the default theme's id before it was renamed Gazette: keep that choice.
+      currentThemeId = saved.id === 'broadsheet' ? 'gazette' : saved.id;
       customOverrides = saved.overrides || {};
       applyThemeState();
     } else {
@@ -9104,7 +9106,7 @@ const icons = {
   .mux-settings-chip { border: 1px solid var(--border); background: none; color: var(--muted); border-radius: 999px; padding: 2px 9px;
     font: inherit; font-size: calc(11.5px * var(--ui-font-scale, 1)); cursor: pointer; }
   .mux-settings-chip:hover { color: var(--text); border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
-  html[data-mux-style="broadsheet"] .mux-settings-chip { border-radius: 3px; }
+  html[data-mux-style="gazette"] .mux-settings-chip { border-radius: 3px; }
   .mux-settings details {
     border: 1px solid var(--border, #2a2a30);
     background: var(--bg-card, #14141a);
@@ -9853,7 +9855,7 @@ const icons = {
     sv['--font-mono'] = monoStack;
     // A font picked here (built-in or uploaded) beats extension themes: the --mux-font-* tokens a
     // theme sets in @layer mux.ext are re-pointed in mux.user. Defaults leave the theme's fonts alone.
-    // The Broadsheet layout (built-ins but Classic) reads all text from --font-serif, so there a Monospace
+    // The Gazette layout (built-ins but Classic) reads all text from --font-serif, so there a Monospace
     // pick only changes code; in the original layout (Classic, extension themes) it also sets the prose,
     // and a Reading font pick sets the prose over it (as before).
     const classicOnly = {};
