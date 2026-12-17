@@ -21,7 +21,22 @@ internal static class VoiceBridge
     private static string? _panelText;
 
     /// <summary>A question on screen waiting for the user (ask_user, confirms, pickers).</summary>
-    internal sealed record OpenQuestion(PromptModalView.Kind Kind, string Text, IReadOnlyList<string> Choices);
+    internal sealed record OpenQuestion(PromptModalView.Kind Kind, string Text, IReadOnlyList<string> Choices)
+    {
+        /// <summary>True for questions only the user may answer (see <see cref="HumanOnlyMarkers"/>).</summary>
+        public bool HumanOnly => IsHumanOnly(Text);
+    }
+
+    /// <summary>
+    /// Question prefixes the voice never answers: security elevation prompts (<c>[security] Allow: ...?</c>), one-time
+    /// consents (<c>[consent] ...</c>) and trust/access approvals (<c>[approve] ...</c>: a share guest joining, trusting an
+    /// extension). The voice model may read them out, but the user answers them on screen.
+    /// </summary>
+    internal static readonly string[] HumanOnlyMarkers = ["[security]", "[consent]", "[approve]"];
+
+    /// <summary>True when <paramref name="question"/> is one only the user may answer (see <see cref="HumanOnlyMarkers"/>).</summary>
+    internal static bool IsHumanOnly(string? question) =>
+        question is not null && HumanOnlyMarkers.Any(m => question.TrimStart().StartsWith(m, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>An answer the voice session gives to the open question (index/indices, or text).</summary>
     internal sealed record PromptAnswer(int Index, IReadOnlyList<int>? Checked, string? Text, bool Cancel);
@@ -47,7 +62,11 @@ internal static class VoiceBridge
     /// A full-screen panel (/resume, /history, /setmodel, /settings, /theme, /keybinds, /extensions, text panels) is showing
     /// <paramref name="rows"/> (TUI markup). Called on every repaint, so the voice model always sees what is on screen now.
     /// </summary>
-    internal static void PanelShown(string title, IEnumerable<string> rows)
+    internal static void PanelShown(string title, IEnumerable<string> rows) => PanelShown(title, rows, voiceKeys: true);
+
+    /// <param name="voiceKeys">False for panels whose keys change trust or what runs (extensions): the voice may read them
+    /// but <see cref="PanelKeys"/> refuses to press anything there.</param>
+    internal static void PanelShown(string title, IEnumerable<string> rows, bool voiceKeys)
     {
         // Plain text without the frame: box-drawing characters (U+2500-U+257F) become spaces, then lines are trimmed and
         // blank ones dropped, so a border with a title ("History") keeps just the title.
@@ -56,10 +75,12 @@ internal static class VoiceBridge
             .Where(l => l.Length > 0);
         var text = string.Join("\n", lines);
         if (text.Length > MaxPanelChars) text = text[..MaxPanelChars] + "\n...";
-        lock (Gate) { _panelTitle = title; _panelText = text; }
+        lock (Gate) { _panelTitle = title; _panelText = text; _panelVoiceKeys = voiceKeys; }
     }
 
-    internal static void PanelClosed() { lock (Gate) { _panelTitle = null; _panelText = null; } }
+    private static bool _panelVoiceKeys = true;
+
+    internal static void PanelClosed() { lock (Gate) { _panelTitle = null; _panelText = null; _panelVoiceKeys = true; } }
 
     /// <summary>The panel on screen, or null.</summary>
     internal static (string Title, string Text)? Panel { get { lock (Gate) return _panelTitle is null ? null : (_panelTitle, _panelText ?? ""); } }
@@ -80,14 +101,41 @@ internal static class VoiceBridge
     /// </summary>
     internal static string PanelKeys(string keys)
     {
-        if (Panel is null) return "No panel is open. Use mux_status to see what is on screen, or run_command to open one (e.g. /resume).";
+        if (Panel is not { } panel) return "No panel is open. Use mux_status to see what is on screen, or run_command to open one (e.g. /resume).";
+        bool allowed; lock (Gate) allowed = _panelVoiceKeys;
+        if (!allowed)
+            return $"The {panel.Title} panel changes what runs on this computer (trust, enable): only the user can use it, with the " +
+                   "keyboard. Read it to them if they ask, and ask them to press Esc to close it.";
         var plan = ParseKeys(keys, out var error);
         if (error != null) return error;
         if (plan.Count == 0) return "No keys given.";
+        // One key at a time, and only while the SAME panel is still open: any key may close it (Enter, Escape, a typed
+        // "q" in a text panel, ...) or open another view, and a key sent after that would land wherever the user is next,
+        // e.g. the main input box, where text plus Enter runs as a prompt or a shell escape.
+        int sent = 0;
         foreach (var k in plan)
+        {
+            if (Panel is not { } now || now.Title != panel.Title) break;
             if (!SendKey(k)) return "Could not reach the panel (the terminal UI is not taking input).";
-        return $"Pressed {plan.Count} key(s). Call mux_status to see the panel now.";
+            sent++;
+            WaitForPanel();
+        }
+        int dropped = plan.Count - sent;
+        return dropped > 0
+            ? $"Pressed {sent} key(s); the panel closed or changed, so {dropped} key(s) after that were not sent. Call mux_status to see what is on screen now."
+            : $"Pressed {sent} key(s). Call mux_status to see the panel now.";
     }
+
+    /// <summary>After a key: wait until the panel loop took it (the input queue drained), so the next check sees whether
+    /// it closed the panel. Tests replace it (their SendKey is synchronous).</summary>
+    internal static Action WaitForPanel = () =>
+    {
+        var pump = ConsoleInputPump.Current;
+        if (pump is null) return;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (pump.PendingCount > 0 && sw.ElapsedMilliseconds < 1000) Thread.Sleep(5);
+        Thread.Sleep(30);   // the panel handles the key and repaints (or closes and reports PanelClosed)
+    };
 
     /// <summary>Key names (and <c>type:</c> text) as console keys; <paramref name="error"/> names the first unknown key.</summary>
     internal static List<ConsoleKeyInfo> ParseKeys(string keys, out string? error)
@@ -95,9 +143,27 @@ internal static class VoiceBridge
         error = null;
         var list = new List<ConsoleKeyInfo>();
         var s = (keys ?? "").Trim();
-        int ti = s.IndexOf("type:", StringComparison.OrdinalIgnoreCase);
-        string? typed = null;
-        if (ti >= 0) { typed = s[(ti + 5)..]; s = s[..ti]; }
+        // In order: key names, and "type:words" which runs to the next comma or semicolon (or the end), so
+        // "type:release notes, enter" types first and then opens, and "enter, type:x" presses Enter first.
+        int pos = 0;
+        while (pos < s.Length)
+        {
+            int ti = s.IndexOf("type:", pos, StringComparison.OrdinalIgnoreCase);
+            int stop = ti < 0 ? s.Length : ti;
+            if (!AddKeys(list, s[pos..stop], out error)) return [];
+            if (ti < 0) break;
+            int end = s.IndexOfAny([',', ';'], ti + 5);
+            if (end < 0) end = s.Length;
+            foreach (var c in s[(ti + 5)..end].Trim())
+                list.Add(new ConsoleKeyInfo(c, char.IsAsciiLetter(c) ? (ConsoleKey)char.ToUpperInvariant(c) : c == ' ' ? ConsoleKey.Spacebar : 0, char.IsUpper(c), false, false));
+            pos = Math.Min(s.Length, end + 1);
+        }
+        return list;
+    }
+
+    private static bool AddKeys(List<ConsoleKeyInfo> list, string s, out string? error)
+    {
+        error = null;
         foreach (var raw in s.Split([' ', ',', ';'], StringSplitOptions.RemoveEmptyEntries))
         {
             var t = raw.Trim().ToLowerInvariant();
@@ -116,13 +182,10 @@ internal static class VoiceBridge
                 "pagedown" or "pgdn" => K(ConsoleKey.PageDown), "delete" or "del" => K(ConsoleKey.Delete),
                 _ => null,
             };
-            if (key is null) { error = $"Unknown key \"{raw}\". Use up, down, left, right, enter, escape, tab, space, backspace, home, end, pageup, pagedown, delete, or type:text."; return []; }
+            if (key is null) { error = $"Unknown key \"{raw}\". Use up, down, left, right, enter, escape, tab, space, backspace, home, end, pageup, pagedown, delete, or type:text."; return false; }
             for (int i = 0; i < Math.Clamp(times, 1, 50); i++) list.Add(key.Value);
         }
-        if (typed != null)
-            foreach (var c in typed.TrimStart())
-                list.Add(new ConsoleKeyInfo(c, char.IsAsciiLetter(c) ? (ConsoleKey)char.ToUpperInvariant(c) : c == ' ' ? ConsoleKey.Spacebar : 0, char.IsUpper(c), false, false));
-        return list;
+        return true;
     }
 
     private static ConsoleKeyInfo K(ConsoleKey k, char c = '\0') => new(c, k, false, false, false);
@@ -145,6 +208,14 @@ internal static class VoiceBridge
 
     /// <summary>The TUI modal loop polls this: a voice answer for the open question, if one was given.</summary>
     internal static bool TryTakeAnswer(out PromptAnswer answer) => _answers.TryDequeue(out answer!);
+
+    /// <summary>The modal loop's poll: a voice answer for <paramref name="question"/>, never for a human-only one
+    /// (a queued answer is discarded instead, so it cannot land on a security, consent or approval prompt).</summary>
+    internal static bool TryTakeAnswerFor(string question, out PromptAnswer answer)
+    {
+        if (IsHumanOnly(question)) { while (_answers.TryDequeue(out _)) { } answer = null!; return false; }
+        return TryTakeAnswer(out answer);
+    }
 
     // ------------------------------------------------------------ reading + acting (voice session)
 
@@ -182,6 +253,9 @@ internal static class VoiceBridge
     {
         var q = Question;
         if (q is null) return "There is no question on screen.";
+        if (q.HumanOnly)
+            return "This is a security or consent question: only the user can answer it, with the keyboard or mouse. " +
+                   "Read it to them and ask them to answer it on screen.";
         var a = (answer ?? "").Trim();
         if (a.Length == 0) return "The answer was empty. Ask the user again.";
         if (a.Equals("cancel", StringComparison.OrdinalIgnoreCase) || a.Equals("never mind", StringComparison.OrdinalIgnoreCase))
@@ -240,8 +314,8 @@ internal static class VoiceBridge
     /// <summary>Cancels the active turn; set by the orchestrator for the turn's lifetime (tests replace it).</summary>
     internal static Func<bool> StopTurnHook = () => false;
 
-    /// <summary>Commands that end or wipe the session: run only after the user said yes out loud.</summary>
-    internal static readonly string[] SessionEnding = ["/qc", "/qm", "/exit", "/quit", "/clear", "/detach", "/new"];
+    /// <summary>Commands that end the session or drop its history: run only after the user said yes out loud.</summary>
+    internal static readonly string[] SessionEnding = ["/qc", "/qm", "/exit", "/quit", "/wipe", "/undo", "/detach"];
 
     /// <summary>
     /// Check a slash command the voice model wants to run. Null = allowed; otherwise why not (for the voice model).
@@ -271,7 +345,7 @@ internal static class VoiceBridge
 
     internal static void RaiseTurnEnded(string outcome) => Raise(outcome == "ok" ? "The agent finished." : $"The agent stopped ({outcome}).");
 
-    private static string Describe(OpenQuestion q) => q.Kind switch
+    private static string Describe(OpenQuestion q) => (q.HumanOnly ? "(the user must answer this one on screen) " : "") + q.Kind switch
     {
         PromptModalView.Kind.Text => $"\"{Clip(q.Text, 400)}\" (free text answer)",
         PromptModalView.Kind.MultiSelect => $"\"{Clip(q.Text, 400)}\" (pick one or more): {Options(q.Choices)}",

@@ -89,14 +89,14 @@ public sealed class SpeechModelTests : IDisposable
     public async Task Local_NarratorEndpointSet_ActiveProviderModelsAreOfferedToo_AndPickingOneClearsTheEndpoint()
     {
         IReadOnlyList<string>? shown = null; SpeechConfig? saved = null;
-        SpeechModel.Catalog = TwoSources(["qwen-local"], ["claude-haiku-5-5", "text-embedding-3"]);
+        SpeechModel.Catalog = TwoSources(["chat-local"], ["claude-haiku-5-5", "text-embedding-3"]);
         SpeechModel.Pick = (_, o) => { shown = o; return o.First(x => x.StartsWith("claude-haiku-5-5", StringComparison.Ordinal)); };
         SpeechCommand.SaveSpeech = s => saved = s;
         var cfg = new SpeechConfig { Backend = "local", Local = new LocalSpeechConfig
-            { NarratorEndpoint = "http://127.0.0.1:8091/v1", NarratorApiKeyEnvVar = "LOCAL_KEY", NarratorModel = "qwen-local", SttEndpoint = "http://a/v1" } };
+            { NarratorEndpoint = "http://127.0.0.1:9100/v1", NarratorApiKeyEnvVar = "LOCAL_KEY", NarratorModel = "chat-local", SttEndpoint = "http://a/v1" } };
         await SpeechModel.Choose("", cfg, CancellationToken.None);
 
-        Assert.Equal(["qwen-local  (127.0.0.1:8091)", "claude-haiku-5-5  (main)", SpeechSetup.Cancel], shown);
+        Assert.Equal(["chat-local  (127.0.0.1:9100)", "claude-haiku-5-5  (main)", SpeechSetup.Cancel], shown);
         Assert.Equal("claude-haiku-5-5", saved!.Local.NarratorModel);
         Assert.Equal(("", ""), (saved.Local.NarratorEndpoint, saved.Local.NarratorApiKeyEnvVar));   // served by the active provider now
         Assert.Equal("http://a/v1", saved.Local.SttEndpoint);
@@ -106,25 +106,25 @@ public sealed class SpeechModelTests : IDisposable
     public async Task Local_PickFromNarratorServer_KeepsTheEndpoint()
     {
         SpeechConfig? saved = null;
-        SpeechModel.Catalog = TwoSources(["qwen-local", "qwen-small"], ["claude-haiku-5-5"]);
-        SpeechModel.Pick = (_, o) => o.First(x => x.StartsWith("qwen-small", StringComparison.Ordinal));
+        SpeechModel.Catalog = TwoSources(["chat-local", "chat-small"], ["claude-haiku-5-5"]);
+        SpeechModel.Pick = (_, o) => o.First(x => x.StartsWith("chat-small", StringComparison.Ordinal));
         SpeechCommand.SaveSpeech = s => saved = s;
-        var cfg = new SpeechConfig { Backend = "local", Local = new LocalSpeechConfig { NarratorEndpoint = "http://127.0.0.1:8091/v1", NarratorModel = "qwen-local" } };
+        var cfg = new SpeechConfig { Backend = "local", Local = new LocalSpeechConfig { NarratorEndpoint = "http://127.0.0.1:9100/v1", NarratorModel = "chat-local" } };
         await SpeechModel.Choose("", cfg, CancellationToken.None);
-        Assert.Equal(("qwen-small", "http://127.0.0.1:8091/v1"), (saved!.Local.NarratorModel, saved.Local.NarratorEndpoint));
+        Assert.Equal(("chat-small", "http://127.0.0.1:9100/v1"), (saved!.Local.NarratorModel, saved.Local.NarratorEndpoint));
     }
 
     [Theory]
     [InlineData("claude-haiku-5-5", "")]                            // served by the active provider -> endpoint cleared
-    [InlineData("QWEN-LOCAL", "http://127.0.0.1:8091/v1")]          // served by the narrator server -> kept (case-insensitive)
-    [InlineData("not-listed-anywhere", "http://127.0.0.1:8091/v1")] // unknown -> keep where it runs
+    [InlineData("CHAT-LOCAL", "http://127.0.0.1:9100/v1")]          // served by the narrator server -> kept (case-insensitive)
+    [InlineData("not-listed-anywhere", "http://127.0.0.1:9100/v1")] // unknown -> keep where it runs
     public async Task Local_DirectId_RunsWhereItIsServed(string id, string endpoint)
     {
         SpeechConfig? saved = null;
-        SpeechModel.Catalog = TwoSources(["qwen-local"], ["claude-haiku-5-5"]);
+        SpeechModel.Catalog = TwoSources(["chat-local"], ["claude-haiku-5-5"]);
         SpeechModel.Pick = (_, _) => throw new InvalidOperationException("an id needs no picker");
         SpeechCommand.SaveSpeech = s => saved = s;
-        var cfg = new SpeechConfig { Backend = "local", Local = new LocalSpeechConfig { NarratorEndpoint = "http://127.0.0.1:8091/v1" } };
+        var cfg = new SpeechConfig { Backend = "local", Local = new LocalSpeechConfig { NarratorEndpoint = "http://127.0.0.1:9100/v1" } };
         await SpeechModel.Choose(id, cfg, CancellationToken.None);
         Assert.Equal(endpoint, saved!.Local.NarratorEndpoint);
     }
@@ -137,12 +137,12 @@ public sealed class SpeechModelTests : IDisposable
             : Task.FromResult(new ProviderModelCatalog.Result([], "connection refused"));
         SpeechModel.Pick = (q, o) => { question = q; shown = o; return null; };
         SpeechCommand.SaveSpeech = _ => throw new InvalidOperationException("cancelled: nothing saved");
-        var cfg = new SpeechConfig { Backend = "local", Local = new LocalSpeechConfig { NarratorEndpoint = "http://127.0.0.1:8091/v1" } };
+        var cfg = new SpeechConfig { Backend = "local", Local = new LocalSpeechConfig { NarratorEndpoint = "http://127.0.0.1:9100/v1" } };
         var (_, changed) = await SpeechModel.Choose("", cfg, CancellationToken.None);
 
         Assert.False(changed);
         Assert.Equal(["claude-haiku-5-5  (main)", SpeechSetup.Cancel], shown);
-        Assert.Contains("127.0.0.1:8091: connection refused", question);
+        Assert.Contains("127.0.0.1:9100: connection refused", question);
     }
 
     [Fact]
@@ -195,10 +195,15 @@ public sealed class SpeechModelTests : IDisposable
         Assert.Equal("gpt-Realtime-2.1", SpeechCommand.Rest("/speech model gpt-Realtime-2.1"));   // ids keep their case
     }
 
-    [Fact]
-    public async Task VoiceCommand_IsNotHandledAnymore()
+    [Theory]
+    [InlineData("/voice", "/speech dictate")]
+    [InlineData("/voice auto", "/speech dictate auto")]
+    [InlineData("  /VOICE vol 7 ", "/speech dictate vol 7")]
+    [InlineData("/voicemail", null)]
+    [InlineData("/speech dictate", null)]
+    public void OldVoiceCommand_MapsToSpeechDictate(string line, string? expected)
     {
-        var r = await MetaCommandDispatch.TryHandleAsync("/voice", null, null, CancellationToken.None);
-        Assert.Equal(MetaCommandDispatch.Result.NotHandled, r);
+        Assert.Equal(expected, SpeechCommand.FromOldVoice(line));
+        Assert.Equal(expected is not null || line.Contains("/speech"), SpeechCommand.Matches(line));
     }
 }

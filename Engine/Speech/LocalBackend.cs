@@ -157,6 +157,9 @@ internal sealed class LocalBackend : ISpeechBackend
             {
                 _history.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent(callId, output)]));
                 _pendingCalls.RemoveAll(p => p.CallId == callId);
+                // Only long calls (ask_agent) left: do not keep the instant answer silent for minutes. Give them their
+                // placeholder now and let the narrator speak; their real results arrive later as updates.
+                if (_pendingCalls.Count > 0 && _pendingCalls.All(p => p.Name == RealtimeProtocol.AskAgentTool)) DeferPendingLocked();
                 last = _pendingCalls.Count == 0;
             }
         }

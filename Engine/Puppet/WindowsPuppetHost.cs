@@ -41,6 +41,7 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
         _loop.Start();
         _ready.Wait(TimeSpan.FromSeconds(5));
         if (_startError != null) throw new InvalidOperationException(_startError);
+        StartTreeThread();
     }
 
     public event Action? StopRequested;
@@ -51,6 +52,7 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
     {
         get
         {
+            using var _ = PhysicalPixels.Enter();
             var list = new List<(ScreenRect R, bool Primary)>();
             Win32.EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr h, IntPtr _, ref Win32.RECT _, IntPtr _) =>
             {
@@ -64,7 +66,11 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
         }
     }
 
-    public PuppetPixels Capture(PuppetFrame frame) => new(CaptureBgra(frame), frame.FrameWidth, frame.FrameHeight);
+    public PuppetPixels Capture(PuppetFrame frame)
+    {
+        using var _ = PhysicalPixels.Enter();
+        return new(CaptureBgra(frame), frame.FrameWidth, frame.FrameHeight);
+    }
 
     /// <summary>The area of <paramref name="frame"/> scaled to the frame size, as top-down 32-bit BGRA rows.</summary>
     internal static byte[] CaptureBgra(PuppetFrame frame)
@@ -106,6 +112,7 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
 
     public void Perform(PuppetAction a, int sx, int sy, int sx2, int sy2)
     {
+        using var _ = PhysicalPixels.Enter();
         var steps = BuildSteps(a, sx, sy, sx2, sy2, VirtualScreen());
         bool buttonDown = false;
         var held = a.Modifiers is { Length: > 0 } m ? ParseModifiers(m) : [];
@@ -138,10 +145,15 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
         }
         catch
         {
-            // Never leave the button or a modifier stuck down if a timed sequence breaks off half way.
+            // Never leave the button or a modifier stuck down if a timed sequence breaks off half way. A drag stopped part way
+            // is cancelled first (Esc while the button is down cancels Windows drag-and-drop and most in-app drags), so the
+            // release does not drop the item wherever the pointer happens to be.
+            // Modifiers go up FIRST: Esc with ctrl/alt/win still held is a system shortcut (Start menu, window switch),
+            // which the shell would take instead of the drag source.
             var release = new List<Win32.INPUT>();
-            if (buttonDown) release.Add(Mouse(0, 0, Win32.MOUSEEVENTF_LEFTUP, 0));
             foreach (var mod in Enumerable.Reverse(held)) release.Add(Key(mod, 0, Win32.KEYEVENTF_KEYUP));
+            if (buttonDown) release.AddRange([Key(0x1B, 0, 0), Key(0x1B, 0, Win32.KEYEVENTF_KEYUP)]);
+            if (buttonDown) release.Add(Mouse(0, 0, Win32.MOUSEEVENTF_LEFTUP, 0));
             if (release.Count > 0) try { SendInputFn([.. release]); } catch { }
             throw;
         }
@@ -220,7 +232,7 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
         for (int i = 1; i < corners.Count; i++) total += Dist(corners[i - 1], corners[i]);
         var pts = new List<(int X, int Y)>();
         if (total < 1) { pts.Add((ex, ey)); return pts; }
-        // Nudge a few pixels toward the next corner first (crosses the drag threshold), then even steps along the path.
+        // Nudge a few pixels toward the next corner first (crosses the drag threshold).
         var first = corners[1];
         double d0 = Dist(corners[0], first);
         if (d0 >= 1)
@@ -228,24 +240,22 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
             double k = Math.Min(1.0, 6.0 / d0);
             pts.Add(((int)Math.Round(sx + (first.X - sx) * k), (int)Math.Round(sy + (first.Y - sy) * k)));
         }
-        int n = Math.Max(1, Math.Min(DragSteps - pts.Count, (int)Math.Ceiling(total / 8)));
-        for (int s = 1; s <= n; s++)
+        // Every via point and the end are landed on exactly (they mark the targets the pointer must pass over); the
+        // remaining step budget is shared out per segment by length, at most one step per 8 px.
+        int segments = corners.Count - 1;
+        int spare = Math.Max(0, DragSteps - pts.Count - segments);
+        for (int i = 1; i < corners.Count; i++)
         {
-            double target = total * s / n, walked = 0;
-            for (int i = 1; i < corners.Count; i++)
+            var (a, b) = (corners[i - 1], corners[i]);
+            double seg = Dist(a, b);
+            int extra = total < 1e-9 ? 0 : Math.Min((int)Math.Floor(spare * seg / total), (int)Math.Ceiling(seg / 8) - 1);
+            for (int s = 1; s <= Math.Max(0, extra); s++)
             {
-                double seg = Dist(corners[i - 1], corners[i]);
-                if (walked + seg >= target || i == corners.Count - 1)
-                {
-                    double t = seg < 1e-9 ? 1 : Math.Clamp((target - walked) / seg, 0, 1);
-                    pts.Add(((int)Math.Round(corners[i - 1].X + (corners[i].X - corners[i - 1].X) * t),
-                             (int)Math.Round(corners[i - 1].Y + (corners[i].Y - corners[i - 1].Y) * t)));
-                    break;
-                }
-                walked += seg;
+                double t = (double)s / (extra + 1);
+                pts.Add(((int)Math.Round(a.X + (b.X - a.X) * t), (int)Math.Round(a.Y + (b.Y - a.Y) * t)));
             }
+            pts.Add(b);
         }
-        pts[^1] = (ex, ey);
         return pts;
     }
 
@@ -418,6 +428,7 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
 
     public int ProcessAt(int sx, int sy)
     {
+        using var _ = PhysicalPixels.Enter();   // the point is in physical pixels (like Monitors/Capture/Perform)
         var h = Win32.WindowFromPoint(new Win32.POINT { X = sx, Y = sy });
         return h == IntPtr.Zero ? 0 : PidOf(Win32.GetAncestor(h, Win32.GA_ROOT));
     }
@@ -438,8 +449,10 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
 
     /// <summary>
     /// UI Automation elements of the window in front plus the pop-ups that belong to it (an open right-click or menu-bar
-    /// menu, the Start menu's panels): read on the STA message-loop thread. Popup menus are separate top-level windows, so
-    /// reading only the front window missed them. On timeout returns what was read so far (the front window first).
+    /// menu, the Start menu's panels). Popup menus are separate top-level windows, so reading only the front window missed
+    /// them. On timeout returns what was read so far (the front window first). Read on a dedicated STA thread, never on
+    /// the message loop: a slow cross-process UIA call must not hold up the stop hotkey or the low-level input hooks
+    /// (Windows drops hooks that keep timing out, and then user input would no longer pause Puppet).
     /// </summary>
     public IReadOnlyList<PuppetElement> Elements()
     {
@@ -449,10 +462,11 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
             .Select(h => new IntPtr(h)).ToList();
         lock (_treeLock)
         {
-            if (_loopThreadId == 0) return [];
+            if (_treeBusy is { IsCompleted: false }) return [];   // the last read is still stuck in UIA: skip, do not queue up
             var done = new TaskCompletionSource<IReadOnlyList<PuppetElement>>(TaskCreationOptions.RunContinuationsAsynchronously);
             IReadOnlyList<PuppetElement>? partial = null;
-            Volatile.Write(ref _treeWork, () =>
+            _treeBusy = done.Task;
+            _treeQueue.Add(() =>
             {
                 try
                 {
@@ -470,11 +484,26 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
                 }
                 catch (Exception ex) { done.TrySetException(ex); }
             });
-            Win32.PostThreadMessage(_loopThreadId, Win32.WM_APP_TREE, IntPtr.Zero, IntPtr.Zero);
             try { return done.Task.Wait(WindowsUiTree.Budget + TimeSpan.FromMilliseconds(500)) ? done.Task.Result : Volatile.Read(ref partial) ?? []; }
             catch { return Volatile.Read(ref partial) ?? []; }
         }
     }
+
+    private readonly System.Collections.Concurrent.BlockingCollection<Action> _treeQueue = new();
+    private Task? _treeBusy;
+    private Thread? _treeThread;
+
+    /// <summary>The UIA reader thread: STA, owns the COM objects, runs reads one at a time until the host is disposed.</summary>
+    private void StartTreeThread()
+    {
+        _treeThread = new Thread(() => { foreach (var work in _treeQueue.GetConsumingEnumerable()) work(); })
+            { IsBackground = true, Name = "mux-puppet-uia" };
+        _treeThread.SetApartmentState(ApartmentState.STA);
+        _treeThread.Start();
+    }
+
+    /// <summary>The thread UIA reads run on (tests check it is not the hotkey/hook loop).</summary>
+    internal int TreeThreadId => _treeThread?.ManagedThreadId ?? 0;
 
     /// <summary>Visible top-level windows in z-order (topmost first) with the facts <see cref="PuppetUi.PopupsToRead"/> needs.</summary>
     private static List<PuppetTopWindow> TopWindows()
@@ -495,8 +524,6 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
         return list;
     }
 
-    private Action? _treeWork;   // read/cleared with Interlocked on the loop thread
-
     public long MsSinceUserInput() => Environment.TickCount64 - Interlocked.Read(ref _lastUserInputTick);
 
     private static int PidOf(IntPtr hwnd)
@@ -507,20 +534,28 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
     }
 
     /// <summary>Mux and its ancestors (the terminal or multiplexer app it runs in), up to 10 levels. The walk stops at the
-    /// desktop shell (explorer): it owns the taskbar and desktop, which must stay usable.</summary>
+    /// desktop shell (explorer: it owns the taskbar and desktop, which must stay usable) and at a "parent" that started
+    /// after its child (the real parent exited and its id was reused by an unrelated process).</summary>
     private static HashSet<int> MuxProcessTree()
     {
-        var set = new HashSet<int> { Environment.ProcessId };
-        int pid = Environment.ProcessId;
-        int shell = PidOf(Win32.GetShellWindow());
-        for (int i = 0; i < 10 && Win32.ParentPid(pid) is int parent && parent > 4 && parent != shell; i++)
-        {
-            set.Add(parent);
-            pid = parent;
-        }
+        var set = MuxProcessTree(Environment.ProcessId, PidOf(Win32.GetShellWindow()), Win32.ParentPid, Win32.StartTime);
         // The console window of a classic console host belongs to conhost/OpenConsole, not to Mux: add its owner.
         var con = Win32.GetConsoleWindow();
         if (con != IntPtr.Zero) set.Add(PidOf(con));
+        return set;
+    }
+
+    /// <summary>The ancestor walk with its OS lookups passed in (tests use fakes).</summary>
+    internal static HashSet<int> MuxProcessTree(int self, int shell, Func<int, int?> parentOf, Func<int, long?> startOf)
+    {
+        var set = new HashSet<int> { self };
+        int pid = self;
+        for (int i = 0; i < 10 && parentOf(pid) is int parent && parent > 4 && parent != shell; i++)
+        {
+            if (startOf(parent) is long ps && startOf(pid) is long cs && ps > cs) break;   // reused id: not our ancestor
+            set.Add(parent);
+            pid = parent;
+        }
         return set;
     }
 
@@ -531,6 +566,7 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
         try
         {
             _loopThreadId = Win32.GetCurrentThreadId();
+            PhysicalPixels.Enter();   // the loop thread (border windows) stays per-monitor DPI aware for its life
             if (_hooks)
             {
                 var (mods, vk) = ParseCombo(_hotkey);
@@ -552,7 +588,6 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
         {
             if (msg.message == Win32.WM_HOTKEY) { Interlocked.Increment(ref _hotkeyPresses); try { StopRequested?.Invoke(); } catch { } continue; }
             if (msg.message == Win32.WM_APP_BORDER) { ApplyBorders(); continue; }
-            if (msg.message == Win32.WM_APP_TREE) { Interlocked.Exchange(ref _treeWork, null)?.Invoke(); continue; }
             Win32.TranslateMessage(ref msg);
             Win32.DispatchMessage(ref msg);
         }
@@ -617,7 +652,25 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
         if (_loopThreadId != 0) Win32.PostThreadMessage(_loopThreadId, Win32.WM_QUIT, IntPtr.Zero, IntPtr.Zero);
         _loop.Join(TimeSpan.FromSeconds(2));
         _ready.Dispose();
+        _treeQueue.CompleteAdding();   // the UIA thread ends after its current read (background thread, never blocks exit)
     }
+}
+
+/// <summary>
+/// Makes the calling thread per-monitor DPI aware for a scope, so monitor rectangles, capture and injected input all use
+/// physical pixels. Without it a console process (no DPI manifest) gets scaled coordinates on 125%/150% displays while a
+/// screen DC copies physical pixels: screenshots come out cropped and clicks land off target. Thread-scoped, so the rest
+/// of Mux is unaffected; dispose restores the previous context.
+/// </summary>
+[SupportedOSPlatform("windows")]
+internal readonly struct PhysicalPixels : IDisposable
+{
+    private readonly IntPtr _previous;
+    private PhysicalPixels(IntPtr previous) => _previous = previous;
+
+    public static PhysicalPixels Enter() => new(Win32.SetThreadDpi(Win32.PerMonitorAwareV2));
+
+    public void Dispose() { if (_previous != IntPtr.Zero) Win32.SetThreadDpi(_previous); }
 }
 
 /// <summary>Win32 declarations used by <see cref="WindowsPuppetHost"/>.</summary>
@@ -634,7 +687,7 @@ internal static class Win32
     public const uint KEYEVENTF_EXTENDEDKEY = 0x0001, KEYEVENTF_KEYUP = 0x0002, KEYEVENTF_UNICODE = 0x0004;
     public const ushort VK_RETURN = 0x0D, VK_SHIFT = 0x10, VK_CONTROL = 0x11, VK_MENU = 0x12, VK_LWIN = 0x5B;
     public const uint MOD_ALT = 0x1, MOD_CONTROL = 0x2, MOD_SHIFT = 0x4, MOD_WIN = 0x8, MOD_NOREPEAT = 0x4000;
-    public const uint WM_QUIT = 0x0012, WM_HOTKEY = 0x0312, WM_APP_BORDER = 0x8001, WM_APP_TREE = 0x8002;
+    public const uint WM_QUIT = 0x0012, WM_HOTKEY = 0x0312, WM_APP_BORDER = 0x8001;
     public const int WH_KEYBOARD_LL = 13, WH_MOUSE_LL = 14;
     public const uint LLKHF_INJECTED = 0x10, LLMHF_INJECTED = 0x01;
     public const int SM_XVIRTUALSCREEN = 76, SM_YVIRTUALSCREEN = 77, SM_CXVIRTUALSCREEN = 78, SM_CYVIRTUALSCREEN = 79;
@@ -717,6 +770,28 @@ internal static class Win32
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool Process32FirstW(IntPtr snap, ref PROCESSENTRY32 e);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool Process32NextW(IntPtr snap, ref PROCESSENTRY32 e);
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
+
+    [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll")] private static extern bool GetProcessTimes(IntPtr h, out long creation, out long exit, out long kernel, out long user);
+    [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+
+    /// <summary>DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2.</summary>
+    public static readonly IntPtr PerMonitorAwareV2 = new(-4);
+
+    /// <summary>Sets this thread's DPI awareness; returns the previous context (zero when unsupported or refused).</summary>
+    public static IntPtr SetThreadDpi(IntPtr context)
+    {
+        try { return SetThreadDpiAwarenessContext(context); } catch (EntryPointNotFoundException) { return IntPtr.Zero; }
+    }
+
+    /// <summary>Creation time of <paramref name="pid"/> (FILETIME ticks), or null when it cannot be read.</summary>
+    public static long? StartTime(int pid)
+    {
+        IntPtr h = OpenProcess(0x1000, false, pid);   // PROCESS_QUERY_LIMITED_INFORMATION
+        if (h == IntPtr.Zero) return null;
+        try { return GetProcessTimes(h, out long c, out _, out _, out _) ? c : null; }
+        finally { CloseHandle(h); }
+    }
 
     /// <summary>Parent process id of <paramref name="pid"/>, or null.</summary>
     public static int? ParentPid(int pid)

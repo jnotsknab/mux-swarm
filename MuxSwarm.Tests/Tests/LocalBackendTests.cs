@@ -193,6 +193,28 @@ public sealed class LocalBackendTests
     }
 
     [Fact]
+    public async Task InstantToolBesideAskAgent_IsSpokenAtOnce_NotAfterTheAgent()
+    {
+        // "what's it doing, and also run the tests": mux_status answers at once, ask_agent takes minutes.
+        var narrator = new ScriptedNarrator(
+            m => { AssertProviderValid(m); return [Call("s1", "mux_status", "detail", "brief"), Call("a1", "ask_agent", "request", "run the tests")]; },
+            m => { AssertProviderValid(m); return [Text("Idle right now; I asked the agent to run the tests.")]; },
+            m => { AssertProviderValid(m); return [Text("The tests passed.")]; });
+        await using var b = new LocalBackend(new FakeStt("status and run the tests"), new FakeTts(), narrator, new LocalSpeechConfig { EndOfTurnMs = 200 });
+        await b.StartAsync("i", null, CancellationToken.None);
+        await b.SendAudioAsync(Tone(400), CancellationToken.None);
+        await b.SendAudioAsync(new byte[24 * 400 * 2], CancellationToken.None);
+        await Collect(b, g => g.Count(e => e.Kind == SpeechEventKind.ToolCall) >= 2);
+
+        await b.ToolResultAsync("s1", "Agent: MuxAgent. Idle.", CancellationToken.None);   // ask_agent still running
+        await Collect(b, g => g.Any(e => e.Kind == SpeechEventKind.ReplyTranscript && e.Text!.Contains("Idle right now")));
+        Assert.Contains(narrator.Seen[1], m => m.Contents.OfType<FunctionResultContent>().Any(r => r.CallId == "a1" && (string?)r.Result == LocalBackend.StillWorking));
+
+        await b.ToolResultAsync("a1", "All tests passed.", CancellationToken.None);
+        await Collect(b, g => g.Any(e => e.Kind == SpeechEventKind.ReplyTranscript && e.Text == "The tests passed."));
+    }
+
+    [Fact]
     public async Task ShortNoise_EndsTheTurn_WithoutTranscribing()
     {
         var stt = new FakeStt("x");

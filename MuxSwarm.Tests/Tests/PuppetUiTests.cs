@@ -52,6 +52,37 @@ public sealed class PuppetUiTests
     }
 
     [Fact]
+    public void Diff_SameRoleNameAndCell_DoesNotThrow()
+    {
+        // Two unnamed buttons starting in the same 8 px cell (nested/split buttons): the role/name/position key repeats.
+        var frame = PuppetFrame.For(new ScreenRect(0, 0, 1000, 800), 1280);
+        var before = PuppetUi.Assign([El("button", "", 10, 10, w: 40), El("button", "", 12, 12, w: 20)], null);
+        var after = PuppetUi.Assign([El("button", "", 10, 10, w: 40), El("button", "", 12, 12, w: 20), El("button", "OK", 300, 10)], before);
+        var d = PuppetUi.Diff(before, after, frame);
+        Assert.Contains("+ ", d);
+        Assert.Contains("\"OK\"", d);
+    }
+
+    [Fact]
+    public void UiaReads_RunOffTheHotkeyAndHookThread()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var host = new WindowsPuppetHost("ctrl+alt+end", installHooks: false);
+        _ = host.Elements();
+        Assert.NotEqual(0, host.TreeThreadId);
+        Assert.NotEqual(Environment.CurrentManagedThreadId, host.TreeThreadId);
+        var src = File.ReadAllText(Path.Combine(RepoRoot(), "Engine", "Puppet", "WindowsPuppetHost.cs"));
+        Assert.DoesNotContain("WM_APP_TREE", src);   // the message loop no longer runs UIA work
+    }
+
+    private static string RepoRoot()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
+            if (File.Exists(Path.Combine(d.FullName, "MuxSwarm.csproj"))) return d.FullName;
+        throw new DirectoryNotFoundException("MuxSwarm.csproj not found above the test output");
+    }
+
+    [Fact]
     public void Diff_ReportsAddedRemovedAndChanged()
     {
         var frame = PuppetFrame.For(new ScreenRect(0, 0, 1000, 800), 1280);

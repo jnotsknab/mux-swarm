@@ -15,6 +15,7 @@ public sealed class PuppetStepTests : IDisposable
     private readonly Func<PuppetConfig, IPuppetHost>? _override = PuppetHosts.Override;
     private readonly Func<string, bool> _ask = PuppetCommand.Ask;
     private readonly Action<AppConfig> _save = PuppetCommand.Save;
+    private readonly Func<bool> _human = PuppetCommand.HumanPresent;
     private readonly FakePuppetHost _host = new();
     private int _saves;
 
@@ -23,6 +24,7 @@ public sealed class PuppetStepTests : IDisposable
         PuppetHosts.Override = _ => _host;
         PuppetCommand.Ask = _ => true;
         PuppetCommand.Save = _ => _saves++;
+        PuppetCommand.HumanPresent = () => true;
     }
 
     public void Dispose()
@@ -31,6 +33,20 @@ public sealed class PuppetStepTests : IDisposable
         PuppetHosts.Override = _override;
         PuppetCommand.Ask = _ask;
         PuppetCommand.Save = _save;
+        PuppetCommand.HumanPresent = _human;
+    }
+
+    [Fact]
+    public void Command_NeverTurnsOnWithoutSomeoneAtTheTerminal_EvenAfterConsent()
+    {
+        // serve / bridges / ACP / daemon: already consented locally, but nobody is at the desk to pause or stop it.
+        PuppetCommand.HumanPresent = () => false;
+        var cfg = new AppConfig { Puppet = { Consented = true } };
+        Assert.Contains("only turns on from the terminal", PuppetCommand.Run("/puppet", cfg));
+        Assert.Contains("only turns on from the terminal", PuppetCommand.Run("/puppet live", cfg));
+        Assert.False(PuppetCommand.IsActive);
+        Assert.Empty(PuppetCommand.Tools());
+        Assert.False(_host.Disposed);   // never even created a session on the host
     }
 
     private static JsonElement J(string json) => JsonDocument.Parse(json).RootElement.Clone();
@@ -100,6 +116,28 @@ public sealed class PuppetStepTests : IDisposable
     }
 
     [Fact]
+    public void ImageClient_AfterAJsonRoundTrip_StillMovesShotsOut()
+    {
+        // A saved session (resume, /setmodel) brings tool results back from JSON as a JsonElement array, not a content
+        // list; the screenshots must still go out as images (latest three), never as base64 text.
+        var msgs = new List<ChatMessage> { new(ChatRole.User, "go") };
+        for (byte i = 1; i <= 5; i++) msgs.Add(ToolShot("c" + i, "step " + i, i));
+        var json = JsonSerializer.Serialize(msgs, AIJsonUtilities.DefaultOptions);
+        var back = JsonSerializer.Deserialize<List<ChatMessage>>(json, AIJsonUtilities.DefaultOptions)!;
+        Assert.IsType<JsonElement>(((FunctionResultContent)back[1].Contents[0]).Result);
+
+        var outp = PuppetImageClient.Rewrite(back).ToList();
+        Assert.Equal(9, outp.Count);
+        var tools = outp.Where(m => m.Role == ChatRole.Tool).Select(m => ((FunctionResultContent)m.Contents[0]).Result as string).ToList();
+        Assert.All(tools, t => Assert.NotNull(t));
+        Assert.Contains(PuppetImageClient.DroppedNote, tools[0]);
+        Assert.StartsWith("step 5", tools[4]);
+        Assert.DoesNotContain(tools, t => t!.Contains("data:image", StringComparison.Ordinal));
+        var images = outp.Where(m => m.Role == ChatRole.User).SelectMany(m => m.Contents.OfType<DataContent>()).ToList();
+        Assert.Equal(new byte[] { 3, 4, 5 }, images.Select(d => d.Data.Span[0]).ToArray());
+    }
+
+    [Fact]
     public void ImageClient_PassesThroughWithoutPuppetImages()
     {
         var msgs = new List<ChatMessage>
@@ -140,6 +178,45 @@ public sealed class PuppetStepTests : IDisposable
         Assert.Contains("Puppet off", PuppetCommand.Run("/puppet off", cfg));
         Assert.Equal(1, asked);                                            // consent is never asked again
         Assert.Equal(1, _saves);
+    }
+
+    [Fact]
+    public void TurnCancel_StopsPuppet_AndIsANoOpWhenOff()
+    {
+        var cfg = new AppConfig { Puppet = { Consented = true } };
+        Assert.Null(PuppetCommand.StopOnTurnCancel());
+        PuppetCommand.Run("/puppet live", cfg);
+        var stopped = PuppetCommand.Session!.Stopped;   // the session is disposed on stop; keep its token
+        var line = PuppetCommand.StopOnTurnCancel();
+        Assert.Contains("Puppet off", line);
+        Assert.False(PuppetCommand.IsActive);
+        Assert.False(PuppetCommand.IsLive);
+        Assert.True(stopped.IsCancellationRequested);
+        Assert.True(_host.Disposed);
+    }
+
+    [Fact]
+    public void Consent_IsNeverAskedOrSaved_WhereThereIsNoHost()
+    {
+        if (OperatingSystem.IsWindows()) return;   // the check under test is the non-Windows path
+        PuppetHosts.Override = null;
+        var cfg = new AppConfig();
+        int asked = 0;
+        PuppetCommand.Ask = _ => { asked++; return true; };
+        Assert.Contains("not supported", PuppetCommand.Run("/puppet", cfg));
+        Assert.Equal(0, asked);
+        Assert.False(cfg.Puppet.Consented);
+        Assert.Equal(0, _saves);
+    }
+
+    [Fact]
+    public void Consent_IsAHumanOnlyQuestion()
+    {
+        string? q = null;
+        PuppetCommand.Ask = x => { q = x; return false; };
+        PuppetCommand.Run("/puppet", new AppConfig());
+        Assert.StartsWith("[consent]", q);
+        Assert.DoesNotContain("moving the mouse", q);
     }
 
     [Fact]

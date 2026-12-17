@@ -44,6 +44,19 @@ public sealed class PuppetE2EFixTests
     }
 
     [Fact]
+    public void DragPath_LandsOnEveryViaPoint_EvenOnLongPaths()
+    {
+        // A via point marks a target to pass over (a tab, a folder): it must be landed on, not skipped by even spacing.
+        var pts = WindowsPuppetHost.DragPath(0, 0, [(600, 0)], 600, 400);
+        Assert.Contains((600, 0), pts);
+        Assert.Equal((600, 400), pts[^1]);
+        Assert.InRange(pts.Count, 3, WindowsPuppetHost.DragSteps);
+        var many = WindowsPuppetHost.DragPath(0, 0, [(500, 0), (500, 500), (0, 500)], 0, 900);
+        Assert.Contains((500, 0), many); Assert.Contains((500, 500), many); Assert.Contains((0, 500), many);
+        Assert.InRange(many.Count, 5, WindowsPuppetHost.DragSteps);
+    }
+
+    [Fact]
     public void DragSteps_PressHoldThenStepsThenRelease()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -77,6 +90,12 @@ public sealed class PuppetE2EFixTests
         var last = sent[^1];
         Assert.Contains(last, e => e.type == Win32.INPUT_MOUSE && e.U.mi.dwFlags == Win32.MOUSEEVENTF_LEFTUP);
         Assert.Contains(last, e => e.type == Win32.INPUT_KEYBOARD && e.U.ki.wVk == Win32.VK_SHIFT && e.U.ki.dwFlags == Win32.KEYEVENTF_KEYUP);
+        // The drag is cancelled (Esc while the button is down) BEFORE the button goes up, so nothing is dropped mid-path.
+        int esc = Array.FindIndex(last, e => e.type == Win32.INPUT_KEYBOARD && e.U.ki.wVk == 0x1B && e.U.ki.dwFlags == 0);
+        int up = Array.FindIndex(last, e => e.type == Win32.INPUT_MOUSE && e.U.mi.dwFlags == Win32.MOUSEEVENTF_LEFTUP);
+        Assert.True(esc >= 0 && esc < up, $"Esc ({esc}) must come before left-up ({up})");
+        int modUp = Array.FindIndex(last, e => e.type == Win32.INPUT_KEYBOARD && e.U.ki.wVk == Win32.VK_SHIFT && e.U.ki.dwFlags == Win32.KEYEVENTF_KEYUP);
+        Assert.True(modUp >= 0 && modUp < esc, $"held modifiers ({modUp}) must be released before Esc ({esc}): ctrl+Esc / alt+Esc are system shortcuts");
     }
 
     [Fact]

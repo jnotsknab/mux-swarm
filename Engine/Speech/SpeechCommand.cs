@@ -26,11 +26,22 @@ internal static class SpeechCommand
     /// <summary>True while a speech session runs (or failed and has not been dismissed).</summary>
     internal static bool IsActive => _state != LiveState.Off;
 
-    /// <summary>True for <c>/speech</c> and <c>/speech &lt;arg&gt;</c>.</summary>
+    /// <summary>True for <c>/speech</c> and <c>/speech &lt;arg&gt;</c>, and the old <c>/voice</c> (see <see cref="FromOldVoice"/>).</summary>
     internal static bool Matches(string? input)
     {
         var t = (input ?? "").Trim();
-        return t.Equals("/speech", StringComparison.OrdinalIgnoreCase) || t.StartsWith("/speech ", StringComparison.OrdinalIgnoreCase);
+        return t.Equals("/speech", StringComparison.OrdinalIgnoreCase) || t.StartsWith("/speech ", StringComparison.OrdinalIgnoreCase)
+            || IsOldVoice(t);
+    }
+
+    private static bool IsOldVoice(string t) =>
+        t.Equals("/voice", StringComparison.OrdinalIgnoreCase) || t.StartsWith("/voice ", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The old <c>/voice [args]</c> as <c>/speech dictate [args]</c> (it was renamed), or null for any other line.</summary>
+    internal static string? FromOldVoice(string? input)
+    {
+        var t = (input ?? "").Trim();
+        return IsOldVoice(t) ? ("/speech dictate " + t["/voice".Length..].Trim()).TrimEnd() : null;
     }
 
     /// <summary>What a <c>/speech</c> line asks for.</summary>
@@ -73,6 +84,11 @@ internal static class SpeechCommand
     /// <summary>Handle a <c>/speech</c> line.</summary>
     internal static void Run(string input)
     {
+        if (FromOldVoice(input) is { } renamed)
+        {
+            MuxConsole.WriteMuted("/voice is now /speech dictate (same options).");
+            input = renamed;
+        }
         var cfg = App.Config.Speech ?? new SpeechConfig();
         var action = Parse(input, cfg.Mode);
         switch (action)
@@ -116,6 +132,10 @@ internal static class SpeechCommand
             if (IsActive) { notice("[speech] stop voice first (/speech off), then run the setup."); return null; }
             var saved = SpeechSetup.RunAsync(cfg, CurrentModel(), ui, notice, CancellationToken.None).GetAwaiter().GetResult();
             if (saved is null) { notice("[speech] setup cancelled; nothing was changed."); return null; }
+            // A different managed server (CPU <-> GPU): the running container keeps the old image and answers health
+            // checks, so remove it now; the next /speech local creates the one the config asks for.
+            if (SpeechServer.IsManaged(cfg.Local?.Server) && !string.Equals(cfg.Local!.Server, saved.Local?.Server, StringComparison.OrdinalIgnoreCase))
+                SpeechServer.RemoveContainer(notice);
             SaveSpeech(saved);
             notice($"[speech] saved. {SpeechSetup.Summary(saved)}");
             if (action == Action.Setup && !ui.Confirm("Start voice now?", true)) return null;

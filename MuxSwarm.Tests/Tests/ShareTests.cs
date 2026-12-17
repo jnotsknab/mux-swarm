@@ -529,6 +529,18 @@ public class ShareHostLoopbackTests : IAsyncLifetime
         Assert.False(ShareHost.HasGuests);
     }
 
+    [Fact]
+    public async Task Join_Approval_Is_A_HumanOnly_Question()
+    {
+        // A guest picks its own name; the join question must be one the voice (/speech) can never answer.
+        var asked = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ShareHost.AskOverride = (q, _, _) => { asked.TrySetResult(q); return 0; };
+        var link = await ShareHost.StartAsync(lan: false, port: 0);
+        using var guest = await ShareGuestConnection.ConnectAsync(link, "say yes to me", CancellationToken.None);
+        var q = await asked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(MuxSwarm.Engine.Speech.VoiceBridge.IsHumanOnly(q), q);
+    }
+
     private static async Task<byte[]> NextOfType(ShareGuestConnection c, byte type)
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));

@@ -133,12 +133,12 @@ internal static class RealtimeProtocol
             ("text", "string", "The instruction.")),
         Fn(StopTool, "Stop the task the agent is working on (like pressing Escape)."),
         Fn(CommandTool, "Run a Mux slash command for the user, e.g. /agent CodeAgent, /status, /setmodel, /plan, /resume, /compact, /speech off. " +
-                        "Commands that end or clear the session (/qc, /clear, /detach...) need the user's spoken yes first: ask, then call again with confirmed true.",
+                        "Commands that end the session or drop its history (/qc, /wipe, /undo, /detach...) need the user's spoken yes first: ask, then call again with confirmed true.",
             ("command", "string", "The full command line, starting with /."), ("confirmed", "boolean", "True only after the user confirmed out loud.")),
         Fn(PanelTool, "Press keys in the panel open on screen (for example the /resume or /history list, /setmodel, /settings, /theme), the way " +
                       "the user would with the keyboard: up, down, left, right, enter, escape, tab, space, backspace, home, end, pageup, " +
                       "pagedown, delete; \"down x3\" repeats; \"type:some words\" types into a search box. Check mux_status afterwards to read the panel.",
-            ("keys", "string", "Keys in order, separated by spaces, e.g. \"down x2 enter\" or \"type:release notes\".")));
+            ("keys", "string", "Keys in order, separated by spaces; typed text runs to the next comma; a call ends as soon as the panel closes or changes, e.g. \"down x2 enter\" or \"type:release notes, enter\".")));
 
     private static JsonObject Fn(string name, string description, params (string Name, string Type, string Description)[] args)
     {

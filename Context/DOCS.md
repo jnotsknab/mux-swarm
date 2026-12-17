@@ -154,7 +154,9 @@ Controls background trigger loops. Requires `--daemon` flag to activate.
 Puppet is Mux's computer use: the agent sees the whole desktop (or one monitor) and operates the real mouse and
 keyboard. It is a toggle like `/ultra`: `/puppet` turns it on or off, and while it is on the agent is in control and
 decides itself when to use the desktop (just tell it what you want in the chat). There are no per-action prompts.
-The very first time ever, Mux asks once for consent (saved as `puppet.consented`).
+The very first time ever, Mux asks once for consent (saved as `puppet.consented`). Puppet only turns on from the
+terminal on this computer: `/puppet` sent from the web UI, a chat bridge, ACP or the daemon is refused, because its
+safety (your input pauses it, the stop hotkey, Esc) needs someone at the desk.
 
 While Puppet is on, the lead agent has two tools: `puppet_screenshot` (optionally zoomed into a region) and
 `puppet_act`, an ordered batch of up to 16 actions in the OpenAI/Anthropic computer-use vocabulary (`click`,
@@ -176,7 +178,7 @@ mode on). In live mode the agent also gets `puppet_live(task)`: a realtime model
 task with the same actions and safety rules, then the tool returns its outcome. Skydive-style, not Skydive: frames are
 images sent when the screen changes (at most `puppet.fps` per second), not native video; only the latest 2 frames stay
 in the realtime conversation, and the element changes go along as text. A run ends when the model calls `done`, you
-stop it (Esc, the stop hotkey, `/puppet off`, moving the mouse), or after 10 minutes. If the provider has no realtime
+stop it (Esc, the stop hotkey, `/puppet off`), or after 10 minutes; using the mouse or keyboard pauses it. If the provider has no realtime
 image input or the run fails, the agent continues with the step tools. The realtime model's accuracy on real apps is
 unmeasured.
 
@@ -200,11 +202,17 @@ task: anything typed after them is ignored with a hint.
 | `stopHotkey` | `"ctrl+alt+end"` | Global hotkey that stops Puppet at once, whichever window has focus. |
 
 Safety, always on: a coloured border on the edges of every controlled monitor and a `PUPPET` (or `PUPPET LIVE`) footer
-chip while it runs; the stop hotkey, Esc in Mux and `/puppet off` stop it; any physical mouse or keyboard input pauses
-it (you always win); points outside the screenshot are refused; input into Mux's own window (or the terminal it runs
-in) is refused with a tool error; it never types a secret from Mux's configuration (provider keys, the serve token);
+chip while it runs; the stop hotkey, Esc in Mux (it cancels the turn and turns Puppet off) and `/puppet off` stop it;
+any physical mouse or keyboard input pauses it (you always win); points outside the screenshot are refused; input into
+Mux's own window (or the terminal it runs in) is refused with a tool error; it never types a secret from Mux's configuration (provider keys, the serve token);
 every action is written to `puppet-actions.jsonl` in the session folder (typed text by length only; screenshots are
-not stored). Windows only for now; Linux and macOS report "not supported yet".
+not stored). Windows only for now; Linux and macOS report "not supported yet" (and never ask for consent).
+
+Limits to know: the own-window guard covers this Mux process and the terminal/multiplexer it runs in. Other windows
+that control Mux are ordinary windows to Puppet: the web UI in a browser, another Mux, other terminal panes. Keep them
+off the controlled monitor (`puppet.monitor`) while Puppet is on. The voice (`/speech`) never answers the consent or a
+`[security]` prompt. `/puppet` is also a command over `--serve`/`--stdio`: once `puppet.consented` is saved, a client
+that can reach the server can turn on desktop control, so use `serve.auth` and a loopback bind when Puppet is in use.
 
 ### serve
 
@@ -270,7 +278,7 @@ on-screen question: an option number or its words, yes/no, several options, free
 running task), `stop` (like Esc), `run_command` (any slash command, e.g. "start CodeAgent" runs `/agent CodeAgent`;
 session-ending commands need a spoken yes, `blockedCommands` removes commands, `!` shell never) and `panel_keys` (presses
 keys in an open full-screen panel such as the `/resume` or `/history` list, `/setmodel`, `/settings` or `/theme`: arrows,
-enter, escape, `down x3`, `type:words` for a search box), so "open the third session" works by voice. With
+enter, escape, `down x3`, `type:words` for a search box, ended by a comma: `type:notes, enter`; keys go one at a time and a call stops as soon as the panel closes or changes, so no keys outlive it; the extensions panels are read-only to the voice), so "open the third session" works by voice. With
 `progressUpdates` on, Mux tells the voice model when a question opens or a task finishes. The voice keeps replies to one
 or two short sentences unless you ask for detail, and knows the common Mux commands. With `confirmBeforeSend` on
 (default), a request for the agent is held while the voice asks "Ready to send, or anything to add?", so a pause
@@ -356,7 +364,7 @@ Optional; absent = defaults.
 | `apiKeyEnvVar` | `""` | Environment variable with the bearer key for `endpoint`. Empty = no key (local servers). |
 | `headers` | `{}` | Extra headers for `endpoint` (`${ENV}` expanded), e.g. `{"api-key": "${AZURE_KEY}"}`. |
 | `duplex` | `true` | True = the mic stays open while Mux speaks, so talking interrupts it (best with headphones; speakers can echo Mux back into the mic). False = the mic is muted while Mux speaks (no echo, no interrupting). |
-| `blockedCommands` | `[]` | Slash commands the voice model may not run (e.g. `["/clear"]`). Empty = every command is allowed by voice; ones that end or clear the session (`/qc`, `/qm`, `/exit`, `/clear`, `/detach`, `/new`) still need the user's spoken yes. `!` shell escapes are never run by voice. |
+| `blockedCommands` | `[]` | Slash commands the voice model may not run (e.g. `["/clear"]`). Empty = every command is allowed by voice; ones that end the session or drop its history (`/qc`, `/qm`, `/exit`, `/wipe`, `/undo`, `/detach`) still need the user's spoken yes, and the voice never answers `[security]`, `[consent]` or `[approve]` prompts (a share guest joining, trusting an extension): the user answers those on screen. `!` shell escapes are never run by voice. |
 | `progressUpdates` | `true` | Mux tells the voice model when a question appears on screen or a task finishes, so it can speak up unasked. False = it speaks only when spoken to. |
 | `confirmBeforeSend` | `true` | Before a spoken request goes to the agent, the voice asks "Ready to send, or anything to add?". False = requests are sent as soon as they are heard. Only agent requests are held. |
 
@@ -2019,23 +2027,28 @@ tab is gone; the rail is the one sessions list; the resumed session is highlight
 **viewer** over the transcript (the saved conversation, with Resume / Copy ID / Download; Esc closes); Resume or a
 double-click sends `/resume <id>`, and the page then redraws that session's last 200 messages above a "Resumed" divider
 (client-side from the session file; the engine already restores the context). Hover pins or copies the ID, **+ New** sends
-`/agent`. Drag its right edge to resize (220-520px). It starts open on wide screens and remembers your choice (toggle next
-to the wordmark). In an agent session the composer shows an **Effort** chip (sends `/effort <level>`) once the session has
+`/agent`. Drag its right edge to resize (220-520px). It starts open on every layout wider than a phone (640px) and
+remembers your choice (toggle next to the wordmark). With no session yet the landing page offers a **New session** button
+(same as **+ New**). In an agent session the composer shows an **Effort** chip (sends `/effort <level>`) once the session has
 run a turn, a **context gauge** (tokens until auto-compact, from `/api/status`) with a **Compact now** action, and an
 **Actions** menu (Compact, Undo, Retry, Copy last reply, Wipe with a confirm). The chevron at the left of the controls
 collapses the composer to a slim bar (`/` or Ctrl+Shift+Space reopens it; it also reopens when the agent asks a question).
 
-**Default theme: Broadsheet.** New installs (and Settings > Reset) open in Broadsheet: a 760px centered reading column,
+**Default theme: Gazette.** New installs (and Settings > Reset) open in Gazette: a 760px centered reading column,
 the bundled Newsreader serif for all text (`--font-serif`; change it under Settings > Typography > Reading font; code,
 diffs and tool output stay monospace), square 3px corners and hairline rules, and a stacked composer (full-width input,
 controls below), with Paper (light) and Ink (dark) variants that follow the system scheme. Every other built-in preset
-uses the same layout with its own palette (Matrix keeps monospace type): the rules key on `html[data-mux-style="broadsheet"]`,
+uses the same layout with its own palette (Matrix keeps monospace type): the rules key on `html[data-mux-style="gazette"]`,
 which the web UI sets for built-ins. **Classic** (id `zinc`, so a saved choice keeps working) and extension themes keep the
-original layout (`data-mux-style="classic"`). A theme already picked in the browser is kept.
+original layout (`data-mux-style="classic"`). A theme already picked in the browser is kept; the old id `broadsheet` (the
+earlier name of Gazette) still loads as Gazette.
+
+**Hide status updates** (Settings, on by default) hides background status chatter (success, info, debug and step rows).
+Errors and warnings always show, and every reply to a `/command` you type shows until the next prompt.
 
 **Hooks** (stable contract; class names are not): `data-mux="header | header-actions | transcript |
 msg-user | msg-agent | prose | tool | event | thinking | composer | composer-input | composer-actions |
-splash | splash-title | splash-tip | sidebar | titlebar-slot"`. The root element carries
+splash | splash-title | splash-tip | splash-cta | sidebar | titlebar-slot"`. The root element carries
 `data-mux-theme="<id>"`, `data-mux-scheme="light|dark"` and, inside a desktop shell, `data-mux-host`.
 
 ### Extension processes

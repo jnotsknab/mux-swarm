@@ -23,6 +23,11 @@ internal static class PuppetCommand
     /// <summary>True while Puppet is on in live mode (the lead also gets <c>puppet_live</c>).</summary>
     internal static bool IsLive => _live && IsActive;
 
+    /// <summary>Test seam: true when a person is at this terminal (not --serve/--stdio, ACP, a bridge, the daemon or a
+    /// sub-agent lane). Puppet only turns on then: its safety (user input pauses it, the stop hotkey, Esc) needs someone
+    /// at the desk, so a remote session can never start desktop control.</summary>
+    internal static Func<bool> HumanPresent = () => NativeTools.NativeToolSecurity.IsInteractive;
+
     /// <summary>Test seam: asks the user for the one-time consent. Default: the native confirm prompt (No by default).</summary>
     internal static Func<string, bool> Ask = q => NativeTools.NativeToolSecurity.IsInteractive && MuxConsole.Confirm(q, defaultValue: false);
 
@@ -132,7 +137,7 @@ internal static class PuppetCommand
     {
         if (Session is not { } s) return $"Puppet: off. /puppet lets the agent see and use the desktop (monitor {cfg.Monitor}); /puppet live adds realtime mode.";
         return $"Puppet: ON, {(IsLive ? "live" : "step")} mode. Area {s.Area.Width}x{s.Area.Height} at ({s.Area.Left},{s.Area.Top}), " +
-               $"screenshots {s.Frame.FrameWidth}x{s.Frame.FrameHeight}, {s.ActionCount} actions. Stop: {cfg.StopHotkey}, Esc, or /puppet off.";
+               $"screenshots {s.Frame.FrameWidth}x{s.Frame.FrameHeight}, {s.ActionCount} actions. Stop: {cfg.StopHotkey}, Esc (cancels the turn too), or /puppet off.";
     }
 
     /// <summary>Turn Puppet on in step mode: one-time consent, host, session. Returns a status line.</summary>
@@ -142,12 +147,16 @@ internal static class PuppetCommand
         lock (Gate)
         {
             if (Session is not null) return "Puppet is already on. " + Status(cfg);
-            ReleaseStopped();   // a session stopped by the hotkey/Esc still holds its host (stop hotkey, hooks): free it first
+            if (!HumanPresent())
+                return "Puppet only turns on from the terminal on this computer, with someone at the desk (not from the web UI, " +
+                       "a chat bridge, ACP or the daemon).";
+            ReleaseStopped();   // a session stopped by the hotkey still holds its host (stop hotkey, hooks): free it first
+            if (!PuppetHosts.Supported(out var unsupported)) return unsupported!;   // never ask (and save) consent where it cannot run
             if (!cfg.Consented)
             {
-                bool ok = Ask("Puppet lets the agent SEE YOUR WHOLE DESKTOP (screenshots go to the model provider) and use your real " +
+                bool ok = Ask("[consent] Puppet lets the agent SEE YOUR WHOLE DESKTOP (screenshots go to the model provider) and use your real " +
                               "mouse and keyboard without asking before each action. Stop it any time with " +
-                              $"{cfg.StopHotkey}, Esc, /puppet off, or by moving the mouse. Allow? (asked only this once)");
+                              $"{cfg.StopHotkey}, Esc or /puppet off; using your mouse or keyboard pauses it. Allow? (asked only this once)");
                 if (!ok) return "Puppet not started (no consent).";
                 cfg.Consented = true;
                 try { Save(config); } catch { /* consent still holds for this run */ }
@@ -171,7 +180,7 @@ internal static class PuppetCommand
         }
     }
 
-    /// <summary>Dispose a session that stopped on its own (stop hotkey, Esc) and its host. Call under <see cref="Gate"/>.</summary>
+    /// <summary>Dispose a session that stopped on its own (stop hotkey) and its host. Call under <see cref="Gate"/>.</summary>
     private static void ReleaseStopped()
     {
         if (_session is null) return;
@@ -181,6 +190,9 @@ internal static class PuppetCommand
         _host = null;
         _live = false;
     }
+
+    /// <summary>The user cancelled the turn (Esc / Ctrl+Q): Puppet stops too. Returns a status line, or null when it was off.</summary>
+    internal static string? StopOnTurnCancel() => IsActive ? Stop("Esc") + " Esc hands the desktop back; /puppet turns it on again." : null;
 
     /// <summary>Stop and release control (live mode too). Returns a status line.</summary>
     internal static string Stop(string reason)

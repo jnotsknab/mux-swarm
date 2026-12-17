@@ -70,7 +70,7 @@ public sealed class SpeechSetupTests : IDisposable
     {
         var hw = Gpu(16384, 8000) with
         {
-            Servers = [("http://127.0.0.1:8091/v1", ["qwen-local"]), ("http://127.0.0.1:8000/v1", ["Systran/faster-whisper-small", "speaches-ai/Kokoro-82M-v1.0-ONNX"])],
+            Servers = [("http://127.0.0.1:9100/v1", ["chat-local"]), ("http://127.0.0.1:8000/v1", ["Systran/faster-whisper-small", "speaches-ai/Kokoro-82M-v1.0-ONNX"])],
         };
         var r = SpeechSetup.Recommend(hw);
         Assert.Equal("existing", r.Tier);
@@ -81,7 +81,7 @@ public sealed class SpeechSetupTests : IDisposable
     }
 
     [Theory]
-    [InlineData("NVIDIA GeForce RTX 5080, 16303, 531", "NVIDIA GeForce RTX 5080", 16303, 531)]
+    [InlineData("NVIDIA Test GPU, 12288, 410", "NVIDIA Test GPU", 12288, 410)]
     [InlineData("", null, 0, 0)]
     [InlineData(null, null, 0, 0)]
     public void ParseNvidiaSmi_ReadsNameAndMemory(string? line, string? name, int total, int free) =>
@@ -92,7 +92,7 @@ public sealed class SpeechSetupTests : IDisposable
     [Fact]
     public async Task Setup_ScanAccept_WritesAManagedCpuStack_AndKeepsOtherKeys()
     {
-        SpeechSetup.Scan = _ => Task.FromResult(Gpu(16384, 500) with { Servers = [("http://127.0.0.1:8091/v1", ["qwen-local"])] });
+        SpeechSetup.Scan = _ => Task.FromResult(Gpu(16384, 500) with { Servers = [("http://127.0.0.1:9100/v1", ["chat-local"])] });
         var ui = new Script(true, "Recommended: ", 0, true);   // scan yes, accept, current model, save yes
         var current = new SpeechConfig { Duplex = false, BlockedCommands = ["/clear"], Model = "gpt-realtime-2.1" };
         var saved = await SpeechSetup.RunAsync(current, "claude-test", ui, _ => { }, CancellationToken.None);
@@ -109,7 +109,7 @@ public sealed class SpeechSetupTests : IDisposable
         Assert.Equal(["/clear"], saved.BlockedCommands);
         Assert.Equal("", current.Local.SttEndpoint);                   // the live config is not touched until saved
         Assert.Contains("Your current model (claude-test)", ui.Options[1][0]);
-        Assert.Contains(ui.Options[1], o => o.Contains("qwen-local"));  // a local chat server is offered as narrator
+        Assert.Contains(ui.Options[1], o => o.Contains("chat-local"));  // a local chat server is offered as narrator
         Assert.DoesNotContain(ui.Options[0], o => o.StartsWith("Run a CPU", StringComparison.Ordinal)); // no duplicate of the recommendation
     }
 
@@ -118,7 +118,7 @@ public sealed class SpeechSetupTests : IDisposable
     {
         SpeechSetup.Scan = _ => throw new InvalidOperationException("must not scan without consent");
         var ui = new Script(false, "Use my own", "http://box:9000/v1", "whisper-x", "", "piper-y", "amy",
-            "Another", "http://127.0.0.1:8091/v1", "qwen-local", true);
+            "Another", "http://127.0.0.1:9100/v1", "chat-local", true);
         var saved = await SpeechSetup.RunAsync(new SpeechConfig(), null, ui, _ => { }, CancellationToken.None);
 
         Assert.Equal("local", saved!.Backend);
@@ -126,7 +126,7 @@ public sealed class SpeechSetupTests : IDisposable
         Assert.Equal("http://box:9000/v1", saved.Local.SttEndpoint);
         Assert.Equal("http://box:9000/v1", saved.Local.TtsEndpoint);   // defaults to the STT server
         Assert.Equal(("whisper-x", "piper-y", "amy"), (saved.Local.SttModel, saved.Local.TtsModel, saved.Local.TtsVoice));
-        Assert.Equal(("http://127.0.0.1:8091/v1", "qwen-local"), (saved.Local.NarratorEndpoint, saved.Local.NarratorModel));
+        Assert.Equal(("http://127.0.0.1:9100/v1", "chat-local"), (saved.Local.NarratorEndpoint, saved.Local.NarratorModel));
     }
 
     [Fact]
@@ -152,6 +152,25 @@ public sealed class SpeechSetupTests : IDisposable
         Assert.Equal("speaches-cuda", saved!.Local.Server);
         Assert.Equal("local", start!.Backend);
         Assert.Equal(SpeechSetup.GpuSttModel, start.Local.SttModel);
+    }
+
+    [Fact]
+    public void SetupSwitchingTheManagedServer_RemovesTheRunningContainer()
+    {
+        // GPU -> CPU while the CUDA container still runs (and answers health): it must go, or the switch does nothing.
+        var docker = new List<string>();
+        SpeechServer.Docker = (a, _, _) => { docker.Add(string.Join(' ', a)); return Task.FromResult((0, "")); };
+        SpeechSetup.Scan = _ => Task.FromResult(new SpeechHardware { RamMb = 16384, Cores = 8, DockerInstalled = true });
+        SpeechCommand.SaveSpeech = _ => { };
+        var gpuCfg = new SpeechConfig { Backend = "local", Local = Managed(SpeechServer.DefaultPort) };
+        gpuCfg.Local.Server = "speaches-cuda";
+        SpeechCommand.ResolveStart(SpeechCommand.Action.Setup, gpuCfg, new Script(true, "Recommended: ", 0, true, false), _ => { });
+        Assert.Contains($"rm --force {SpeechServer.ContainerName}", docker);
+
+        docker.Clear();   // same server again (e.g. only the narrator changed): the container stays
+        var cpuCfg = new SpeechConfig { Backend = "local", Local = Managed(SpeechServer.DefaultPort) };
+        SpeechCommand.ResolveStart(SpeechCommand.Action.Setup, cpuCfg, new Script(true, "Recommended: ", 0, true, false), _ => { });
+        Assert.DoesNotContain(docker, d => d.StartsWith("rm", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -225,7 +244,7 @@ public sealed class SpeechSetupTests : IDisposable
         {
             docker.Add(a[0]);
             if (a[0] == "start") up = true;
-            return Task.FromResult((0, a[0] == "inspect" ? "false" : ""));
+            return Task.FromResult((0, a[0] == "inspect" ? SpeechServer.Image("speaches-cpu")! : ""));
         };
         SpeechServer.IsUp = (_, _) => Task.FromResult(up);
         SpeechServer.Models = (_, _) => Task.FromResult<IReadOnlyList<string>>([SpeechSetup.TtsModel]);
@@ -234,6 +253,50 @@ public sealed class SpeechSetupTests : IDisposable
         await SpeechServer.EnsureAsync(Managed(18012), _ => { }, CancellationToken.None);
         Assert.Equal(["info", "inspect", "start"], docker);
         Assert.Equal([SpeechSetup.CpuSttModel], downloaded);
+    }
+
+    [Fact]
+    public async Task Ensure_ContainerWithAnotherImage_IsReplaced()
+    {
+        // The setup switched GPU -> CPU: the old CUDA container must not be started again.
+        var docker = new List<string>(); bool up = false;
+        SpeechServer.Docker = (a, _, _) =>
+        {
+            docker.Add(a[0]);
+            if (a[0] == "run") up = true;
+            return Task.FromResult((0, a[0] == "inspect" ? SpeechServer.Image("speaches-cuda")! : ""));
+        };
+        SpeechServer.IsUp = (_, _) => Task.FromResult(up);
+        SpeechServer.Models = (_, _) => Task.FromResult<IReadOnlyList<string>>([SpeechSetup.CpuSttModel, SpeechSetup.TtsModel]);
+
+        await SpeechServer.EnsureAsync(Managed(18014), _ => { }, CancellationToken.None);
+        Assert.Equal(["info", "inspect", "rm", "run"], docker);
+    }
+
+    [Fact]
+    public async Task Ensure_FailedRun_LeavesNoContainerBehind()
+    {
+        var docker = new List<string>();
+        SpeechServer.Docker = (a, _, _) =>
+        {
+            docker.Add(a[0]);
+            return Task.FromResult(a[0] switch { "inspect" => (1, "No such object"), "run" => (125, "could not select device driver \"\" with capabilities: [[gpu]]"), _ => (0, "") });
+        };
+        SpeechServer.IsUp = (_, _) => Task.FromResult(false);
+        var gpuCfg = Managed(18015); gpuCfg.Server = "speaches-cuda";
+        var ex = await Assert.ThrowsAsync<RealtimeConnectException>(() => SpeechServer.EnsureAsync(gpuCfg, _ => { }, CancellationToken.None));
+        Assert.Contains("pick the CPU server", ex.Message);
+        Assert.Equal(["info", "inspect", "run", "rm"], docker);
+    }
+
+    [Fact]
+    public void Recommend_SkipsMuxsOwnManagedServer_SoARerunStaysManaged()
+    {
+        var own = $"http://127.0.0.1:{SpeechServer.DefaultPort}/v1";
+        var r = SpeechSetup.Recommend(new SpeechHardware { RamMb = 16384, Cores = 8, DockerInstalled = true,
+            Servers = [(own, [SpeechSetup.CpuSttModel, SpeechSetup.TtsModel])] });
+        Assert.Equal("cpu", r.Tier);
+        Assert.True(SpeechServer.IsManaged(r.Server));
     }
 
     [Theory]

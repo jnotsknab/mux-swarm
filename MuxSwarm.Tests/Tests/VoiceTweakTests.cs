@@ -13,8 +13,19 @@ namespace MuxSwarm.Tests.Tests;
 public sealed class VoiceTweakTests : IDisposable
 {
     private readonly Func<ConsoleKeyInfo, bool> _send = VoiceBridge.SendKey;
-    public VoiceTweakTests() => VoiceBridge.Reset();
-    public void Dispose() { VoiceBridge.Reset(); VoiceBridge.SendKey = _send; }
+    private readonly Action _wait = VoiceBridge.WaitForPanel;
+    public VoiceTweakTests() { VoiceBridge.Reset(); VoiceBridge.WaitForPanel = () => { }; }
+    public void Dispose() { VoiceBridge.Reset(); VoiceBridge.SendKey = _send; VoiceBridge.WaitForPanel = _wait; }
+
+    /// <summary>A fake panel: records keys and closes (PanelClosed) on any key <paramref name="closes"/> says, like the
+    /// real loops do on Enter/Escape or a text panel on "q".</summary>
+    private static List<ConsoleKeyInfo> FakePanel(string title, Func<ConsoleKeyInfo, bool> closes)
+    {
+        var sent = new List<ConsoleKeyInfo>();
+        VoiceBridge.PanelShown(title, ["row"]);
+        VoiceBridge.SendKey = k => { sent.Add(k); if (closes(k)) VoiceBridge.PanelClosed(); return true; };
+        return sent;
+    }
 
     // ---------------------------------------------------------------- panels
 
@@ -51,7 +62,7 @@ public sealed class VoiceTweakTests : IDisposable
         Assert.Empty(sent);
 
         VoiceBridge.PanelShown("history / resume list", ["1. a", "2. b", "3. c"]);
-        Assert.StartsWith("Pressed 4 key(s)", VoiceBridge.PanelKeys("down x2, enter escape"));
+        Assert.StartsWith("Pressed 4 key(s)", VoiceBridge.PanelKeys("down x2, enter escape"));   // panel stays open here: all sent
         Assert.Equal([ConsoleKey.DownArrow, ConsoleKey.DownArrow, ConsoleKey.Enter, ConsoleKey.Escape], sent.Select(k => k.Key).ToArray());
         sent.Clear();
         VoiceBridge.PanelKeys("up3 pagedown*2");
@@ -68,6 +79,61 @@ public sealed class VoiceTweakTests : IDisposable
     }
 
     [Fact]
+    public void PanelKeys_TypedTextEndsAtAComma_AndKeepsTheOrder()
+    {
+        var sent = new List<ConsoleKeyInfo>();
+        VoiceBridge.SendKey = k => { sent.Add(k); return true; };
+        VoiceBridge.PanelShown("history / resume list", ["1. a"]);
+
+        VoiceBridge.PanelKeys("type:release notes, enter");   // search, then open (enter is last, so it is sent)
+        Assert.Equal("release notes", new string(sent.Take(13).Select(k => k.KeyChar).ToArray()));
+        Assert.Equal(ConsoleKey.Enter, sent[^1].Key);
+        Assert.Equal(14, sent.Count);
+
+        sent.Clear();
+        VoiceBridge.PanelKeys("down, type:ab");                // a key before the text goes first
+        Assert.Equal(ConsoleKey.DownArrow, sent[0].Key);
+        Assert.Equal("ab", new string(sent.Skip(1).Select(k => k.KeyChar).ToArray()));
+    }
+
+    [Fact]
+    public void PanelKeys_StopWhenThePanelCloses_SoNothingOutlivesIt()
+    {
+        // escape closes the panel; the shell escape and Enter after it must never reach the main input box
+        var sent = FakePanel("settings", k => k.Key is ConsoleKey.Enter or ConsoleKey.Escape);
+        var r = VoiceBridge.PanelKeys("escape, type:!whoami, enter");
+        Assert.Equal([ConsoleKey.Escape], sent.Select(k => k.Key).ToArray());
+        Assert.Contains("were not sent", r);
+
+        // a text panel (/help) closes on a typed "q": nothing after it is sent either
+        sent = FakePanel("text", k => k.KeyChar == 'q');
+        VoiceBridge.PanelKeys("type:q!whoami, enter");
+        Assert.Equal("q", new string(sent.Select(k => k.KeyChar).ToArray()));
+
+        // a key that opens another view (title changes) also ends the call
+        sent = FakePanel("history / resume list", _ => false);
+        VoiceBridge.SendKey = k => { sent.Add(k); if (k.Key == ConsoleKey.Enter) VoiceBridge.PanelShown("session reader", ["x"]); return true; };
+        VoiceBridge.PanelKeys("down, enter, type:!x, enter");
+        Assert.Equal([ConsoleKey.DownArrow, ConsoleKey.Enter], sent.Select(k => k.Key).ToArray());
+    }
+
+    [Fact]
+    public void PanelKeys_RefusedInTheExtensionsPanels()
+    {
+        var sent = new List<ConsoleKeyInfo>();
+        VoiceBridge.SendKey = k => { sent.Add(k); return true; };
+        VoiceBridge.PanelShown("extensions", ["demo  untrusted"], voiceKeys: false);
+        Assert.Contains("only the user can use it", VoiceBridge.PanelKeys("type:tt"));
+        Assert.Contains("only the user can use it", VoiceBridge.PanelKeys("space"));
+        Assert.Empty(sent);
+        Assert.Contains("demo", VoiceBridge.Panel!.Value.Text);   // still readable
+        VoiceBridge.PanelClosed();
+        VoiceBridge.PanelShown("settings", ["a"]);
+        VoiceBridge.PanelKeys("down");
+        Assert.Single(sent);                                      // other panels still take keys
+    }
+
+    [Fact]
     public void PanelDrivers_ReportWhatTheyShow()
     {
         // Every full-screen panel driver reports its rows to the voice and clears them when it closes.
@@ -78,6 +144,8 @@ public sealed class VoiceTweakTests : IDisposable
             var src = File.ReadAllText(Path.Combine(dir, $"TuiDriver.{f}.cs"));
             Assert.True(src.Contains("Speech.VoiceBridge.PanelShown("), $"{f} does not report its rows");
             Assert.True(src.Contains("Speech.VoiceBridge.PanelClosed();"), $"{f} does not clear them on close");
+            if (f.StartsWith("Extension", StringComparison.Ordinal))
+                Assert.True(src.Contains("voiceKeys: false"), $"{f} must be read-only to the voice");
         }
     }
 

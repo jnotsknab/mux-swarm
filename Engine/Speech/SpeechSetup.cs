@@ -76,8 +76,11 @@ internal static class SpeechSetup
     /// </summary>
     internal static SpeechRecommendation Recommend(SpeechHardware hw)
     {
+        string managedUrl = $"http://127.0.0.1:{SpeechServer.DefaultPort}/v1";
         foreach (var (url, models) in hw.Servers)
         {
+            // Mux's own managed server (a re-run of the setup while it runs) is not an "existing" server: keep it managed.
+            if (string.Equals(url.TrimEnd('/'), managedUrl, StringComparison.OrdinalIgnoreCase)) continue;
             var stt = models.FirstOrDefault(IsSttModel);
             var tts = models.FirstOrDefault(IsTtsModel);
             if (stt is not null && tts is not null)
@@ -212,7 +215,7 @@ internal static class SpeechSetup
     // ───────────── read-only scan ─────────────
 
     /// <summary>Ports where local model servers usually listen: speaches, Kokoro-FastAPI, llama.cpp, Ollama, LM Studio, vLLM.</summary>
-    internal static readonly int[] ProbePorts = [SpeechServer.DefaultPort, 8000, 8880, 8080, 8091, 11434, 1234, 5000];
+    internal static readonly int[] ProbePorts = [SpeechServer.DefaultPort, 8000, 8880, 8080, 11434, 1234, 5000];
 
     private static async Task<SpeechHardware> ScanAsync(CancellationToken ct)
     {

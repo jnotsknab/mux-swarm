@@ -63,7 +63,7 @@ internal sealed partial class TuiDriver
                 var (width, height) = ViewFrame.Inner(outerW, outerH);
                 ViewFrame.Prepare(hits, outerW, outerH);
                 var marked = ViewFrame.Wrap(view.Render(width, height, hits), outerW, outerH).ToList();
-                Speech.VoiceBridge.PanelShown("extension", marked);
+                Speech.VoiceBridge.PanelShown("extension", marked, voiceKeys: false);   // an extension's own panel: keyboard only
                 var rows = marked.Select(TuiMarkup.ToAnsi).ToList();
                 lock (MuxConsole.ConsoleLock) presenter.Present(rows);
                 if (!pump.TryTake(out var ev, 100)) continue;

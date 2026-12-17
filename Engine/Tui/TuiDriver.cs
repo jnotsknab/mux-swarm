@@ -1517,7 +1517,8 @@ internal sealed partial class TuiDriver
             Repaint();
             while (true)
             {
-                if (!secret && Speech.VoiceBridge.TryTakeAnswer(out var spoken))
+                // A human-only question (security, consent, approvals) never takes a voice answer, even one queued early.
+                if (!secret && Speech.VoiceBridge.TryTakeAnswerFor(question, out var spoken))
                 {
                     // Answered by voice: same result shapes as the keyboard paths below.
                     if (spoken.Cancel) return new PromptModalResult(true, null, _promptModal.Sel, null);
@@ -1708,7 +1709,8 @@ internal sealed partial class TuiDriver
         IReadOnlyList<(string Agent, string Status, string Tint)> snapshot,
         Func<string, string?> bodyProvider,
         Func<string, string?>? onHide = null,
-        Func<string, string?>? onUnhide = null)
+        Func<string, string?>? onUnhide = null,
+        Func<IReadOnlyList<(string Agent, string Status, string Tint)>>? refresh = null)
     {
         if (_navActive || _agentViewActive) return false;
         if (snapshot.Count == 0) return false;
@@ -1732,6 +1734,9 @@ internal sealed partial class TuiDriver
                         if (!avPump.TryTake(out var av, 200))
                         {
                             if (avPump.Disposed || _shuttingDown) return true;
+                            // Re-read the live lanes while open so copies that start (or finish)
+                            // after the dashboard opened show up without reopening it.
+                            if (refresh is not null) { _agentView.SetRows(refresh(), DateTime.UtcNow); Repaint(); }
                             continue;
                         }
                         if (av.Kind == ConsoleInputPump.EventKind.Mouse)

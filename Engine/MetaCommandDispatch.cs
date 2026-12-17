@@ -115,6 +115,7 @@ internal static class MetaCommandDispatch
                 return Result.Handled;
 
             case "/speech":
+            case "/voice":   // renamed to /speech dictate; SpeechCommand maps it with a hint
                 Speech.SpeechCommand.Run(line);
                 return Result.Handled;
 
