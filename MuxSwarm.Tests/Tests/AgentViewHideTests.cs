@@ -270,4 +270,70 @@ public class AgentViewHideTests
         Assert.Empty(MuxConsole.HiddenSubAgentLanes()); Assert.Equal(2, scope.CaptureCount);
     }
 
+    private static object Capture(string lane) =>
+        ((IList)typeof(MuxConsole).GetField("_activeCaptures", Static)!.GetValue(null)!).Cast<object>()
+            .First(c => (string)c.GetType().GetField("Lane")!.GetValue(c)! == lane);
+
+    private static string ExpandBody(TuiDriver d) => (string)typeof(TuiDriver).GetField("_expandBody", Instance)!.GetValue(d)!;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DuplicateCopy_LivePanelFollowsItsOwnLane(bool frame)
+    {
+        using var scope = new Scope(frame);
+        Assert.True(scope.Driver.ToggleSubAgentExpanded("Worker 2", "SECONDBODY"));
+        var field = typeof(MuxConsole).GetField("_capture", Static)!;
+        var local = field.GetValue(null)!;
+        var valueProp = local.GetType().GetProperty("Value")!;
+        var prev = valueProp.GetValue(local);
+        valueProp.SetValue(local, Capture("Worker 2"));
+        try { typeof(MuxConsole).GetMethod("CaptureAppend", Static)!.Invoke(null, new object[] { " MORE" }); }
+        finally { valueProp.SetValue(local, prev); }
+        Assert.True(scope.Driver.IsSubAgentExpanded("Worker 2"));
+        Assert.Contains("SECONDBODY MORE", ExpandBody(scope.Driver));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DuplicateCopy_CtrlEOpensTheForegroundedLaneNotItsSibling(bool frame)
+    {
+        using var scope = new Scope(frame);
+        typeof(TuiDriver).GetField("_foregroundAgent", Instance)!.SetValue(scope.Driver, "Worker");
+        Assert.True(MuxConsole.TuiExpandLatestInline());
+        Assert.True(scope.Driver.IsSubAgentExpanded("Worker"));
+        Assert.Equal("FIRSTBODY", ExpandBody(scope.Driver));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OpenAgentView_ListsCopiesThatStartAfterItOpened(bool frame)
+    {
+        using var scope = new Scope(frame);
+        bool added = false, seen = false;
+        scope.Term.OnWrite = text =>
+        {
+            var plain = Plain(text);
+            if (!added && plain.Contains("▸ agents"))
+            {
+                added = true;
+                var type = typeof(MuxConsole).GetNestedType("SubAgentCapture", BindingFlags.NonPublic)!;
+                object capture = Activator.CreateInstance(type, nonPublic: true)!;
+                type.GetField("Agent")!.SetValue(capture, "Worker");
+                type.GetField("Lane")!.SetValue(capture, "Worker 3");
+                ((IList)typeof(MuxConsole).GetField("_activeCaptures", Static)!.GetValue(null)!).Add(capture);
+            }
+            else if (added && !seen && plain.Contains("Worker 3"))
+            {
+                seen = true;
+                scope.Close();
+            }
+        };
+        using var fallback = new System.Threading.Timer(_ => scope.Close(), null, 3000, Timeout.Infinite);
+        Assert.True(scope.Open());
+        Assert.True(seen, "a copy started while the Agent View was open never appeared in it");
+    }
+
 }

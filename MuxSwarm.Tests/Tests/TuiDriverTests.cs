@@ -1839,19 +1839,34 @@ public class TuiDriverTests
     }
 
     [Fact]
-    public void AgentView_IdleRow_AutoHidesAfterTimeout()
+    public void AgentView_FinishedRow_AutoHidesAfterTimeout()
     {
         var av = new AgentView();
         var t0 = System.DateTime.UtcNow;
         av.SetRows(Snap("A", "B"), t0);
-        // B is selected so it stays; select A so B can idle out.
-        // Default selection is A; advance the clock past the idle window.
+        // B finishes (drops out of the live snapshot): it stays listed for the idle window, then hides.
+        av.SetRows(Snap("A"), t0);
+        Assert.Contains(av.VisibleRows(t0 + System.TimeSpan.FromSeconds(5), out _), r => r.Agent == "B");
         var later = t0 + AgentView.IdleHideAfter + System.TimeSpan.FromSeconds(5);
         var vis = av.VisibleRows(later, out int overflow);
-        // Selected (A) is always kept; the idle non-selected (B) is hidden.
         Assert.Contains(vis, r => r.Agent == "A");
         Assert.DoesNotContain(vis, r => r.Agent == "B");
         Assert.Equal(0, overflow);
+    }
+
+    [Fact]
+    public void AgentView_RunningRow_NeverIdleHides()
+    {
+        // A copy busy in one long tool call keeps the same status for minutes; it is still running
+        // and must stay listed (only finished rows idle out).
+        var av = new AgentView();
+        var t0 = System.DateTime.UtcNow;
+        av.SetRows(Snap("Worker", "Worker 2"), t0);
+        var later = t0 + AgentView.IdleHideAfter + System.TimeSpan.FromMinutes(5);
+        av.SetRows(Snap("Worker", "Worker 2"), later);
+        var vis = av.VisibleRows(later, out _);
+        Assert.Contains(vis, r => r.Agent == "Worker");
+        Assert.Contains(vis, r => r.Agent == "Worker 2");
     }
 
     [Fact]
