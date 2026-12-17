@@ -149,6 +149,71 @@ Controls background trigger loops. Requires `--daemon` flag to activate.
 }
 ```
 
+### puppet
+
+Puppet is Mux's computer use: the agent sees the whole desktop (or one monitor) and operates the real mouse and
+keyboard. It is a toggle like `/ultra`: `/puppet` turns it on or off, and while it is on the agent is in control and
+decides itself when to use the desktop (just tell it what you want in the chat). There are no per-action prompts.
+The very first time ever, Mux asks once for consent (saved as `puppet.consented`). Puppet only turns on from the
+terminal on this computer: `/puppet` sent from the web UI, a chat bridge, ACP or the daemon is refused, because its
+safety (your input pauses it, the stop hotkey, Esc) needs someone at the desk.
+
+While Puppet is on, the lead agent has two tools: `puppet_screenshot` (optionally zoomed into a region) and
+`puppet_act`, an ordered batch of up to 16 actions in the OpenAI/Anthropic computer-use vocabulary (`click`,
+`double_click`, `right_click`, `move`, `type`, `keypress`, `scroll`, `drag`, `wait`, `wait_for` change|stable). A batch
+stops at the first action that fails or is refused, or when the window in front is no longer the one in the last
+screenshot (stale target); it returns per-action status, what changed (window in front, changed region) and a new
+screenshot. The tools appear on the agent's next model call after the toggle (also mid-turn) and go away when it is
+off. Only the latest 3 screenshots are sent to the model.
+
+On Windows, each screenshot also lists the interactable elements of the window in front, read with UI Automation
+(`e3 button "Save" [x,y,w,h]` in screenshot pixels), and `puppet_act` reports what changed in that list after a batch
+(added, removed, new values). A click can name an element instead of coordinates (`{"type":"click","element":"e3"}`;
+Mux clicks its centre). The list is read-only (nothing is invoked through UI Automation), limited to 120 lines and
+1.5 s; apps that draw everything themselves (canvas, games) expose nothing, and the screenshot is always sent.
+
+**`/puppet live` (experimental)** toggles live mode (turning it on also turns Puppet on; toggling it off leaves step
+mode on). In live mode the agent also gets `puppet_live(task)`: a realtime model (`puppet.liveModel`, default
+`gpt-realtime-2.1`, via `puppet.liveProvider`, same provider rules as `speech.provider`) watches the screen and does the
+task with the same actions and safety rules, then the tool returns its outcome. Skydive-style, not Skydive: frames are
+images sent when the screen changes (at most `puppet.fps` per second), not native video; only the latest 2 frames stay
+in the realtime conversation, and the element changes go along as text. A run ends when the model calls `done`, you
+stop it (Esc, the stop hotkey, `/puppet off`), or after 10 minutes; using the mouse or keyboard pauses it. If the provider has no realtime
+image input or the run fails, the agent continues with the step tools. The realtime model's accuracy on real apps is
+unmeasured.
+
+`/puppet off` stops Puppet (and live mode); `/puppet status` shows the mode, area and action count. The commands take no
+task: anything typed after them is ignored with a hint.
+
+```json
+"puppet": { "monitor": "all", "liveModel": "gpt-realtime-2.1", "liveProvider": "", "fps": 2, "maxEdge": 1280,
+            "maxActionsPerMinute": 120, "stopHotkey": "ctrl+alt+end" }
+```
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `consented` | `false` | Set by Mux once you accept the first-use notice; never asked again. |
+| `monitor` | `"all"` | What Puppet sees and controls: `all` (the whole virtual desktop), `primary`, or a monitor number (`"2"`). |
+| `liveModel` | `"gpt-realtime-2.1"` | Realtime model for live mode (it must accept image input on the OpenAI Realtime API). |
+| `liveProvider` | `""` | `llmProviders[].name` for live mode; empty = the active provider (same rules as `speech.provider`). |
+| `fps` | `2` | Most screen frames per second in live mode (a frame is sent only when the screen changed). |
+| `maxEdge` | `1280` | Long edge of the screenshots the model sees; larger desktops are scaled down and the model's coordinates are mapped back. |
+| `maxActionsPerMinute` | `120` | More actions than this in a minute are refused. |
+| `stopHotkey` | `"ctrl+alt+end"` | Global hotkey that stops Puppet at once, whichever window has focus. |
+
+Safety, always on: a coloured border on the edges of every controlled monitor and a `PUPPET` (or `PUPPET LIVE`) footer
+chip while it runs; the stop hotkey, Esc in Mux (it cancels the turn and turns Puppet off) and `/puppet off` stop it;
+any physical mouse or keyboard input pauses it (you always win); points outside the screenshot are refused; input into
+Mux's own window (or the terminal it runs in) is refused with a tool error; it never types a secret from Mux's configuration (provider keys, the serve token);
+every action is written to `puppet-actions.jsonl` in the session folder (typed text by length only; screenshots are
+not stored). Windows only for now; Linux and macOS report "not supported yet" (and never ask for consent).
+
+Limits to know: the own-window guard covers this Mux process and the terminal/multiplexer it runs in. Other windows
+that control Mux are ordinary windows to Puppet: the web UI in a browser, another Mux, other terminal panes. Keep them
+off the controlled monitor (`puppet.monitor`) while Puppet is on. The voice (`/speech`) never answers the consent or a
+`[security]` prompt. `/puppet` is also a command over `--serve`/`--stdio`: once `puppet.consented` is saved, a client
+that can reach the server can turn on desktop control, so use `serve.auth` and a loopback bind when Puppet is in use.
+
 ### serve
 
 Serve-layer (web UI / HTTP API) settings. Entire object is optional; absent or
@@ -1046,6 +1111,9 @@ Flags can be combined. Common stacks:
 /undo           Drop the last exchange from history
 /retry, /redo   Re-run the last turn
 /wipe           Clear the session history
+/puppet         Toggle Puppet: the agent sees and controls the desktop, no per-action prompts (one-time consent)
+/puppet live    Toggle live mode (experimental): the agent also gets puppet_live, a realtime screen-watching loop
+/puppet off     Stop Puppet and release the desktop; /puppet status shows mode, area and actions
 /tag <text>     Tag the live session for easy resume/search
 /detach         Park the live session to the background (re-enter with /attach)
 /speech local   Talk with Mux through your own speech-to-text, narrator and text-to-speech (first use runs the setup)

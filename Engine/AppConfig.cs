@@ -64,6 +64,10 @@ public class AppConfig
     [JsonPropertyName("minimal")]
     public bool Minimal { get; set; }
 
+    /// <summary>Puppet (<c>/puppet</c>, computer use): off until the user turns it on with <c>/puppet</c>. See <see cref="Puppet.PuppetConfig"/>.</summary>
+    [JsonPropertyName("puppet")]
+    public Puppet.PuppetConfig Puppet { get; set; } = new();
+
     [JsonPropertyName("console")]
     public ConsoleConfig Console { get; set; } = new();
 
