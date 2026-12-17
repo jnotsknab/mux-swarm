@@ -1266,6 +1266,9 @@ internal class App
                 case var vc when vc == "/voice" || vc.StartsWith("/voice ", StringComparison.Ordinal):
                     CliCmdUtils.HandleVoice(vc);
                     break;
+                case var pp when Engine.Puppet.PuppetCommand.Matches(pp):
+                    MuxConsole.WriteInfo(Engine.Puppet.PuppetCommand.Run(pp, Config));
+                    break;
                 case var sp when Engine.Speech.SpeechCommand.Matches(sp):
                     Engine.Speech.SpeechCommand.Run(sp);
                     break;
@@ -2892,6 +2895,8 @@ internal class App
             // (ExtraHigh -> wire "xhigh"), transparently retry that single call one tier lower
             // instead of failing the turn. No-op unless ExtraHigh was actually requested.
             .Use(inner => new ReasoningEffortFallbackClient(inner, modelId))
+            // Lead sessions: Puppet screenshots in tool results go to the model as images (no-op without them).
+            .Use(inner => wrapMidTurnReflection || insight ? new Engine.Puppet.PuppetImageClient(inner) : inner)
             // Innermost (closest to the wire): strip empty text parts from the outbound history so
             // providers that reject them (e.g. Kimi/Moonshot: 400 "text content is empty") accept the
             // replayed assistant turns. No-op on clean histories; harmless for tolerant providers.

@@ -1766,6 +1766,14 @@ public static class SingleAgentOrchestrator
             Insight.ContextGauge.Dropped = 0;
         }
 
+        // Puppet (computer use): only when puppet.enabled, for the user's own lead (not daemon/webhook runs). The tools say
+        // "not on" until /puppet step arms a session; screenshots reach the model through PuppetImageClient (lead clients).
+        if (App.Config.Puppet.Enabled && !daemonRun)
+        {
+            foreach (var tool in Puppet.PuppetTools.Create(() => Puppet.PuppetCommand.Session)) singleAgentTools.Add(tool);
+            systemPrompt += Puppet.PuppetTools.Preamble;
+        }
+
         // Mini mode (--mini, /mini): replace the assembled prompt and toolset wholesale with the minimal harness,
         // so nothing gated above (memory, rules, skills, MCP, extension tools, delegation, giga) reaches the model.
         // Only for a user's own lead session: a prompt override (/onboard, the agent-creation helper) keeps its brief,
@@ -2556,7 +2564,10 @@ public static class SingleAgentOrchestrator
                                     passToolResult = true;
                                     pendingAskUser.Remove(functionResult.CallId);
                                     if (pendingAskUser.Count == 0) activityTimeout.Resume();
-                                    var resultText = functionResult.Result?.ToString();
+                                    // A multi-part result (text + image, e.g. puppet_screenshot) shows its text parts, not the list's type name.
+                                    var resultText = functionResult.Result is IList<AIContent>
+                                        ? string.Join("\n", ContextPruner.ResultText(functionResult).Select(p => p.Text))
+                                        : functionResult.Result?.ToString();
                                     // NOTE: do NOT tick the live meter on tool-result text -- like tool-call args it is
                                     // folded into the provider's InputTokenCount on the next iteration, so char-ticking
                                     // here double-counts. The authoritative UsageContent frame moves the meter.
@@ -3295,6 +3306,11 @@ public static class SingleAgentOrchestrator
                       || metaCmd.StartsWith("/layout ", StringComparison.OrdinalIgnoreCase))
                 {
                     CliCmdUtils.HandleLayout(metaCmd);   // TUI layout switch (process-level, like /extensions)
+                }
+                else if (Puppet.PuppetCommand.Matches(metaCmd))
+                {
+                    // Computer use (/puppet step|off|status): app-wide; the lead's puppet tools act once it is armed.
+                    MuxConsole.WriteInfo(Puppet.PuppetCommand.Run(metaCmd, App.Config));
                 }
                 else if (metaCmd.Equals("/extensions", StringComparison.OrdinalIgnoreCase)
                       || metaCmd.StartsWith("/extensions ", StringComparison.OrdinalIgnoreCase))
