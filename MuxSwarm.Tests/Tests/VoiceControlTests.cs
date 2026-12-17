@@ -88,6 +88,20 @@ public sealed class VoiceControlTests : IDisposable
         Assert.True(c.Cancel);
     }
 
+    [Theory]
+    [InlineData("[security] Allow: write C:\\Windows\\x.txt?")]
+    [InlineData("  [consent] Puppet lets the agent see your whole desktop. Allow?")]
+    public void Answer_NeverAnswersSecurityOrConsentQuestions(string question)
+    {
+        VoiceBridge.QuestionOpened(PromptModalView.Kind.Select, question, ["Yes", "No"]);
+        var r = VoiceBridge.Answer("yes");
+        Assert.Contains("only the user can answer it", r);
+        Assert.False(VoiceBridge.TryTakeAnswer(out _));
+        VoiceBridge.Answer("cancel");
+        Assert.False(VoiceBridge.TryTakeAnswer(out _));   // not even a cancel: the user decides
+        Assert.Contains("must answer this one on screen", VoiceBridge.Status());
+    }
+
     [Fact]
     public void NewQuestion_DropsAnAnswerMeantForTheOldOne()
     {

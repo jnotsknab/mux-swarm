@@ -19,7 +19,17 @@ internal static class VoiceBridge
     private static DateTime _turnStart;
 
     /// <summary>A question on screen waiting for the user (ask_user, confirms, pickers).</summary>
-    internal sealed record OpenQuestion(PromptModalView.Kind Kind, string Text, IReadOnlyList<string> Choices);
+    internal sealed record OpenQuestion(PromptModalView.Kind Kind, string Text, IReadOnlyList<string> Choices)
+    {
+        /// <summary>True for questions only the user may answer (see <see cref="HumanOnlyMarkers"/>).</summary>
+        public bool HumanOnly => HumanOnlyMarkers.Any(m => Text.TrimStart().StartsWith(m, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Question prefixes the voice never answers: security elevation prompts (<c>[security] Allow: ...?</c>) and one-time
+    /// consents (<c>[consent] ...</c>). The voice model may read them out, but the user answers them on screen.
+    /// </summary>
+    internal static readonly string[] HumanOnlyMarkers = ["[security]", "[consent]"];
 
     /// <summary>An answer the voice session gives to the open question (index/indices, or text).</summary>
     internal sealed record PromptAnswer(int Index, IReadOnlyList<int>? Checked, string? Text, bool Cancel);
@@ -90,6 +100,9 @@ internal static class VoiceBridge
     {
         var q = Question;
         if (q is null) return "There is no question on screen.";
+        if (q.HumanOnly)
+            return "This is a security or consent question: only the user can answer it, with the keyboard or mouse. " +
+                   "Read it to them and ask them to answer it on screen.";
         var a = (answer ?? "").Trim();
         if (a.Length == 0) return "The answer was empty. Ask the user again.";
         if (a.Equals("cancel", StringComparison.OrdinalIgnoreCase) || a.Equals("never mind", StringComparison.OrdinalIgnoreCase))
@@ -179,7 +192,7 @@ internal static class VoiceBridge
 
     internal static void RaiseTurnEnded(string outcome) => Raise(outcome == "ok" ? "The agent finished." : $"The agent stopped ({outcome}).");
 
-    private static string Describe(OpenQuestion q) => q.Kind switch
+    private static string Describe(OpenQuestion q) => (q.HumanOnly ? "(the user must answer this one on screen) " : "") + q.Kind switch
     {
         PromptModalView.Kind.Text => $"\"{Clip(q.Text, 400)}\" (free text answer)",
         PromptModalView.Kind.MultiSelect => $"\"{Clip(q.Text, 400)}\" (pick one or more): {Options(q.Choices)}",
