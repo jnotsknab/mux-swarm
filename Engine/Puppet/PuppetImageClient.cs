@@ -1,4 +1,5 @@
-﻿using Microsoft.Extensions.AI;
+﻿using System.Text.Json;
+using Microsoft.Extensions.AI;
 
 namespace MuxSwarm.Engine.Puppet;
 
@@ -32,8 +33,21 @@ internal sealed class PuppetImageClient(IChatClient inner) : DelegatingChatClien
 
     private static bool IsShot(AIContent c) => c is DataContent d && d.AdditionalProperties?.ContainsKey(Marker) == true;
 
-    private static IList<AIContent>? Parts(AIContent c) =>
-        c is FunctionResultContent { Result: IList<AIContent> parts } && parts.Any(IsShot) ? parts : null;
+    private static IList<AIContent>? Parts(AIContent c) => c switch
+    {
+        FunctionResultContent { Result: IList<AIContent> parts } when parts.Any(IsShot) => parts,
+        // A saved session (resume, /setmodel, specialist rebuild) comes back from JSON with the content list as a
+        // JsonElement array: rebuild it, or every screenshot would go out as base64 text with no image cap.
+        FunctionResultContent { Result: JsonElement { ValueKind: JsonValueKind.Array } el } when el.GetRawText().Contains(Marker, StringComparison.Ordinal)
+            => FromJson(el) is { } restored && restored.Any(IsShot) ? restored : null,
+        _ => null,
+    };
+
+    private static List<AIContent>? FromJson(JsonElement array)
+    {
+        try { return array.EnumerateArray().Select(e => e.Deserialize<AIContent>(AIJsonUtilities.DefaultOptions)!).ToList(); }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException) { return null; }
+    }
 
     /// <summary>The outgoing message list with Puppet images moved out of tool results (the same list when none).</summary>
     internal static IEnumerable<ChatMessage> Rewrite(IEnumerable<ChatMessage> messages)

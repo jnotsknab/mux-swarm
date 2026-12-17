@@ -99,6 +99,28 @@ public sealed class PuppetStepTests : IDisposable
     }
 
     [Fact]
+    public void ImageClient_AfterAJsonRoundTrip_StillMovesShotsOut()
+    {
+        // A saved session (resume, /setmodel) brings tool results back from JSON as a JsonElement array, not a content
+        // list; the screenshots must still go out as images (latest three), never as base64 text.
+        var msgs = new List<ChatMessage> { new(ChatRole.User, "go") };
+        for (byte i = 1; i <= 5; i++) msgs.Add(ToolShot("c" + i, "step " + i, i));
+        var json = JsonSerializer.Serialize(msgs, AIJsonUtilities.DefaultOptions);
+        var back = JsonSerializer.Deserialize<List<ChatMessage>>(json, AIJsonUtilities.DefaultOptions)!;
+        Assert.IsType<JsonElement>(((FunctionResultContent)back[1].Contents[0]).Result);
+
+        var outp = PuppetImageClient.Rewrite(back).ToList();
+        Assert.Equal(9, outp.Count);
+        var tools = outp.Where(m => m.Role == ChatRole.Tool).Select(m => ((FunctionResultContent)m.Contents[0]).Result as string).ToList();
+        Assert.All(tools, t => Assert.NotNull(t));
+        Assert.Contains(PuppetImageClient.DroppedNote, tools[0]);
+        Assert.StartsWith("step 5", tools[4]);
+        Assert.DoesNotContain(tools, t => t!.Contains("data:image", StringComparison.Ordinal));
+        var images = outp.Where(m => m.Role == ChatRole.User).SelectMany(m => m.Contents.OfType<DataContent>()).ToList();
+        Assert.Equal(new byte[] { 3, 4, 5 }, images.Select(d => d.Data.Span[0]).ToArray());
+    }
+
+    [Fact]
     public void ImageClient_PassesThroughWithoutPuppetImages()
     {
         var msgs = new List<ChatMessage>
