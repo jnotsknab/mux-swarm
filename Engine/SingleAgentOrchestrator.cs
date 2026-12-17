@@ -1766,14 +1766,6 @@ public static class SingleAgentOrchestrator
             Insight.ContextGauge.Dropped = 0;
         }
 
-        // Puppet (computer use): only when puppet.enabled, for the user's own lead (not daemon/webhook runs). The tools say
-        // "not on" until /puppet step arms a session; screenshots reach the model through PuppetImageClient (lead clients).
-        if (App.Config.Puppet.Enabled && !daemonRun)
-        {
-            foreach (var tool in Puppet.PuppetTools.Create(() => Puppet.PuppetCommand.Session)) singleAgentTools.Add(tool);
-            systemPrompt += Puppet.PuppetTools.Preamble;
-        }
-
         // Mini mode (--mini, /mini): replace the assembled prompt and toolset wholesale with the minimal harness,
         // so nothing gated above (memory, rules, skills, MCP, extension tools, delegation, giga) reaches the model.
         // Only for a user's own lead session: a prompt override (/onboard, the agent-creation helper) keeps its brief,
@@ -2442,7 +2434,12 @@ public static class SingleAgentOrchestrator
                         var passUpdates = new List<AgentResponseUpdate>();
                         var midTurnCut = new MidTurnCompactionCut();
                         string? lastUsageResponseId = null;   // a repeated usage chunk counts once
-                        await foreach (AgentResponseUpdate update in agent.RunStreamingAsync(messages, session)
+                        // Puppet (/puppet, /puppet live): the desktop tools ride on each pass while the user has it on, so the
+                        // toggle takes effect on the next pass without rebuilding the agent. User leads only (not daemon/webhook
+                        // runs); screenshots reach the model through PuppetImageClient (lead clients).
+                        var puppetTools = daemonRun ? [] : Puppet.PuppetCommand.Tools();
+                        var passOptions = puppetTools.Count > 0 ? new ChatClientAgentRunOptions(new ChatOptions { Tools = [.. puppetTools] }) : null;
+                        await foreach (AgentResponseUpdate update in agent.RunStreamingAsync(messages, session, passOptions)
                                            .WithCancellation(activityTimeout.Token))
                         {
                             activityTimeout.Ping();
@@ -3309,7 +3306,7 @@ public static class SingleAgentOrchestrator
                 }
                 else if (Puppet.PuppetCommand.Matches(metaCmd))
                 {
-                    // Computer use (/puppet step|off|status): app-wide; the lead's puppet tools act once it is armed.
+                    // Computer use (/puppet, /puppet live, /puppet off|status): app-wide toggles; the lead gets the desktop tools while on.
                     MuxConsole.WriteInfo(Puppet.PuppetCommand.Run(metaCmd, App.Config));
                 }
                 else if (metaCmd.Equals("/extensions", StringComparison.OrdinalIgnoreCase)

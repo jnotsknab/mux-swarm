@@ -17,7 +17,6 @@ public sealed class PuppetUiTests
         public void Perform(PuppetAction a, int sx, int sy, int sx2, int sy2) => Inner.Perform(a, sx, sy, sx2, sy2);
         public int ProcessAt(int x, int y) => 0;
         public PuppetWindow Foreground() => Inner.Front;
-        public bool FocusIsPassword() => false;
         public bool IsMuxProcess(int pid) => false;
         public long MsSinceUserInput() => long.MaxValue;
         public event Action? StopRequested { add { } remove { } }
@@ -29,7 +28,7 @@ public sealed class PuppetUiTests
         new("", role, name, value, new ScreenRect(x, y, w, h), enabled);
 
     private static PuppetSession Session(IPuppetHost host) =>
-        new(host, new PuppetConfig { MaxEdge = 1280 }, new PuppetGate("none", 0, () => [], _ => false), _ => true, null) { Sleep = _ => { } };
+        new(host, new PuppetConfig { MaxEdge = 1280 }, new PuppetGate(0, () => [], _ => false), null) { Sleep = _ => { } };
 
     [Fact]
     public void List_IsCompact_InFrameCoordinates_SkipsOffArea()

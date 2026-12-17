@@ -178,7 +178,6 @@ public sealed class WindowsPuppetHostTests
         Assert.True(host.IsMuxProcess(Environment.ProcessId));
         Assert.False(host.IsMuxProcess(0));
         _ = host.Foreground();                           // no throw, even with no foreground window
-        _ = host.FocusIsPassword();
         Assert.True(host.MsSinceUserInput() > 0);        // without hooks nothing counts as user input
     }
 
