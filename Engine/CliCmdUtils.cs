@@ -2286,7 +2286,7 @@ public static class CliCmdUtils
             return null;
         }
         bool process = (parts & Extensions.ExtensionScaffold.ProcessParts) != 0;
-        if (process && MuxConsole.Confirm($"Trust '{name}' so its process starts? It runs with your user permissions.", true))
+        if (process && MuxConsole.Confirm($"[approve] Trust '{name}' so its process starts? It runs with your user permissions.", true))
             Extensions.ExtensionCatalog.SetTrusted(cfg, name, true);
         SaveExtensionsConfig();
         App.LoadExtensions(announce: false, quiet: true);

@@ -63,9 +63,10 @@ internal static class SpeechLiveRelay
         var speaker = new BrowserSpeaker((pcm) => Send(pcm, WebSocketMessageType.Binary), () => SendJson(new { type = "clear" }));
         await using (var live = new LiveSpeechSession(rt, speaker, agent, duplex: true,
                          notice: n => _ = SendJson(new { type = "transcript", text = n }),
-                         onState: s => _ = SendJson(new { type = "status", state = s.ToString().ToLowerInvariant() })))
+                         onState: s => _ = SendJson(new { type = "status", state = s.ToString().ToLowerInvariant() }),
+                         options: cfg))
         {
-            var run = live.RunAsync(SingleAgentOrchestrator.LeadName ?? "agent", cfg.Voice, cts.Token);
+            var run = live.RunAsync(SingleAgentOrchestrator.LeadName, cfg.Voice, cts.Token);
             var buf = new byte[64 * 1024];
             try
             {
