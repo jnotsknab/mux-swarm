@@ -102,27 +102,71 @@ internal static class RealtimeProtocol
                 },
                 ["output"] = output,
             },
-            ["tools"] = new JsonArray(new JsonObject
-            {
-                ["type"] = "function",
-                ["name"] = AskAgentTool,
-                ["description"] = "Hand the user's request to the Mux agent, which can use tools, files, the web and memory. " +
-                                  "Use it for every task or question beyond small talk. Pass the request in the user's words, with any detail they gave.",
-                ["parameters"] = new JsonObject
-                {
-                    ["type"] = "object",
-                    ["properties"] = new JsonObject
-                    {
-                        ["request"] = new JsonObject { ["type"] = "string", ["description"] = "What the user wants, complete and self-contained." },
-                    },
-                    ["required"] = new JsonArray("request"),
-                },
-            }),
+            ["tools"] = Tools(),
             ["tool_choice"] = "auto",
         };
         return Event("session.update", new JsonObject { ["session"] = session });
 
         static JsonObject Pcm() => new() { ["type"] = "audio/pcm", ["rate"] = SampleRate };
+    }
+
+    /// <summary>Tool names besides <see cref="AskAgentTool"/>: the voice-control surface.</summary>
+    public const string StatusTool = "mux_status", AnswerTool = "answer_prompt", SteerTool = "steer", StopTool = "stop", CommandTool = "run_command",
+        PanelTool = "panel_keys";
+
+    /// <summary>
+    /// The voice model's tools: <c>ask_agent</c> (real work), and voice control so Mux can be run without a keyboard:
+    /// <c>mux_status</c>, <c>answer_prompt</c>, <c>steer</c>, <c>stop</c>, <c>run_command</c>, <c>panel_keys</c>.
+    /// </summary>
+    public static JsonArray Tools() => new(
+        Fn(AskAgentTool, "Hand the user's request to the Mux agent, which can use tools, files, the web and memory. " +
+                         "Use it for every task or question beyond small talk. Pass the request in the user's words, with any detail they gave. " +
+                         "If the result says the request is held for confirmation, ask the user exactly that question and call ask_agent " +
+                         "again with confirmed true once they say send (put anything they added into the request).",
+            ("request", "string", "What the user wants, complete and self-contained."),
+            ("confirmed", "boolean", "True only after the user said to send it (when Mux asked to confirm first).")),
+        Fn(StatusTool, "What Mux is doing now: the agent, whether it is working and on what, its recent tools, any question waiting on screen, " +
+                       "and the text of an open panel (/resume, /history, /setmodel, /settings...). Use it when the user asks what is going on or what is on screen."),
+        Fn(AnswerTool, "Answer the question waiting on screen with the user's choice: an option number or its words, yes or no, several options for a multi-choice question, free text for a text question, or cancel. Read the question and options to the user first if they have not heard them.",
+            ("answer", "string", "The user's answer.")),
+        Fn(SteerTool, "Add an instruction to the task the agent is working on right now, without stopping it.",
+            ("text", "string", "The instruction.")),
+        Fn(StopTool, "Stop the task the agent is working on (like pressing Escape)."),
+        Fn(CommandTool, "Run a Mux slash command for the user, e.g. /agent CodeAgent, /status, /setmodel, /plan, /resume, /compact, /speech off. " +
+                        "Commands that end the session or drop its history (/qc, /wipe, /undo, /detach...) need the user's spoken yes first: ask, then call again with confirmed true.",
+            ("command", "string", "The full command line, starting with /."), ("confirmed", "boolean", "True only after the user confirmed out loud.")),
+        Fn(PanelTool, "Press keys in the panel open on screen (for example the /resume or /history list, /setmodel, /settings, /theme), the way " +
+                      "the user would with the keyboard: up, down, left, right, enter, escape, tab, space, backspace, home, end, pageup, " +
+                      "pagedown, delete; \"down x3\" repeats; \"type:some words\" types into a search box. Check mux_status afterwards to read the panel.",
+            ("keys", "string", "Keys in order, separated by spaces; typed text runs to the next comma; a call ends as soon as the panel closes or changes, e.g. \"down x2 enter\" or \"type:release notes, enter\".")));
+
+    private static JsonObject Fn(string name, string description, params (string Name, string Type, string Description)[] args)
+    {
+        var props = new JsonObject();
+        foreach (var a in args) props[a.Name] = new JsonObject { ["type"] = a.Type, ["description"] = a.Description };
+        var required = new JsonArray();
+        foreach (var a in args) if (a.Type == "string") required.Add(a.Name);
+        return new JsonObject
+        {
+            ["type"] = "function",
+            ["name"] = name,
+            ["description"] = description,
+            ["parameters"] = new JsonObject { ["type"] = "object", ["properties"] = props, ["required"] = required },
+        };
+    }
+
+    /// <summary>A string argument of a tool call's JSON arguments, or "" when absent.</summary>
+    public static string Arg(string? arguments, string name)
+    {
+        if (string.IsNullOrWhiteSpace(arguments)) return "";
+        try
+        {
+            using var doc = JsonDocument.Parse(arguments);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty(name, out var v))
+                return v.ValueKind switch { JsonValueKind.String => v.GetString()!.Trim(), JsonValueKind.True => "true", JsonValueKind.False => "false", _ => v.ToString() };
+        }
+        catch (JsonException) { }
+        return "";
     }
 
     /// <summary><c>input_audio_buffer.append</c> with base64 PCM16.</summary>
@@ -245,8 +289,9 @@ internal static class RealtimeProtocol
             null or 0 => string.IsNullOrWhiteSpace(detail) ? "the connection failed" : detail.Trim(),
             _ => $"HTTP {(int)status}",
         };
-        return $"Realtime voice is not available from provider '{providerName}' ({why}). " +
-               "Options: run /proxy update (CLIProxyAPI 8 or newer with a Codex login serves /v1/realtime), " +
-               "or set speech.provider to an OpenAI, xAI or Azure provider that supports the Realtime API.";
+        return $"Realtime voice is not available from '{providerName}' ({why}). " +
+               "Point speech.endpoint (or speech.provider) at any server that speaks the OpenAI Realtime API: " +
+               "OpenAI, Azure OpenAI, xAI, OpenRouter, LiteLLM, a local llama-server or speaches, " +
+               "or the CLIProxyAPI sidecar (/proxy update for version 8+ with a Codex login).";
     }
 }
