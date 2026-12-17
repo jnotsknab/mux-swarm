@@ -68,6 +68,40 @@ public sealed class VoiceTweakTests : IDisposable
     }
 
     [Fact]
+    public void PanelKeys_TypedTextEndsAtAComma_AndKeepsTheOrder()
+    {
+        var sent = new List<ConsoleKeyInfo>();
+        VoiceBridge.SendKey = k => { sent.Add(k); return true; };
+        VoiceBridge.PanelShown("history / resume list", ["1. a"]);
+
+        VoiceBridge.PanelKeys("type:release notes, enter");   // search, then open
+        Assert.Equal("release notes", new string(sent.Take(13).Select(k => k.KeyChar).ToArray()));
+        Assert.Equal(ConsoleKey.Enter, sent[^1].Key);
+        Assert.Equal(14, sent.Count);
+
+        sent.Clear();
+        VoiceBridge.PanelKeys("down, type:ab");                // a key before the text goes first
+        Assert.Equal(ConsoleKey.DownArrow, sent[0].Key);
+        Assert.Equal("ab", new string(sent.Skip(1).Select(k => k.KeyChar).ToArray()));
+    }
+
+    [Fact]
+    public void PanelKeys_RefusedInTheExtensionsPanels()
+    {
+        var sent = new List<ConsoleKeyInfo>();
+        VoiceBridge.SendKey = k => { sent.Add(k); return true; };
+        VoiceBridge.PanelShown("extensions", ["demo  untrusted"], voiceKeys: false);
+        Assert.Contains("only the user can use it", VoiceBridge.PanelKeys("type:tt"));
+        Assert.Contains("only the user can use it", VoiceBridge.PanelKeys("space"));
+        Assert.Empty(sent);
+        Assert.Contains("demo", VoiceBridge.Panel!.Value.Text);   // still readable
+        VoiceBridge.PanelClosed();
+        VoiceBridge.PanelShown("settings", ["a"]);
+        VoiceBridge.PanelKeys("down");
+        Assert.Single(sent);                                      // other panels still take keys
+    }
+
+    [Fact]
     public void PanelDrivers_ReportWhatTheyShow()
     {
         // Every full-screen panel driver reports its rows to the voice and clears them when it closes.
@@ -78,6 +112,8 @@ public sealed class VoiceTweakTests : IDisposable
             var src = File.ReadAllText(Path.Combine(dir, $"TuiDriver.{f}.cs"));
             Assert.True(src.Contains("Speech.VoiceBridge.PanelShown("), $"{f} does not report its rows");
             Assert.True(src.Contains("Speech.VoiceBridge.PanelClosed();"), $"{f} does not clear them on close");
+            if (f.StartsWith("Extension", StringComparison.Ordinal))
+                Assert.True(src.Contains("voiceKeys: false"), $"{f} must be read-only to the voice");
         }
     }
 

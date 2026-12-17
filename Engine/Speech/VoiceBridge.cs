@@ -62,7 +62,11 @@ internal static class VoiceBridge
     /// A full-screen panel (/resume, /history, /setmodel, /settings, /theme, /keybinds, /extensions, text panels) is showing
     /// <paramref name="rows"/> (TUI markup). Called on every repaint, so the voice model always sees what is on screen now.
     /// </summary>
-    internal static void PanelShown(string title, IEnumerable<string> rows)
+    internal static void PanelShown(string title, IEnumerable<string> rows) => PanelShown(title, rows, voiceKeys: true);
+
+    /// <param name="voiceKeys">False for panels whose keys change trust or what runs (extensions): the voice may read them
+    /// but <see cref="PanelKeys"/> refuses to press anything there.</param>
+    internal static void PanelShown(string title, IEnumerable<string> rows, bool voiceKeys)
     {
         // Plain text without the frame: box-drawing characters (U+2500-U+257F) become spaces, then lines are trimmed and
         // blank ones dropped, so a border with a title ("History") keeps just the title.
@@ -71,10 +75,12 @@ internal static class VoiceBridge
             .Where(l => l.Length > 0);
         var text = string.Join("\n", lines);
         if (text.Length > MaxPanelChars) text = text[..MaxPanelChars] + "\n...";
-        lock (Gate) { _panelTitle = title; _panelText = text; }
+        lock (Gate) { _panelTitle = title; _panelText = text; _panelVoiceKeys = voiceKeys; }
     }
 
-    internal static void PanelClosed() { lock (Gate) { _panelTitle = null; _panelText = null; } }
+    private static bool _panelVoiceKeys = true;
+
+    internal static void PanelClosed() { lock (Gate) { _panelTitle = null; _panelText = null; _panelVoiceKeys = true; } }
 
     /// <summary>The panel on screen, or null.</summary>
     internal static (string Title, string Text)? Panel { get { lock (Gate) return _panelTitle is null ? null : (_panelTitle, _panelText ?? ""); } }
@@ -95,7 +101,11 @@ internal static class VoiceBridge
     /// </summary>
     internal static string PanelKeys(string keys)
     {
-        if (Panel is null) return "No panel is open. Use mux_status to see what is on screen, or run_command to open one (e.g. /resume).";
+        if (Panel is not { } panel) return "No panel is open. Use mux_status to see what is on screen, or run_command to open one (e.g. /resume).";
+        bool allowed; lock (Gate) allowed = _panelVoiceKeys;
+        if (!allowed)
+            return $"The {panel.Title} panel changes what runs on this computer (trust, enable): only the user can use it, with the " +
+                   "keyboard. Read it to them if they ask, and ask them to press Esc to close it.";
         var plan = ParseKeys(keys, out var error);
         if (error != null) return error;
         if (plan.Count == 0) return "No keys given.";
@@ -110,9 +120,27 @@ internal static class VoiceBridge
         error = null;
         var list = new List<ConsoleKeyInfo>();
         var s = (keys ?? "").Trim();
-        int ti = s.IndexOf("type:", StringComparison.OrdinalIgnoreCase);
-        string? typed = null;
-        if (ti >= 0) { typed = s[(ti + 5)..]; s = s[..ti]; }
+        // In order: key names, and "type:words" which runs to the next comma or semicolon (or the end), so
+        // "type:release notes, enter" types first and then opens, and "enter, type:x" presses Enter first.
+        int pos = 0;
+        while (pos < s.Length)
+        {
+            int ti = s.IndexOf("type:", pos, StringComparison.OrdinalIgnoreCase);
+            int stop = ti < 0 ? s.Length : ti;
+            if (!AddKeys(list, s[pos..stop], out error)) return [];
+            if (ti < 0) break;
+            int end = s.IndexOfAny([',', ';'], ti + 5);
+            if (end < 0) end = s.Length;
+            foreach (var c in s[(ti + 5)..end].Trim())
+                list.Add(new ConsoleKeyInfo(c, char.IsAsciiLetter(c) ? (ConsoleKey)char.ToUpperInvariant(c) : c == ' ' ? ConsoleKey.Spacebar : 0, char.IsUpper(c), false, false));
+            pos = Math.Min(s.Length, end + 1);
+        }
+        return list;
+    }
+
+    private static bool AddKeys(List<ConsoleKeyInfo> list, string s, out string? error)
+    {
+        error = null;
         foreach (var raw in s.Split([' ', ',', ';'], StringSplitOptions.RemoveEmptyEntries))
         {
             var t = raw.Trim().ToLowerInvariant();
@@ -131,13 +159,10 @@ internal static class VoiceBridge
                 "pagedown" or "pgdn" => K(ConsoleKey.PageDown), "delete" or "del" => K(ConsoleKey.Delete),
                 _ => null,
             };
-            if (key is null) { error = $"Unknown key \"{raw}\". Use up, down, left, right, enter, escape, tab, space, backspace, home, end, pageup, pagedown, delete, or type:text."; return []; }
+            if (key is null) { error = $"Unknown key \"{raw}\". Use up, down, left, right, enter, escape, tab, space, backspace, home, end, pageup, pagedown, delete, or type:text."; return false; }
             for (int i = 0; i < Math.Clamp(times, 1, 50); i++) list.Add(key.Value);
         }
-        if (typed != null)
-            foreach (var c in typed.TrimStart())
-                list.Add(new ConsoleKeyInfo(c, char.IsAsciiLetter(c) ? (ConsoleKey)char.ToUpperInvariant(c) : c == ' ' ? ConsoleKey.Spacebar : 0, char.IsUpper(c), false, false));
-        return list;
+        return true;
     }
 
     private static ConsoleKeyInfo K(ConsoleKey k, char c = '\0') => new(c, k, false, false, false);

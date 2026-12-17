@@ -213,7 +213,7 @@ on-screen question: an option number or its words, yes/no, several options, free
 running task), `stop` (like Esc), `run_command` (any slash command, e.g. "start CodeAgent" runs `/agent CodeAgent`;
 session-ending commands need a spoken yes, `blockedCommands` removes commands, `!` shell never) and `panel_keys` (presses
 keys in an open full-screen panel such as the `/resume` or `/history` list, `/setmodel`, `/settings` or `/theme`: arrows,
-enter, escape, `down x3`, `type:words` for a search box), so "open the third session" works by voice. With
+enter, escape, `down x3`, `type:words` for a search box, ended by a comma: `type:notes, enter`; the extensions panels are read-only to the voice), so "open the third session" works by voice. With
 `progressUpdates` on, Mux tells the voice model when a question opens or a task finishes. The voice keeps replies to one
 or two short sentences unless you ask for detail, and knows the common Mux commands. With `confirmBeforeSend` on
 (default), a request for the agent is held while the voice asks "Ready to send, or anything to add?", so a pause
