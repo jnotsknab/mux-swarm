@@ -225,7 +225,7 @@ public sealed class SpeechSetupTests : IDisposable
         {
             docker.Add(a[0]);
             if (a[0] == "start") up = true;
-            return Task.FromResult((0, a[0] == "inspect" ? "false" : ""));
+            return Task.FromResult((0, a[0] == "inspect" ? SpeechServer.Image("speaches-cpu")! : ""));
         };
         SpeechServer.IsUp = (_, _) => Task.FromResult(up);
         SpeechServer.Models = (_, _) => Task.FromResult<IReadOnlyList<string>>([SpeechSetup.TtsModel]);
@@ -234,6 +234,50 @@ public sealed class SpeechSetupTests : IDisposable
         await SpeechServer.EnsureAsync(Managed(18012), _ => { }, CancellationToken.None);
         Assert.Equal(["info", "inspect", "start"], docker);
         Assert.Equal([SpeechSetup.CpuSttModel], downloaded);
+    }
+
+    [Fact]
+    public async Task Ensure_ContainerWithAnotherImage_IsReplaced()
+    {
+        // The setup switched GPU -> CPU: the old CUDA container must not be started again.
+        var docker = new List<string>(); bool up = false;
+        SpeechServer.Docker = (a, _, _) =>
+        {
+            docker.Add(a[0]);
+            if (a[0] == "run") up = true;
+            return Task.FromResult((0, a[0] == "inspect" ? SpeechServer.Image("speaches-cuda")! : ""));
+        };
+        SpeechServer.IsUp = (_, _) => Task.FromResult(up);
+        SpeechServer.Models = (_, _) => Task.FromResult<IReadOnlyList<string>>([SpeechSetup.CpuSttModel, SpeechSetup.TtsModel]);
+
+        await SpeechServer.EnsureAsync(Managed(18014), _ => { }, CancellationToken.None);
+        Assert.Equal(["info", "inspect", "rm", "run"], docker);
+    }
+
+    [Fact]
+    public async Task Ensure_FailedRun_LeavesNoContainerBehind()
+    {
+        var docker = new List<string>();
+        SpeechServer.Docker = (a, _, _) =>
+        {
+            docker.Add(a[0]);
+            return Task.FromResult(a[0] switch { "inspect" => (1, "No such object"), "run" => (125, "could not select device driver \"\" with capabilities: [[gpu]]"), _ => (0, "") });
+        };
+        SpeechServer.IsUp = (_, _) => Task.FromResult(false);
+        var gpuCfg = Managed(18015); gpuCfg.Server = "speaches-cuda";
+        var ex = await Assert.ThrowsAsync<RealtimeConnectException>(() => SpeechServer.EnsureAsync(gpuCfg, _ => { }, CancellationToken.None));
+        Assert.Contains("pick the CPU server", ex.Message);
+        Assert.Equal(["info", "inspect", "run", "rm"], docker);
+    }
+
+    [Fact]
+    public void Recommend_SkipsMuxsOwnManagedServer_SoARerunStaysManaged()
+    {
+        var own = $"http://127.0.0.1:{SpeechServer.DefaultPort}/v1";
+        var r = SpeechSetup.Recommend(new SpeechHardware { RamMb = 16384, Cores = 8, DockerInstalled = true,
+            Servers = [(own, [SpeechSetup.CpuSttModel, SpeechSetup.TtsModel])] });
+        Assert.Equal("cpu", r.Tier);
+        Assert.True(SpeechServer.IsManaged(r.Server));
     }
 
     [Theory]

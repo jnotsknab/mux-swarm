@@ -94,12 +94,26 @@ internal static class SpeechServer
                 ? "Docker is not installed. Install Docker, or run /speech setup and enter your own speech servers."
                 : "Docker is not running. Start Docker (Docker Desktop on Windows and macOS) and try again.");
 
-        var state = await Docker(["inspect", "--format", "{{.State.Running}}", ContainerName], TimeSpan.FromSeconds(20), ct).ConfigureAwait(false);
+        // An existing container is reused only when it runs the configured image; otherwise (a server switch in
+        // /speech setup, or a GPU container whose first start failed) it is removed and created again.
+        var state = await Docker(["inspect", "--format", "{{.Config.Image}}", ContainerName], TimeSpan.FromSeconds(20), ct).ConfigureAwait(false);
+        if (state.Code == 0 && !string.Equals(state.Output.Trim(), image, StringComparison.OrdinalIgnoreCase))
+        {
+            notice($"[speech] replacing {ContainerName} (it runs {Last(state.Output)}, the config asks for {image})...");
+            var rm = await Docker(["rm", "--force", ContainerName], TimeSpan.FromSeconds(60), ct).ConfigureAwait(false);
+            if (rm.Code != 0) throw new RealtimeConnectException($"Could not remove the old {ContainerName}: {Last(rm.Output)}");
+            state = (1, "");
+        }
         if (state.Code == 0)
         {
             notice($"[speech] starting the speech server ({ContainerName})...");
             var start = await Docker(["start", ContainerName], TimeSpan.FromSeconds(60), ct).ConfigureAwait(false);
-            if (start.Code != 0) throw new RealtimeConnectException($"Could not start {ContainerName}: {Last(start.Output)}");
+            if (start.Code != 0)
+            {
+                // Never started cleanly (e.g. --gpus without GPU support): remove it, so the next try creates a fresh one.
+                await Docker(["rm", "--force", ContainerName], TimeSpan.FromSeconds(60), ct).ConfigureAwait(false);
+                throw new RealtimeConnectException($"Could not start {ContainerName}: {Last(start.Output)}");
+            }
         }
         else
         {
@@ -111,6 +125,9 @@ internal static class SpeechServer
             var run = await Docker(args, TimeSpan.FromMinutes(20), ct).ConfigureAwait(false);
             if (run.Code != 0)
             {
+                // A failed `docker run` can leave a Created container behind; remove it so the next try (maybe on the CPU
+                // server after /speech setup) does not start the same broken one.
+                await Docker(["rm", "--force", ContainerName], TimeSpan.FromSeconds(60), ct).ConfigureAwait(false);
                 var why = Last(run.Output);
                 throw new RealtimeConnectException(
                     why.Contains("denied", StringComparison.OrdinalIgnoreCase)
