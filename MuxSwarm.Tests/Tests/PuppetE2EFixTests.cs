@@ -94,6 +94,8 @@ public sealed class PuppetE2EFixTests
         int esc = Array.FindIndex(last, e => e.type == Win32.INPUT_KEYBOARD && e.U.ki.wVk == 0x1B && e.U.ki.dwFlags == 0);
         int up = Array.FindIndex(last, e => e.type == Win32.INPUT_MOUSE && e.U.mi.dwFlags == Win32.MOUSEEVENTF_LEFTUP);
         Assert.True(esc >= 0 && esc < up, $"Esc ({esc}) must come before left-up ({up})");
+        int modUp = Array.FindIndex(last, e => e.type == Win32.INPUT_KEYBOARD && e.U.ki.wVk == Win32.VK_SHIFT && e.U.ki.dwFlags == Win32.KEYEVENTF_KEYUP);
+        Assert.True(modUp >= 0 && modUp < esc, $"held modifiers ({modUp}) must be released before Esc ({esc}): ctrl+Esc / alt+Esc are system shortcuts");
     }
 
     [Fact]

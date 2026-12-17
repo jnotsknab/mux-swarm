@@ -148,10 +148,12 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
             // Never leave the button or a modifier stuck down if a timed sequence breaks off half way. A drag stopped part way
             // is cancelled first (Esc while the button is down cancels Windows drag-and-drop and most in-app drags), so the
             // release does not drop the item wherever the pointer happens to be.
+            // Modifiers go up FIRST: Esc with ctrl/alt/win still held is a system shortcut (Start menu, window switch),
+            // which the shell would take instead of the drag source.
             var release = new List<Win32.INPUT>();
+            foreach (var mod in Enumerable.Reverse(held)) release.Add(Key(mod, 0, Win32.KEYEVENTF_KEYUP));
             if (buttonDown) release.AddRange([Key(0x1B, 0, 0), Key(0x1B, 0, Win32.KEYEVENTF_KEYUP)]);
             if (buttonDown) release.Add(Mouse(0, 0, Win32.MOUSEEVENTF_LEFTUP, 0));
-            foreach (var mod in Enumerable.Reverse(held)) release.Add(Key(mod, 0, Win32.KEYEVENTF_KEYUP));
             if (release.Count > 0) try { SendInputFn([.. release]); } catch { }
             throw;
         }
