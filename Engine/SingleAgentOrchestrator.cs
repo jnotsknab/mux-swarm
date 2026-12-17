@@ -2830,6 +2830,8 @@ public static class SingleAgentOrchestrator
 
                 MuxConsole.WriteLine();
                 MuxConsole.WriteWarning("Turn cancelled; cancellation sent to owned subagent work (Esc / Ctrl+Q).");
+                // Cancelling the turn also hands the desktop back: Puppet stops (turn it on again with /puppet).
+                if (Puppet.PuppetCommand.StopOnTurnCancel() is { } puppetOff) MuxConsole.WriteInfo(puppetOff);
             }
             catch (Exception ex)
             {
