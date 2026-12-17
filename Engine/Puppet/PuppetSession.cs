@@ -116,6 +116,39 @@ internal sealed class PuppetSession : IDisposable
         }
     }
 
+    /// <summary>
+    /// A screenshot that does NOT become what the model saw (live mode's background watcher: most of these frames are never
+    /// sent). Call <see cref="Saw"/> with it once it is actually sent, so the stale-target guard compares against the
+    /// frame the model really has, not one taken a moment ago behind its back.
+    /// </summary>
+    public (PuppetShot Shot, PuppetWindow Front) Peek()
+    {
+        lock (_lock)
+        {
+            var px = _host.Capture(Frame);
+            PuppetWindow front;
+            try { front = _host.Foreground(); } catch { front = default; }
+            return (new PuppetShot(PuppetImage.Png(px), "image/png", Frame, px), front);
+        }
+    }
+
+    /// <summary>The element view of the window in front as text, without moving the guard baseline (empty when the host
+    /// has no UI tree). For context-only frames.</summary>
+    public string ElementsText()
+    {
+        lock (_lock) return ReadElements(out _) is { } now ? PuppetUi.List(now, Frame) : "";
+    }
+
+    /// <summary>The model now plans on <paramref name="shot"/> (taken with <see cref="Peek"/>): it becomes the guard baseline.</summary>
+    public void Saw(PuppetShot shot, PuppetWindow front)
+    {
+        lock (_lock)
+        {
+            _last = shot;
+            _lastForeground = front;
+        }
+    }
+
     /// <summary>Read the element view (stable ids), remember it, and return it; null when the host has no UI tree.
     /// <paramref name="previous"/> is the view before this read.</summary>
     private IReadOnlyList<PuppetElement>? ReadElements(out IReadOnlyList<PuppetElement>? previous)
