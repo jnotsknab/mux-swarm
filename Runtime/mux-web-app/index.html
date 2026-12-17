@@ -136,6 +136,19 @@
   --ui-font-scale: 1;
   --ui-line-height: 1.6;
   --ui-spacing-scale: 1;
+  /* Sidebar list rhythm (4px scale): every one-line list row (files, sessions) shares these. */
+  --mux-row-py: 8px;
+  --mux-row-px: 12px;
+  --mux-row-gap: 8px;
+  --mux-row-min-h: 40px;
+  --mux-row-text: calc(13px * var(--ui-font-scale, 1));
+  /* Optical centering for small marks (status dots, carets, rings) beside text: flexbox centers them on the
+     line box, but the glyphs' ink sits higher. Measured in the browser per layout (see the Gazette block). */
+  --mux-mark-dy: -0.5px;
+}
+/* One rule for every dot/caret/ring that sits next to a label in pills, chips and the header status. */
+:is(.session-btn-dot, .session-btn > svg, .model-btn > svg, .header-status .status-dot, .mux-cchip > svg, .mux-gauge-ring) {
+  transform: translateY(var(--mux-mark-dy));
 }
 :root {
   /* Semantic skin tokens (stable contract, see DOCS.md "Customizing the web UI").
@@ -582,12 +595,13 @@ body.header-collapsed .header-toggle svg { transform: rotate(180deg); }
 .sidebar-content::-webkit-scrollbar-thumb { background: rgba(var(--muted-rgb), 0.2); border-radius: 3px; }
 .sidebar-content:hover::-webkit-scrollbar-thumb { background: rgba(var(--muted-rgb), 0.4); }
 
-.file-list { font-size: calc(12px * var(--ui-font-scale, 1)); }
+.file-list { font-size: var(--mux-row-text); }
 /* Sandbox file viewer: same look as the Skills / Tools catalog (shared search head, mono names,
    hairline rows, square hover); icons and colors come from theme tokens. */
 .file-item {
-  /* One rhythm for every sidebar list: 32px rows, 12px sides, 8px icon-to-text, icons on one left edge. */
-  display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px; box-sizing: border-box; line-height: 1.3;
+  /* One rhythm for every sidebar list (--mux-row-*): 40px rows, 12px sides, 8px icon-to-text, icons on one left edge. */
+  display: flex; align-items: center; gap: var(--mux-row-gap); min-height: var(--mux-row-min-h);
+  padding: var(--mux-row-py) var(--mux-row-px); box-sizing: border-box; line-height: 1.35;
   border-bottom: 1px solid rgba(127,127,127,0.10);
   cursor: pointer; transition: background 0.1s;
   font-family: var(--font-mono, monospace); color: var(--text);
@@ -619,18 +633,18 @@ body.header-collapsed .header-toggle svg { transform: rotate(180deg); }
 
 /* Breadcrumb: back button styled like the panel close button, then clickable path segments. */
 .file-path {
-  padding: 6px 12px; color: var(--muted); font-family: var(--font-mono, monospace);
-  font-size: calc(11px * var(--ui-font-scale, 1));
+  padding: var(--mux-row-py) var(--mux-row-px); color: var(--muted); font-family: var(--font-mono, monospace);
+  font-size: calc(12px * var(--ui-font-scale, 1)); min-height: var(--mux-row-min-h); box-sizing: border-box;
   border-bottom: 1px solid var(--border);
-  display: flex; align-items: center; gap: 6px; min-width: 0;
+  display: flex; align-items: center; gap: var(--mux-row-gap); min-width: 0;
 }
 .file-path .back-btn {
   flex: 0 0 auto; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius, 6px);
-  color: var(--muted); cursor: pointer; padding: 2px 7px; line-height: 1; font: inherit;
+  color: var(--muted); cursor: pointer; padding: 4px 8px; line-height: 1; font: inherit;
 }
 .file-path .back-btn:hover { color: var(--text); border-color: var(--accent); }
-.file-path .crumbs { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; white-space: nowrap; }
-.file-path .crumb { background: none; border: 0; padding: 0; font: inherit; color: var(--muted); cursor: pointer; }
+.file-path .crumbs { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.file-path .crumb { background: none; border: 0; padding: 2px 0; font: inherit; color: var(--muted); cursor: pointer; }
 .file-path .crumb:hover { color: var(--accent); }
 .file-path .crumb.cur { color: var(--text); cursor: default; }
 .file-path .sep { opacity: 0.5; }
@@ -1549,6 +1563,14 @@ body.hide-all-pills .event-group { display: none !important; }
 .mux-splash-meta .mi { white-space: nowrap; }
 .mux-splash-meta .mi .v { color: var(--text); }
 .mux-splash-meta .sep { opacity: 0.4; }
+.mux-splash-cta { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 12px; }
+.mux-splash-new {
+  background: var(--accent); color: var(--accent-fg, var(--bg)); border: 1px solid transparent; border-radius: var(--radius, 6px);
+  min-height: 40px; padding: 0 20px; font: inherit; font-size: calc(14px * var(--ui-font-scale, 1)); font-weight: 600; cursor: pointer;
+}
+.mux-splash-new:hover { background: color-mix(in srgb, var(--accent) 85%, var(--text)); }
+.mux-splash-new:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mux-splash-hint { color: var(--muted); font-size: calc(12px * var(--ui-font-scale, 1)); max-width: 46ch; }
 
 @media (max-width: 640px) {
   .mux-splash-mark { font-size: calc(30px * var(--ui-font-scale, 1)); letter-spacing: 0.07em; }
@@ -2767,7 +2789,7 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
   html[data-mux-style="gazette"] :is(.send-btn, .stop-btn, .mic-btn, .upload-btn, .session-btn, .model-btn, .pill-tag, .mux-token-badge, .icon-btn, .mux-preview-fab) { border-radius: 3px; }
   html[data-mux-style="gazette"] .send-btn { color: var(--mux-on-accent); }
   html[data-mux-style="gazette"] :is(.model-menu, .session-menu, .theme-panel, .mux-settings) { border-radius: 4px; }
-  html[data-mux-style="gazette"] { --mux-cmd-radius: 4px; }
+  html[data-mux-style="gazette"] { --mux-cmd-radius: 4px; --mux-mark-dy: -1px; }
   html[data-mux-style="gazette"] [data-mux="header"] { backdrop-filter: none; -webkit-backdrop-filter: none; }
   /* Masthead: tracked serif wordmark, small-caps status set off by a hairline, a quiet icon row, and a
      double rule under the bar. Padding stays as is (desktop shells size the titlebar slot from it). */
@@ -2790,8 +2812,9 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
   html[data-mux-style="gazette"] .header-toggle:hover { background: transparent; border-color: transparent; color: var(--text); }
   @media (min-width: 641px) {
     html[data-mux-style="gazette"] .header-logo { font-weight: 500; font-size: calc(18px * var(--ui-font-scale, 1)); letter-spacing: 0.2em; }
+    /* Sized to its word: the spare width goes to the gap before the icon row, not into the status cell. */
     html[data-mux-style="gazette"] .header-status {
-      margin-left: 2px; padding: 2px 0 2px 16px; border-left: 1px solid var(--border); border-radius: 0; background: transparent;
+      flex: 0 1 auto; margin-left: 2px; padding: 2px 16px; border-left: 1px solid var(--border); border-radius: 0; background: transparent;
     }
     html[data-mux-style="gazette"] .header-status:hover { background: transparent; }
     html[data-mux-style="gazette"] .header-status:hover #statusText { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
@@ -2799,7 +2822,7 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
       font-family: var(--font-serif); text-transform: lowercase; font-variant-caps: all-small-caps;
       font-size: calc(14px * var(--ui-font-scale, 1)); font-weight: 500; letter-spacing: 0.16em;
     }
-    html[data-mux-style="gazette"] .header-actions { padding-left: 10px; border-left: 1px solid var(--border); }
+    html[data-mux-style="gazette"] .header-actions { margin-left: auto; padding-left: 10px; border-left: 1px solid var(--border); }
   }
   html[data-mux-style="gazette"] [data-mux="splash-title"] {
     font-family: var(--font-serif); font-weight: 500; letter-spacing: 0.06em;
@@ -3736,8 +3759,14 @@ const icons = {
         '<div class="mux-splash-mark" data-mux="splash-title">MUX&#8202;SWARM</div>' +
         '<div class="mux-splash-tip" id="muxSplashTip" data-mux="splash-tip">' + esc(fallbackTagline) + '</div>' +
         '<div class="mux-splash-meta" id="muxSplashMeta"></div>' +
+        // Empty state = onboarding: one primary action (same as the Sessions rail's "+ New") and the alternatives.
+        '<div class="mux-splash-cta" data-mux="splash-cta">' +
+          '<button type="button" class="mux-splash-new" id="muxSplashNew" title="Start a new agent session (/agent)">New session</button>' +
+          '<div class="mux-splash-hint">or pick a mode with the mode button below, or just type</div>' +
+        '</div>' +
       '</div>';
     output.appendChild(el);
+    el.querySelector('#muxSplashNew').addEventListener('click', () => send('/agent'));
 
     // Dynamic tip + minimal status line. Everything is read from the runtime at render
     // time (best-effort): a failed fetch just leaves the fallback tagline and an empty
@@ -4364,6 +4393,7 @@ const icons = {
         // main column, finalize the lead stream, or flip global busy off/on;
         // its lifecycle lives entirely in the roster row.
         if (isSubAgent(ev.agent)) { setSubStatus(ev.agent, 'running', 'working'); break; }
+        _cmdReplyWindow = false;
         finalizeStream(ev.agent);
         breakToolGroup(); try { breakPillGroup(); } catch(_){}
         try { breakReasoningBlock(); } catch(_){}
@@ -4768,6 +4798,7 @@ const icons = {
       }
 
       case 'prompt':
+        _cmdReplyWindow = false;
         setBusy(false);
         input.focus();
         break;
@@ -4969,8 +5000,15 @@ const icons = {
     );
   }
   // Route a status pill: standalone when important, else into the cluster.
+  // Replies to a /command the user just sent from the composer: shown in full (never dropped by
+  // 'Hide status updates') until the next prompt, turn start or 'Ready for next input'.
+  let _cmdReplyWindow = false;
   function routePill(node) {
-    if (isImportantPill(node.textContent || '')) {
+    const _txt = node.textContent || '';
+    // Errors and warnings always show; so does everything answering the user's own /command.
+    const _keep = _cmdReplyWindow || (node.classList && (node.classList.contains('event-error') || node.classList.contains('event-warning')));
+    if (/Ready for next input/i.test(_txt)) _cmdReplyWindow = false;
+    if (_keep || isImportantPill(_txt)) {
       breakPillGroup();
       output.appendChild(node);
       decorateCollapsibles(node);
@@ -4984,7 +5022,8 @@ const icons = {
     // 'Hide status updates' drops noisy status pills before they are rendered, so
     // the transcript stays clean and the DOM does not grow with hidden nodes.
     // Important pills (token/context usage, 'Ready for next input', compaction
-    // results) never reach here - routePill() renders those standalone.
+    // results), errors, warnings and /command replies never reach here - routePill()
+    // renders those standalone.
     if (document.body.classList.contains('hide-status-updates')) return;
     // Skip pills with no visible text (e.g. empty rules) — they add blank rows and
     // inflate the cluster count without conveying anything.
@@ -6456,6 +6495,7 @@ const icons = {
 
     ws.send(fullMsg);
     _scrollPinned = true; // sending = follow the new turn
+    _cmdReplyWindow = text.trim().startsWith('/');
     lastLocalSend = text;
     try { pushHistory(text); } catch(_) {}
     cmdHistoryIdx = -1; cmdHistoryDraft = '';
@@ -10110,7 +10150,7 @@ const icons = {
       toggleRow('hideTaskStatusPills',   'Hide task status rows',
         'Suppress generic task_start/task_done status rows (hourglass/check inline events).'),
       toggleRow('hideStatusUpdates',     'Hide status updates',
-        'Suppress the collapsed "N status updates" clusters entirely (success/warning/info/debug/step/rule rows). On by default. Token counts, compaction results and \'Ready for next input\' still show.'),
+        'Suppress background status chatter (success/info/debug/step rows). On by default. Errors and warnings always show, and so does every reply to a /command you send, until the next prompt. Token counts, compaction results and \'Ready for next input\' still show.'),
       toggleRow('toolGrouping', 'Group tool calls',
         'Fold consecutive tool calls into a collapsible "N tool calls" cluster. Off: flat rows.'),
       toggleRow('hideToolCalls', 'Hide tool calls in chat',
@@ -15150,6 +15190,9 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   .mux-rail-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--border); background: var(--bg-input);
     color: var(--text); border-radius: var(--radius, 6px); padding: 6px 10px; font: inherit; font-size: calc(12.5px * var(--ui-font-scale, 1)); cursor: pointer; }
   .mux-rail-btn:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+  /* The rail's primary action ("+ New") reads as the accent button, like Send. */
+  .mux-rail-btn.primary { background: var(--accent); color: var(--accent-fg, var(--bg)); border-color: transparent; font-weight: 600; }
+  .mux-rail-btn.primary:hover { background: color-mix(in srgb, var(--accent) 85%, var(--text)); }
   .mux-rail-btn.ghost { border-color: transparent; background: none; color: var(--muted); padding: 4px 6px; }
   .mux-rail-btn.ghost:hover { color: var(--text); background: rgba(var(--mux-tint-rgb), .06); }
   .mux-rail-search { margin: 0 8px 10px; padding: 5px 3px 5px 4px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent;
@@ -15169,9 +15212,9 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   /* Current session: a 1px accent hairline inside the row, no filled block. */
   .mux-rail-row.current { background: rgba(var(--accent-rgb), .07); box-shadow: inset 2px 0 0 var(--accent); }
   .mux-rail-item { display: block; width: 100%; text-align: left; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer;
-    padding: 7px 12px; border-radius: inherit; }
+    padding: var(--mux-row-py) var(--mux-row-px); border-radius: inherit; }
   .mux-rail-item .t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
-    font-size: calc(13px * var(--ui-font-scale, 1)); line-height: 1.35; }
+    font-size: var(--mux-row-text); line-height: 1.35; }
   .mux-rail-item .d { display: flex; gap: 8px; margin-top: 2px; font-size: calc(11px * var(--ui-font-scale, 1)); color: var(--muted); font-variant-numeric: tabular-nums; }
   .mux-rail-acts { position: absolute; top: 4px; right: 4px; display: none; gap: 2px; background: var(--mux-surface-solid); border-radius: var(--radius, 6px); }
   .mux-rail-row:hover .mux-rail-acts, .mux-rail-row:focus-within .mux-rail-acts { display: flex; }
@@ -15313,8 +15356,8 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 (function(){
   var LS = 'muxRail.v1';
   var st = (function(){ try { return JSON.parse(localStorage.getItem(LS) || 'null'); } catch(_) { return null; } })();
-  // First run: open on wide screens (Claude/Codex-style sidebar), closed on narrow ones. Then the user's choice wins.
-  if (!st) st = { open: window.innerWidth >= 1200 };
+  // First run: open on every layout wider than the phone breakpoint (640px), closed on phones. Then the user's choice wins.
+  if (!st) st = { open: !window.matchMedia('(max-width: 640px)').matches };
   function save(){ try { localStorage.setItem(LS, JSON.stringify(st)); } catch(_) {} }
   function apiUrl(p){ return (window.MuxAuth && window.MuxAuth.url) ? window.MuxAuth.url(p) : p; }
   function send(t){ if (typeof window.MuxSend === 'function') window.MuxSend(t); }
@@ -15322,7 +15365,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   // ── Rail ──
   var rail = document.createElement('aside'); rail.className = 'mux-rail'; rail.id = 'muxRail'; rail.setAttribute('aria-label', 'Sessions');
   rail.innerHTML = '<div class="mux-rail-head"><span class="ttl">Sessions</span>' +
-    '<button class="mux-rail-btn" id="muxRailNew" title="Start a new agent session (/agent)">+ New</button>' +
+    '<button class="mux-rail-btn primary" id="muxRailNew" title="Start a new agent session (/agent)">+ New</button>' +
     '<button class="mux-rail-btn ghost" id="muxRailRefresh" title="Refresh" aria-label="Refresh sessions">\u21bb</button>' +
     '<button class="mux-rail-btn ghost" id="muxRailHide" title="Hide sidebar" aria-label="Hide sidebar">\u00ab</button></div>' +
     '<input class="mux-rail-search" id="muxRailSearch" type="search" placeholder="Search sessions" aria-label="Search sessions">' +
