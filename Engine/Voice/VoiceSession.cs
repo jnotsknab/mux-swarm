@@ -16,19 +16,19 @@ internal enum VoiceState
     Hearing,
     /// <summary>A chunk is being transcribed - spinner.</summary>
     Transcribing,
-    /// <summary>Unrecoverable error (no mic / assets failed) - red cross until /voice off.</summary>
+    /// <summary>Unrecoverable error (no mic / assets failed) - red cross until /speech off.</summary>
     Error,
 }
 
 /// <summary>
-/// The /voice engine: mic -> energy-VAD segmentation -> whisper.cpp transcription -> compose
+/// The /speech dictate engine: mic -> energy-VAD segmentation -> whisper.cpp transcription -> compose
 /// buffer. One app-wide session (voice is a global input mode, like the delimiter). All work
 /// runs on a dedicated background thread; transcripts are handed to the TUI via
 /// MuxConsole.InjectComposeText, which appends into the live line editor exactly as if typed.
 ///
 /// Modes: manual (default) - transcripts append to the buffer; the user edits and presses Enter.
 ///        Saying exactly "send" (nothing else in the chunk) submits the buffer.
-///        auto (/voice auto) - after ~1.8s of post-speech silence the accumulated buffer submits.
+///        auto (/speech dictate auto) - after ~1.8s of post-speech silence the accumulated buffer submits.
 /// Hard defaults by design; no config block.
 /// </summary>
 internal static class VoiceSession
@@ -41,7 +41,7 @@ internal static class VoiceSession
     private const int PreRollMs         = 300;    // audio kept from just before speech onset
 
     /// <summary>
-    /// Mic sensitivity 1..10 (/voice vol). Maps log-scale onto the VAD RMS gate: 1 = least
+    /// Mic sensitivity 1..10 (/speech dictate vol). Maps log-scale onto the VAD RMS gate: 1 = least
     /// sensitive (only loud, close speech trips it - noisy rooms), 10 = most sensitive (picks up
     /// quiet/far speech - quiet rooms). Default 5 ~= the original 0.012 gate. Runtime-only by
     /// design (no config persistence).
@@ -119,7 +119,7 @@ internal static class VoiceSession
     {
         LastError = msg;
         SetState(VoiceState.Error);
-        MuxConsole.WriteWarning($"[voice] {msg} - /voice off to dismiss.");
+        MuxConsole.WriteWarning($"[voice] {msg} - /speech off to dismiss.");
     }
 
     // ------------------------------------------------------------------ main loop
