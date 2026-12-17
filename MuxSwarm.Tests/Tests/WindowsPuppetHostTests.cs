@@ -141,6 +141,26 @@ public sealed class WindowsPuppetHostTests
         Assert.Equal(before, GetAwarenessFromDpiAwarenessContext(GetThreadDpiAwarenessContext()));
     }
 
+    [Fact]
+    public void EveryScreenCoordinateEntryPoint_RunsInPhysicalPixels()
+    {
+        // Monitors, Capture, Perform and ProcessAt (the own-window check) must all use the same coordinate space.
+        var src = File.ReadAllText(Path.Combine(RepoRoot(), "Engine", "Puppet", "WindowsPuppetHost.cs"));
+        foreach (var member in new[] { "public IReadOnlyList<ScreenRect> Monitors", "public PuppetPixels Capture(", "public void Perform(", "public int ProcessAt(" })
+        {
+            int at = src.IndexOf(member, StringComparison.Ordinal);
+            Assert.True(at >= 0, member);
+            Assert.Contains("PhysicalPixels.Enter()", src.Substring(at, Math.Min(400, src.Length - at)));
+        }
+    }
+
+    private static string RepoRoot()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
+            if (File.Exists(Path.Combine(d.FullName, "MuxSwarm.csproj"))) return d.FullName;
+        throw new DirectoryNotFoundException("MuxSwarm.csproj not found above the test output");
+    }
+
     [DllImport("user32.dll")] private static extern IntPtr GetThreadDpiAwarenessContext();
     [DllImport("user32.dll")] private static extern int GetAwarenessFromDpiAwarenessContext(IntPtr ctx);
 

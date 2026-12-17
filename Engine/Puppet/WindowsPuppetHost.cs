@@ -223,6 +223,7 @@ internal sealed class WindowsPuppetHost : IPuppetHost
 
     public int ProcessAt(int sx, int sy)
     {
+        using var _ = PhysicalPixels.Enter();   // the point is in physical pixels (like Monitors/Capture/Perform)
         var h = Win32.WindowFromPoint(new Win32.POINT { X = sx, Y = sy });
         return h == IntPtr.Zero ? 0 : PidOf(Win32.GetAncestor(h, Win32.GA_ROOT));
     }
