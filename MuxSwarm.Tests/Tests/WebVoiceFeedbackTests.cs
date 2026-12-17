@@ -70,9 +70,12 @@ public class WebVoiceFeedbackTests
         var click = html[html.IndexOf("micBtn.addEventListener('click'", StringComparison.Ordinal)..];
         int a = click.IndexOf("await startDictation()", StringComparison.Ordinal);
         var fallback = click[a..click.IndexOf("await startCapture()", a, StringComparison.Ordinal)];
-        Assert.Contains("NotAllowedError", fallback);        // a refused mic stays an error
+        Assert.Contains("NotAllowedError", fallback);        // a refused mic stays an error in the browser
         Assert.Contains("window.MediaRecorder", fallback);   // server mode only falls back when the recorder exists
         Assert.Contains("_streamUnavailable = true", fallback);
         Assert.DoesNotContain("if (mode !== 'host') {", fallback);   // the old server-mode dead end
+        // A desktop shell always falls back to its native capture, even when its webview refuses the in-page mic:
+        // the refusal check is limited to non-host modes.
+        Assert.Contains("if (mode !== 'host' && (denied || !window.MediaRecorder))", fallback);
     }
 }
