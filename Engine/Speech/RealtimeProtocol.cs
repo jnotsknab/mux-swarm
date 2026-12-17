@@ -128,7 +128,7 @@ internal static class RealtimeProtocol
             ("text", "string", "The instruction.")),
         Fn(StopTool, "Stop the task the agent is working on (like pressing Escape)."),
         Fn(CommandTool, "Run a Mux slash command for the user, e.g. /agent CodeAgent, /status, /setmodel, /plan, /resume, /compact, /speech off. " +
-                        "Commands that end or clear the session (/qc, /clear, /detach...) need the user's spoken yes first: ask, then call again with confirmed true.",
+                        "Commands that end the session or drop its history (/qc, /wipe, /undo, /detach...) need the user's spoken yes first: ask, then call again with confirmed true.",
             ("command", "string", "The full command line, starting with /."), ("confirmed", "boolean", "True only after the user confirmed out loud.")));
 
     private static JsonObject Fn(string name, string description, params (string Name, string Type, string Description)[] args)

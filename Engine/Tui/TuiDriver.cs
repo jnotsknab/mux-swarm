@@ -1517,7 +1517,8 @@ internal sealed partial class TuiDriver
             Repaint();
             while (true)
             {
-                if (!secret && Speech.VoiceBridge.TryTakeAnswer(out var spoken))
+                // A human-only question (security, consent, approvals) never takes a voice answer, even one queued early.
+                if (!secret && Speech.VoiceBridge.TryTakeAnswerFor(question, out var spoken))
                 {
                     // Answered by voice: same result shapes as the keyboard paths below.
                     if (spoken.Cancel) return new PromptModalResult(true, null, _promptModal.Sel, null);

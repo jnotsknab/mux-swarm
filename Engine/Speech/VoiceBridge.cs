@@ -22,14 +22,19 @@ internal static class VoiceBridge
     internal sealed record OpenQuestion(PromptModalView.Kind Kind, string Text, IReadOnlyList<string> Choices)
     {
         /// <summary>True for questions only the user may answer (see <see cref="HumanOnlyMarkers"/>).</summary>
-        public bool HumanOnly => HumanOnlyMarkers.Any(m => Text.TrimStart().StartsWith(m, StringComparison.OrdinalIgnoreCase));
+        public bool HumanOnly => IsHumanOnly(Text);
     }
 
     /// <summary>
-    /// Question prefixes the voice never answers: security elevation prompts (<c>[security] Allow: ...?</c>) and one-time
-    /// consents (<c>[consent] ...</c>). The voice model may read them out, but the user answers them on screen.
+    /// Question prefixes the voice never answers: security elevation prompts (<c>[security] Allow: ...?</c>), one-time
+    /// consents (<c>[consent] ...</c>) and trust/access approvals (<c>[approve] ...</c>: a share guest joining, trusting an
+    /// extension). The voice model may read them out, but the user answers them on screen.
     /// </summary>
-    internal static readonly string[] HumanOnlyMarkers = ["[security]", "[consent]"];
+    internal static readonly string[] HumanOnlyMarkers = ["[security]", "[consent]", "[approve]"];
+
+    /// <summary>True when <paramref name="question"/> is one only the user may answer (see <see cref="HumanOnlyMarkers"/>).</summary>
+    internal static bool IsHumanOnly(string? question) =>
+        question is not null && HumanOnlyMarkers.Any(m => question.TrimStart().StartsWith(m, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>An answer the voice session gives to the open question (index/indices, or text).</summary>
     internal sealed record PromptAnswer(int Index, IReadOnlyList<int>? Checked, string? Text, bool Cancel);
@@ -66,6 +71,14 @@ internal static class VoiceBridge
 
     /// <summary>The TUI modal loop polls this: a voice answer for the open question, if one was given.</summary>
     internal static bool TryTakeAnswer(out PromptAnswer answer) => _answers.TryDequeue(out answer!);
+
+    /// <summary>The modal loop's poll: a voice answer for <paramref name="question"/>, never for a human-only one
+    /// (a queued answer is discarded instead, so it cannot land on a security, consent or approval prompt).</summary>
+    internal static bool TryTakeAnswerFor(string question, out PromptAnswer answer)
+    {
+        if (IsHumanOnly(question)) { while (_answers.TryDequeue(out _)) { } answer = null!; return false; }
+        return TryTakeAnswer(out answer);
+    }
 
     // ------------------------------------------------------------ reading + acting (voice session)
 
@@ -161,8 +174,8 @@ internal static class VoiceBridge
     /// <summary>Cancels the active turn; set by the orchestrator for the turn's lifetime (tests replace it).</summary>
     internal static Func<bool> StopTurnHook = () => false;
 
-    /// <summary>Commands that end or wipe the session: run only after the user said yes out loud.</summary>
-    internal static readonly string[] SessionEnding = ["/qc", "/qm", "/exit", "/quit", "/clear", "/detach", "/new"];
+    /// <summary>Commands that end the session or drop its history: run only after the user said yes out loud.</summary>
+    internal static readonly string[] SessionEnding = ["/qc", "/qm", "/exit", "/quit", "/wipe", "/undo", "/detach"];
 
     /// <summary>
     /// Check a slash command the voice model wants to run. Null = allowed; otherwise why not (for the voice model).

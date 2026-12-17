@@ -20,7 +20,9 @@ public sealed class VoiceControlTests : IDisposable
     [InlineData("/setmodel", false, null)]
     [InlineData("/qc", false, "confirm out loud")]
     [InlineData("/qc", true, null)]
-    [InlineData("/clear", false, "confirm out loud")]
+    [InlineData("/wipe", false, "confirm out loud")]
+    [InlineData("/undo", false, "confirm out loud")]
+    [InlineData("/clear", false, null)]          // clears the screen only; history stays
     [InlineData("!rm -rf /", true, "Shell commands cannot be run by voice")]
     [InlineData("hello", false, "Not a slash command")]
     public void CheckCommand_AllowsEverything_ConfirmsSessionEnders_NeverShell(string line, bool confirmed, string? why)
@@ -91,6 +93,7 @@ public sealed class VoiceControlTests : IDisposable
     [Theory]
     [InlineData("[security] Allow: write C:\\Windows\\x.txt?")]
     [InlineData("  [consent] Puppet lets the agent see your whole desktop. Allow?")]
+    [InlineData("[approve] Trust 'demo' so its process starts? It runs with your user permissions.")]
     public void Answer_NeverAnswersSecurityOrConsentQuestions(string question)
     {
         VoiceBridge.QuestionOpened(PromptModalView.Kind.Select, question, ["Yes", "No"]);
@@ -100,6 +103,20 @@ public sealed class VoiceControlTests : IDisposable
         VoiceBridge.Answer("cancel");
         Assert.False(VoiceBridge.TryTakeAnswer(out _));   // not even a cancel: the user decides
         Assert.Contains("must answer this one on screen", VoiceBridge.Status());
+    }
+
+    [Fact]
+    public void AnswerQueuedForAnEarlierQuestion_NeverLandsOnAHumanOnlyOne()
+    {
+        // A voice answer queued for an ordinary question, then a security confirm opens before the modal polled it.
+        VoiceBridge.QuestionOpened(PromptModalView.Kind.Select, "Deploy where?", ["Yes", "No"]);
+        VoiceBridge.Answer("yes");
+        Assert.False(VoiceBridge.TryTakeAnswerFor("[security] Allow: write C:\\x?", out _));
+        Assert.False(VoiceBridge.TryTakeAnswer(out _));   // discarded, not kept for later
+        VoiceBridge.QuestionOpened(PromptModalView.Kind.Select, "Pick", ["a", "b"]);
+        VoiceBridge.Answer("2");
+        Assert.True(VoiceBridge.TryTakeAnswerFor("Pick", out var ok));
+        Assert.Equal(1, ok.Index);
     }
 
     [Fact]
