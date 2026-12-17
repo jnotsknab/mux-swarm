@@ -195,10 +195,15 @@ public sealed class SpeechModelTests : IDisposable
         Assert.Equal("gpt-Realtime-2.1", SpeechCommand.Rest("/speech model gpt-Realtime-2.1"));   // ids keep their case
     }
 
-    [Fact]
-    public async Task VoiceCommand_IsNotHandledAnymore()
+    [Theory]
+    [InlineData("/voice", "/speech dictate")]
+    [InlineData("/voice auto", "/speech dictate auto")]
+    [InlineData("  /VOICE vol 7 ", "/speech dictate vol 7")]
+    [InlineData("/voicemail", null)]
+    [InlineData("/speech dictate", null)]
+    public void OldVoiceCommand_MapsToSpeechDictate(string line, string? expected)
     {
-        var r = await MetaCommandDispatch.TryHandleAsync("/voice", null, null, CancellationToken.None);
-        Assert.Equal(MetaCommandDispatch.Result.NotHandled, r);
+        Assert.Equal(expected, SpeechCommand.FromOldVoice(line));
+        Assert.Equal(expected is not null || line.Contains("/speech"), SpeechCommand.Matches(line));
     }
 }

@@ -26,11 +26,22 @@ internal static class SpeechCommand
     /// <summary>True while a speech session runs (or failed and has not been dismissed).</summary>
     internal static bool IsActive => _state != LiveState.Off;
 
-    /// <summary>True for <c>/speech</c> and <c>/speech &lt;arg&gt;</c>.</summary>
+    /// <summary>True for <c>/speech</c> and <c>/speech &lt;arg&gt;</c>, and the old <c>/voice</c> (see <see cref="FromOldVoice"/>).</summary>
     internal static bool Matches(string? input)
     {
         var t = (input ?? "").Trim();
-        return t.Equals("/speech", StringComparison.OrdinalIgnoreCase) || t.StartsWith("/speech ", StringComparison.OrdinalIgnoreCase);
+        return t.Equals("/speech", StringComparison.OrdinalIgnoreCase) || t.StartsWith("/speech ", StringComparison.OrdinalIgnoreCase)
+            || IsOldVoice(t);
+    }
+
+    private static bool IsOldVoice(string t) =>
+        t.Equals("/voice", StringComparison.OrdinalIgnoreCase) || t.StartsWith("/voice ", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The old <c>/voice [args]</c> as <c>/speech dictate [args]</c> (it was renamed), or null for any other line.</summary>
+    internal static string? FromOldVoice(string? input)
+    {
+        var t = (input ?? "").Trim();
+        return IsOldVoice(t) ? ("/speech dictate " + t["/voice".Length..].Trim()).TrimEnd() : null;
     }
 
     /// <summary>What a <c>/speech</c> line asks for.</summary>
@@ -73,6 +84,11 @@ internal static class SpeechCommand
     /// <summary>Handle a <c>/speech</c> line.</summary>
     internal static void Run(string input)
     {
+        if (FromOldVoice(input) is { } renamed)
+        {
+            MuxConsole.WriteMuted("/voice is now /speech dictate (same options).");
+            input = renamed;
+        }
         var cfg = App.Config.Speech ?? new SpeechConfig();
         var action = Parse(input, cfg.Mode);
         switch (action)
