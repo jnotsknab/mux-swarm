@@ -1855,6 +1855,25 @@ public class TuiDriverTests
     }
 
     [Fact]
+    public void AgentView_Reopen_ForgetsCopiesThatFinishedWhileClosed()
+    {
+        // A copy that finished while the dashboard was closed (possibly turns ago) must not
+        // reappear as "finished" on reopen, and its old selection must not stick.
+        var av = new AgentView();
+        var t0 = System.DateTime.UtcNow;
+        av.SetRows(Snap("Worker", "Worker 2"), t0);
+        av.Open();
+        av.Move(+1, t0);
+        Assert.Equal("Worker 2", av.SelectedAgent(t0));
+        av.Close();
+        av.Open();
+        av.SetRows(Snap("Worker"), t0);   // Worker 2 finished while closed
+        Assert.Equal(1, av.Count);
+        Assert.DoesNotContain(av.VisibleRows(t0, out _), r => r.Agent == "Worker 2");
+        Assert.Equal("Worker", av.SelectedAgent(t0));
+    }
+
+    [Fact]
     public void AgentView_RunningRow_NeverIdleHides()
     {
         // A copy busy in one long tool call keeps the same status for minutes; it is still running

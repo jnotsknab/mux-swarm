@@ -438,15 +438,19 @@ public static partial class MuxConsole
     /// ~120-char tail preview of its streamed output. Returns null when no live capture matches.
     /// Used by the sub-agent status tools so the lead sees real progress instead of bare "running",
     /// without pulling the whole buffer into context.</summary>
-    internal static (string Lane, string LiveStatus, int ToolCalls, string Tail)? GetLiveSubAgentDetail(string agent)
+    internal static (string Lane, string LiveStatus, int ToolCalls, string Tail)? GetLiveSubAgentDetail(string agent, bool exactLane = false)
     {
         if (string.IsNullOrWhiteSpace(agent)) return null;
         lock (_captureGate)
         {
-            var cap = _activeCaptures.FindLast(c =>
-                string.Equals(c.Agent, agent, StringComparison.OrdinalIgnoreCase) ||
-                c.Lane.StartsWith(agent, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(c.Lane, agent, StringComparison.OrdinalIgnoreCase));
+            // exactLane: a labelled copy ("Name", "Name 2") reads ONLY its own lane; the loose
+            // name/prefix match would hand copy 1 the detail of a later "Name 2".
+            var cap = exactLane
+                ? _activeCaptures.Find(c => string.Equals(c.Lane, agent, StringComparison.Ordinal))
+                : _activeCaptures.FindLast(c =>
+                    string.Equals(c.Agent, agent, StringComparison.OrdinalIgnoreCase) ||
+                    c.Lane.StartsWith(agent, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(c.Lane, agent, StringComparison.OrdinalIgnoreCase));
             if (cap is null) return null;
             string tail = CollapseWhitespace(cap.Tail.ToString()).Trim();
             if (tail.Length > 120) tail = "\u2026" + tail[^120..];

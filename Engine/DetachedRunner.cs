@@ -149,7 +149,7 @@ public static class DetachedRunner
                 // "Running". Best-effort: the lane may not exist outside TUI capture.
                 try
                 {
-                    var live = MuxConsole.GetLiveSubAgentDetail(label);
+                    var live = MuxConsole.GetLiveSubAgentDetail(label, exactLane: true);
                     if (live is { } d)
                     {
                         job.LiveActivity = string.IsNullOrWhiteSpace(d.LiveStatus) ? "working" : d.LiveStatus;
@@ -319,7 +319,9 @@ public static class DetachedRunner
         if (LiveDetailOverrideForTests?.Invoke(j) is { } o) return o;
         try
         {
-            var live = MuxConsole.GetLiveSubAgentDetail(j.Label ?? j.Agent);
+            var live = j.Label is { } lane
+                ? MuxConsole.GetLiveSubAgentDetail(lane, exactLane: true)
+                : MuxConsole.GetLiveSubAgentDetail(j.Agent);
             if (live is { } d)
                 return (d.ToolCalls, d.LiveStatus ?? "", d.Tail ?? "");
         }

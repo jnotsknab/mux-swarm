@@ -276,6 +276,24 @@ public class AgentViewHideTests
 
     private static string ExpandBody(TuiDriver d) => (string)typeof(TuiDriver).GetField("_expandBody", Instance)!.GetValue(d)!;
 
+    [Fact]
+    public void LiveDetail_ForALabel_ComesFromThatExactLaneNotALaterPrefixSibling()
+    {
+        using var scope = new Scope(true);
+        Capture("Worker").GetType().GetField("LiveStatus")!.SetValue(Capture("Worker"), "first-copy");
+        Capture("Worker 2").GetType().GetField("LiveStatus")!.SetValue(Capture("Worker 2"), "second-copy");
+        // The background-job progress path (check_delegations) reads a job's live detail by its label.
+        var liveOf = typeof(DetachedRunner).GetMethod("LiveOf", Static)!;
+        (int ToolCalls, string LiveStatus, string Tail) Live(string label) =>
+            ((int, string, string))liveOf.Invoke(null, new object[] {
+                new DetachedJob { Id = "t-" + label, Agent = "Worker", Goal = "g", Label = label, LiveActivity = "own-cached" } })!;
+        Assert.Equal("first-copy", Live("Worker").LiveStatus);
+        Assert.Equal("second-copy", Live("Worker 2").LiveStatus);
+        // A label with no live lane (its copy ended) falls back to the job's own cached activity,
+        // never to a sibling whose lane merely starts with the same name.
+        Assert.Equal("own-cached", Live("Worker 3").LiveStatus);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

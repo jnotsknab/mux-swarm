@@ -45,8 +45,11 @@ internal sealed class AgentView
     /// <summary>Open the dashboard. Idempotent.</summary>
     public void Open() => _open = true;
 
-    /// <summary>Close the dashboard. Idempotent.</summary>
-    public void Close() { _open = false; _locallyHidden.Clear(); }
+    /// <summary>Close the dashboard. Idempotent. Forgets the rows, so the next open starts from the
+    /// live snapshot: only copies that finish while the view is open are kept as "finished" rows
+    /// (not ones that ended while it was closed, possibly turns ago). The selection survives only
+    /// while its lane is still in the snapshot (see <see cref="SetRows"/>).</summary>
+    public void Close() { _open = false; _locallyHidden.Clear(); _rows.Clear(); }
 
     /// <summary>Mark a row as hidden-from-viewport within this dashboard session (the 'h' key
     /// flipped the lane in the registry; this only re-tags the local render). No-op for unknown
@@ -82,11 +85,19 @@ internal sealed class AgentView
                 }
             next.Add(new AgentRow(agent, status, tint, last));
         }
-        // A row that left the snapshot finished now: keep it (idle clock starts at its finish).
+        // A row that left the snapshot finished now: keep it (idle clock starts at its finish) and
+        // drop it once it idled out, unless it is the selection (so finished rows never pile up).
         foreach (var r in _rows)
-            if (!live.Contains(r.Agent))
-                next.Add(r.Running ? r with { Running = false, LastActive = now } : r);
+        {
+            if (live.Contains(r.Agent)) continue;
+            var done = r.Running ? r with { Running = false, LastActive = now } : r;
+            if ((now - done.LastActive) < IdleHideAfter || string.Equals(done.Agent, _selectedAgent, StringComparison.Ordinal))
+                next.Add(done);
+        }
         _rows = next;
+        // A selection whose lane is gone (e.g. finished while the view was closed) falls back.
+        if (_selectedAgent is not null && !_rows.Exists(r => string.Equals(r.Agent, _selectedAgent, StringComparison.Ordinal)))
+            _selectedAgent = null;
         _selectedAgent ??= _rows.Count > 0 ? _rows[0].Agent : null;
     }
 
