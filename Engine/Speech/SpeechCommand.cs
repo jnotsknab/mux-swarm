@@ -123,10 +123,9 @@ internal static class SpeechCommand
         AudioPlayback? speaker = null;
         try
         {
-            var target = await ResolveReadyTargetAsync(cfg, ct).ConfigureAwait(false);
-            var rt = await RealtimeSession.ConnectAsync(target, ct).ConfigureAwait(false);
+            var (rt, name) = await OpenBackendAsync(cfg, ct).ConfigureAwait(false);
 
-            speaker = new AudioPlayback(RealtimeProtocol.SampleRate);
+            speaker = new AudioPlayback(SpeechAudio.SampleRate);
             if (!speaker.Start()) { await rt.DisposeAsync(); throw new RealtimeConnectException($"speaker unavailable ({speaker.Error})"); }
 
             using var agent = new LeadAgent();
@@ -135,9 +134,9 @@ internal static class SpeechCommand
             _live = live;
             await using (live)
             {
-                mic = new MicCapture(live.OnMicPcm, RealtimeProtocol.SampleRate);
+                mic = new MicCapture(live.OnMicPcm, SpeechAudio.SampleRate);
                 if (!mic.Start()) throw new RealtimeConnectException($"microphone unavailable ({mic.Error})");
-                _detail = target.ProviderName;
+                _detail = name;
                 await live.RunAsync(SingleAgentOrchestrator.LeadName ?? "agent", cfg.Voice, ct).ConfigureAwait(false);
             }
             if (!ct.IsCancellationRequested) Fail("the provider closed the realtime session");
@@ -153,6 +152,17 @@ internal static class SpeechCommand
             if (ct.IsCancellationRequested && _state != LiveState.Error) _state = LiveState.Off;
             MuxConsole.TuiRepaintSoon();
         }
+    }
+
+    /// <summary>
+    /// Open the speech backend <paramref name="cfg"/> selects and return it with a name for status lines. Shared by
+    /// <c>/speech live</c> and the web Live relay, so both reach every backend the same way.
+    /// </summary>
+    internal static async Task<(ISpeechBackend Backend, string Name)> OpenBackendAsync(SpeechConfig cfg, CancellationToken ct)
+    {
+        var target = await ResolveReadyTargetAsync(cfg, ct).ConfigureAwait(false);
+        var rt = await RealtimeSession.ConnectAsync(target, ct).ConfigureAwait(false);
+        return (new RealtimeBackend(rt), target.ProviderName);
     }
 
     /// <summary>Starts the local sidecar; tests replace it.</summary>
