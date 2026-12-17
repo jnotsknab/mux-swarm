@@ -155,6 +155,25 @@ public sealed class SpeechSetupTests : IDisposable
     }
 
     [Fact]
+    public void SetupSwitchingTheManagedServer_RemovesTheRunningContainer()
+    {
+        // GPU -> CPU while the CUDA container still runs (and answers health): it must go, or the switch does nothing.
+        var docker = new List<string>();
+        SpeechServer.Docker = (a, _, _) => { docker.Add(string.Join(' ', a)); return Task.FromResult((0, "")); };
+        SpeechSetup.Scan = _ => Task.FromResult(new SpeechHardware { RamMb = 16384, Cores = 8, DockerInstalled = true });
+        SpeechCommand.SaveSpeech = _ => { };
+        var gpuCfg = new SpeechConfig { Backend = "local", Local = Managed(SpeechServer.DefaultPort) };
+        gpuCfg.Local.Server = "speaches-cuda";
+        SpeechCommand.ResolveStart(SpeechCommand.Action.Setup, gpuCfg, new Script(true, "Recommended: ", 0, true, false), _ => { });
+        Assert.Contains($"rm --force {SpeechServer.ContainerName}", docker);
+
+        docker.Clear();   // same server again (e.g. only the narrator changed): the container stays
+        var cpuCfg = new SpeechConfig { Backend = "local", Local = Managed(SpeechServer.DefaultPort) };
+        SpeechCommand.ResolveStart(SpeechCommand.Action.Setup, cpuCfg, new Script(true, "Recommended: ", 0, true, false), _ => { });
+        Assert.DoesNotContain(docker, d => d.StartsWith("rm", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void LocalWithConfig_SkipsSetup_RealtimeOverridesForThisSessionOnly()
     {
         SpeechCommand.SaveSpeech = _ => throw new InvalidOperationException("no setup, nothing to save");

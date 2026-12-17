@@ -78,6 +78,20 @@ internal static class SpeechServer
         }
     }
 
+    /// <summary>Remove Mux's speech-server container (if any) so the next start creates it from the current config.
+    /// Best effort: a failure is reported and the old container may still answer.</summary>
+    internal static void RemoveContainer(Action<string> notice)
+    {
+        try
+        {
+            var r = Docker(["rm", "--force", ContainerName], TimeSpan.FromSeconds(60), CancellationToken.None).GetAwaiter().GetResult();
+            if (r.Code == 0) notice($"[speech] removed {ContainerName}; /speech local starts the new server.");
+            else if (!r.Output.Contains("No such container", StringComparison.OrdinalIgnoreCase))
+                notice($"[speech] could not remove {ContainerName} ({Last(r.Output)}); run 'docker rm -f {ContainerName}'.");
+        }
+        catch (Exception ex) { notice($"[speech] could not remove {ContainerName}: {ex.Message}"); }
+    }
+
     /// <summary>scheme://host:port of an endpoint like <c>http://127.0.0.1:8010/v1</c>.</summary>
     internal static Uri Root(string endpoint)
     {
@@ -94,8 +108,8 @@ internal static class SpeechServer
                 ? "Docker is not installed. Install Docker, or run /speech setup and enter your own speech servers."
                 : "Docker is not running. Start Docker (Docker Desktop on Windows and macOS) and try again.");
 
-        // An existing container is reused only when it runs the configured image; otherwise (a server switch in
-        // /speech setup, or a GPU container whose first start failed) it is removed and created again.
+        // An existing (stopped) container is reused only when it runs the configured image; otherwise it is removed and
+        // created again. A running one is replaced by /speech setup when the server changes (SpeechServer.RemoveContainer).
         var state = await Docker(["inspect", "--format", "{{.Config.Image}}", ContainerName], TimeSpan.FromSeconds(20), ct).ConfigureAwait(false);
         if (state.Code == 0 && !string.Equals(state.Output.Trim(), image, StringComparison.OrdinalIgnoreCase))
         {

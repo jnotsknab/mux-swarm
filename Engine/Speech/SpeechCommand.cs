@@ -92,6 +92,10 @@ internal static class SpeechCommand
             if (IsActive) { notice("[speech] stop voice first (/speech off), then run the setup."); return null; }
             var saved = SpeechSetup.RunAsync(cfg, CurrentModel(), ui, notice, CancellationToken.None).GetAwaiter().GetResult();
             if (saved is null) { notice("[speech] setup cancelled; nothing was changed."); return null; }
+            // A different managed server (CPU <-> GPU): the running container keeps the old image and answers health
+            // checks, so remove it now; the next /speech local creates the one the config asks for.
+            if (SpeechServer.IsManaged(cfg.Local?.Server) && !string.Equals(cfg.Local!.Server, saved.Local?.Server, StringComparison.OrdinalIgnoreCase))
+                SpeechServer.RemoveContainer(notice);
             SaveSpeech(saved);
             notice($"[speech] saved. {SpeechSetup.Summary(saved)}");
             if (action == Action.Setup && !ui.Confirm("Start voice now?", true)) return null;
