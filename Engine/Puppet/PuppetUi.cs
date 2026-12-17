@@ -15,6 +15,9 @@ internal interface IPuppetUiTree
     IReadOnlyList<PuppetElement> Elements();
 }
 
+/// <summary>A visible top-level window: handle, owning process, window class, bounds and popup/topmost styles.</summary>
+internal sealed record PuppetTopWindow(long Handle, int Pid, string Class, ScreenRect Bounds, bool Popup, bool Topmost);
+
 /// <summary>
 /// Compact text views of the element list for the model: element lines in frame coordinates, and a diff against the
 /// previous snapshot. Elements are keyed by role + name + rounded position, so ids stay stable across snapshots.
@@ -49,16 +52,14 @@ internal static class PuppetUi
     public static string Diff(IReadOnlyList<PuppetElement>? before, IReadOnlyList<PuppetElement> after, PuppetFrame frame)
     {
         if (before is null) return "";
-        // Keyed by id: Assign keeps ids stable for the same element and unique per snapshot, while the role/name/position
-        // key can repeat (two unnamed buttons in the same 8 px cell) and would make ToDictionary throw after the input ran.
-        var b = before.GroupBy(e => e.Id).ToDictionary(g => g.Key, g => g.First());
-        var a = after.GroupBy(e => e.Id).ToDictionary(g => g.Key, g => g.First());
+        var b = Keyed(before);
+        var a = Keyed(after);
         var lines = new List<string>();
         foreach (var (k, e) in a)
         {
             if (!b.TryGetValue(k, out var old)) { if (Box(e, frame) is { } bx) lines.Add("+ " + Line(e, bx)); }
             else if (old.Value != e.Value || old.Enabled != e.Enabled)
-                lines.Add($"~ {e.Id} {e.Role} \"{Clip(e.Name)}\"{(old.Value != e.Value ? $" value \"{Clip(old.Value)}\" -> \"{Clip(e.Value)}\"" : "")}{(old.Enabled != e.Enabled ? (e.Enabled ? " now enabled" : " now disabled") : "")}");
+                lines.Add($"~ {e.Id} {e.Role} \"{Clip(e.Name)}\"{(old.Value != e.Value ? $" value \"{Clip(old.Value, ValueChars)}\" -> \"{Clip(e.Value, ValueChars)}\"" : "")}{(old.Enabled != e.Enabled ? (e.Enabled ? " now enabled" : " now disabled") : "")}");
         }
         foreach (var (k, e) in b)
             if (!a.ContainsKey(k)) lines.Add($"- {e.Role} \"{Clip(e.Name)}\"");
@@ -84,6 +85,30 @@ internal static class PuppetUi
         return result;
     }
 
+    /// <summary>Most pop-up windows read besides the window in front.</summary>
+    internal const int MaxPopups = 3;
+
+    /// <summary>
+    /// Which other top-level windows to read along with the window in front (<paramref name="zOrder"/> is topmost first):
+    /// open popup menus (class <c>#32768</c>, any process, since a menu can belong to the shell) and pop-up windows of the
+    /// front window's process above it (Start menu panels, XAML flyouts and context menus). At most <see cref="MaxPopups"/>,
+    /// never the front window itself, never full-screen-sized pop-ups (an app's own hidden host windows).
+    /// </summary>
+    public static IReadOnlyList<long> PopupsToRead(PuppetWindow front, IReadOnlyList<PuppetTopWindow> zOrder)
+    {
+        var picked = new List<long>();
+        foreach (var w in zOrder)
+        {
+            if (w.Handle == front.Handle) break;             // only windows stacked above the one in front
+            if (picked.Count == MaxPopups) break;
+            bool menu = w.Class == "#32768";
+            bool ownPopup = front.Pid != 0 && w.Pid == front.Pid && (w.Popup || w.Topmost)
+                            && w.Class is not ("tooltips_class32" or "Shell_TrayWnd" or "Progman");
+            if ((menu || ownPopup) && w.Bounds.Width > 0 && w.Bounds.Height > 0) picked.Add(w.Handle);
+        }
+        return picked;
+    }
+
     /// <summary>The element <paramref name="id"/>, or null.</summary>
     public static PuppetElement? Find(IReadOnlyList<PuppetElement>? elements, string id) =>
         elements?.FirstOrDefault(e => e.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
@@ -102,10 +127,40 @@ internal static class PuppetUi
     }
 
     private static string Line(PuppetElement e, (int X, int Y, int W, int H) b) =>
-        $"{e.Id} {e.Role} \"{Clip(e.Name)}\"{(e.Value is { Length: > 0 } v ? $" = \"{Clip(v)}\"" : "")}{(e.Enabled ? "" : " (disabled)")} [{b.X},{b.Y},{b.W},{b.H}]";
+        $"{e.Id} {e.Role} \"{Clip(e.Name)}\"{(e.Value is { Length: > 0 } v ? $" = \"{Clip(v, ValueChars)}\"" : "")}{(e.Enabled ? "" : " (disabled)")} [{b.X},{b.Y},{b.W},{b.H}]";
+
+    /// <summary>Elements by <see cref="Key"/>; look-alikes (same role, name and spot, e.g. two unnamed buttons) get
+    /// <c>#1</c>, <c>#2</c>... so they never collide.</summary>
+    private static Dictionary<string, PuppetElement> Keyed(IReadOnlyList<PuppetElement> elements)
+    {
+        var d = new Dictionary<string, PuppetElement>(elements.Count);
+        var seen = new Dictionary<string, int>();
+        foreach (var e in elements)
+        {
+            var k = Key(e);
+            int n = seen.TryGetValue(k, out var c) ? c + 1 : 0;
+            seen[k] = n;
+            d[n == 0 ? k : $"{k}#{n}"] = e;
+        }
+        return d;
+    }
 
     private static string Key(PuppetElement e) =>
         $"{e.Role}|{e.Name}|{e.Bounds.Left / 8}|{e.Bounds.Top / 8}";
 
-    private static string Clip(string? s) => s is null ? "" : (s.Length <= 40 ? s : s[..40] + "...").Replace('"', '\'').Replace('\n', ' ');
+    /// <summary>Most characters shown of an element's value: enough to check typed text (names stay short).</summary>
+    internal const int ValueChars = 200;
+
+    /// <summary>
+    /// The same element read twice (an open menu is read as a pop-up and again under the window in front) listed once:
+    /// same role, name, value and bounds. Two different elements that only look alike keep their own entries.
+    /// </summary>
+    public static IReadOnlyList<PuppetElement> Unique(IReadOnlyList<PuppetElement> elements)
+    {
+        var seen = new HashSet<(string, string, string?, ScreenRect)>();
+        return [.. elements.Where(e => seen.Add((e.Role, e.Name, e.Value, e.Bounds)))];
+    }
+
+    private static string Clip(string? s, int max = 40) =>
+        s is null ? "" : (s.Length <= max ? s : s[..max] + "...").Replace('"', '\'').Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' ');
 }
