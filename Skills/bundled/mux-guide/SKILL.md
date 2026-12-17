@@ -90,8 +90,10 @@ first; keep their other keys):
    menu too), `/speech setup`, `/speech model` (pick the realtime model or the narrator from their provider's
    models), `/speech status`, `/speech off`. Plain dictation with no spoken replies is `/speech dictate` (the old
    `/voice` is gone). By voice they can
-   ask what Mux is doing, answer on-screen questions, steer or stop the task, and run any slash command (session-ending
-   ones ask for a spoken yes).
+   ask what Mux is doing, answer on-screen questions, steer or stop the task, run any slash command (session-ending
+   ones ask for a spoken yes) and move in panels like `/resume` and `/history` ("open the third session"). Before a
+   request goes to the agent the voice asks "Ready to send, or anything to add?" (`speech.confirmBeforeSend`, on by
+   default; turn it off if they prefer instant sends).
 
 ## What changed since v0.12.1 (headline)
 

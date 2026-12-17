@@ -208,11 +208,17 @@ speakers can echo Mux into the mic, or set `duplex: false`). `/speech live` and 
 starting one stops the other.
 
 Voice control (so Mux can be used without a keyboard): besides `ask_agent` the voice model has `mux_status` (agent,
-running task, recent tools, a question waiting on screen), `answer_prompt` (answers any on-screen question: an option
-number or its words, yes/no, several options, free text, or cancel), `steer` (adds to the running task), `stop` (like
-Esc) and `run_command` (any slash command, e.g. "start CodeAgent" runs `/agent CodeAgent`; session-ending commands need
-a spoken yes, `blockedCommands` removes commands, `!` shell never). With `progressUpdates` on, Mux tells the voice model
-when a question opens or a task finishes. At the main menu (no session) the voice model can start one with `/agent`.
+running task, recent tools, a question waiting on screen, and the text of an open panel), `answer_prompt` (answers any
+on-screen question: an option number or its words, yes/no, several options, free text, or cancel), `steer` (adds to the
+running task), `stop` (like Esc), `run_command` (any slash command, e.g. "start CodeAgent" runs `/agent CodeAgent`;
+session-ending commands need a spoken yes, `blockedCommands` removes commands, `!` shell never) and `panel_keys` (presses
+keys in an open full-screen panel such as the `/resume` or `/history` list, `/setmodel`, `/settings` or `/theme`: arrows,
+enter, escape, `down x3`, `type:words` for a search box, ended by a comma: `type:notes, enter`; keys go one at a time and a call stops as soon as the panel closes or changes, so no keys outlive it; the extensions panels are read-only to the voice), so "open the third session" works by voice. With
+`progressUpdates` on, Mux tells the voice model when a question opens or a task finishes. The voice keeps replies to one
+or two short sentences unless you ask for detail, and knows the common Mux commands. With `confirmBeforeSend` on
+(default), a request for the agent is held while the voice asks "Ready to send, or anything to add?", so a pause
+mid-thought never sends half a request; say "send" (or add more first). Small talk, status, stop and answers to
+on-screen questions are never held. At the main menu (no session) the voice model can start one with `/agent`.
 
 Commands: `/speech local` (local voice), `/speech realtime` (a realtime voice model), `/speech live` (the `backend` in
 your config), `/speech setup` (choose the local stack again), `/speech model` (pick the model, below), `/speech dictate`
@@ -279,7 +285,7 @@ Audio: Windows (NAudio) and Linux (`arecord`/`aplay` from alsa-utils); macOS is 
 Optional; absent = defaults.
 
 ```json
-"speech": { "backend": "realtime", "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "endpoint": "", "apiKeyEnvVar": "", "headers": {}, "duplex": true, "blockedCommands": [], "progressUpdates": true }
+"speech": { "backend": "realtime", "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "endpoint": "", "apiKeyEnvVar": "", "headers": {}, "duplex": true, "blockedCommands": [], "progressUpdates": true, "confirmBeforeSend": true }
 ```
 
 | Key | Default | Meaning |
@@ -295,6 +301,7 @@ Optional; absent = defaults.
 | `duplex` | `true` | True = the mic stays open while Mux speaks, so talking interrupts it (best with headphones; speakers can echo Mux back into the mic). False = the mic is muted while Mux speaks (no echo, no interrupting). |
 | `blockedCommands` | `[]` | Slash commands the voice model may not run (e.g. `["/clear"]`). Empty = every command is allowed by voice; ones that end the session or drop its history (`/qc`, `/qm`, `/exit`, `/wipe`, `/undo`, `/detach`) still need the user's spoken yes, and the voice never answers `[security]`, `[consent]` or `[approve]` prompts (a share guest joining, trusting an extension): the user answers those on screen. `!` shell escapes are never run by voice. |
 | `progressUpdates` | `true` | Mux tells the voice model when a question appears on screen or a task finishes, so it can speak up unasked. False = it speaks only when spoken to. |
+| `confirmBeforeSend` | `true` | Before a spoken request goes to the agent, the voice asks "Ready to send, or anything to add?". False = requests are sent as soon as they are heard. Only agent requests are held. |
 
 Any server that speaks the OpenAI Realtime protocol works; Mux is not tied to one vendor. Known to work or
 documented as compatible: OpenAI (`https://api.openai.com/v1`), Azure OpenAI (GA `/openai/v1`), xAI
