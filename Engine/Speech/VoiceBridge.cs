@@ -109,9 +109,17 @@ internal static class VoiceBridge
         var plan = ParseKeys(keys, out var error);
         if (error != null) return error;
         if (plan.Count == 0) return "No keys given.";
+        // Enter or Escape can close the panel (or open another view). Keys after it would land wherever the user is next,
+        // e.g. the main input box, where text plus Enter runs as a prompt or a shell escape. So a call ends at the first
+        // Enter/Escape; the voice reads the new state with mux_status and calls again.
+        int end = plan.FindIndex(k => k.Key is ConsoleKey.Enter or ConsoleKey.Escape);
+        int dropped = end >= 0 ? plan.Count - end - 1 : 0;
+        if (end >= 0) plan = plan.GetRange(0, end + 1);
         foreach (var k in plan)
             if (!SendKey(k)) return "Could not reach the panel (the terminal UI is not taking input).";
-        return $"Pressed {plan.Count} key(s). Call mux_status to see the panel now.";
+        return dropped > 0
+            ? $"Pressed {plan.Count} key(s), up to the first enter/escape; {dropped} key(s) after it were not sent. Call mux_status, then send the rest if the same panel is still open."
+            : $"Pressed {plan.Count} key(s). Call mux_status to see the panel now.";
     }
 
     /// <summary>Key names (and <c>type:</c> text) as console keys; <paramref name="error"/> names the first unknown key.</summary>
