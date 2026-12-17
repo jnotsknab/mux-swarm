@@ -132,15 +132,20 @@ internal sealed class PuppetSession : IDisposable
         }
     }
 
-    /// <summary>The model now has <paramref name="shot"/> (taken with <see cref="Peek"/>): it becomes the guard baseline.
-    /// Returns the element view for it (empty when the host has no UI tree).</summary>
-    public string Saw(PuppetShot shot, PuppetWindow front)
+    /// <summary>The element view of the window in front as text, without moving the guard baseline (empty when the host
+    /// has no UI tree). For context-only frames.</summary>
+    public string ElementsText()
+    {
+        lock (_lock) return ReadElements(out _) is { } now ? PuppetUi.List(now, Frame) : "";
+    }
+
+    /// <summary>The model now plans on <paramref name="shot"/> (taken with <see cref="Peek"/>): it becomes the guard baseline.</summary>
+    public void Saw(PuppetShot shot, PuppetWindow front)
     {
         lock (_lock)
         {
             _last = shot;
             _lastForeground = front;
-            return ReadElements(out _) is { } now ? PuppetUi.List(now, Frame) : "";
         }
     }
 

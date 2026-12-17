@@ -48,7 +48,7 @@ public sealed class PuppetLiveTests
         Assert.Contains("window in front changed", refused.Steps[0].Message);
         Assert.Empty(host.Performed);
 
-        session.Saw(shot, front);                                     // now it was sent: the model has the dialog
+        session.Saw(shot, front);                                     // now a reply is planned on it: the model has the dialog
         var ok = session.ActBatch([new PuppetAction(PuppetActionKind.Type) { Text = "name" }]);
         Assert.True(ok.Steps[0].Done);
     }
@@ -103,6 +103,39 @@ public sealed class PuppetLiveTests
         await run.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.True(live.Completed);
         Assert.Equal("Clicked it.", live.Outcome);
+    }
+
+    [Fact]
+    public async Task Run_ABackgroundFrame_DoesNotLetAnOlderReplyActOnANewWindow()
+    {
+        // The reply was requested on the Notepad frame. A dialog then takes focus and the watcher sends a background
+        // frame of it; that reply cannot see it, so its act must be refused as stale (not typed into the dialog).
+        var (srv, rt) = await Connect();
+        await using var _s = srv;
+        await using var _r = rt;
+        var host = new FakePuppetHost();
+        using var session = Session(host);
+        var live = new PuppetLive(rt, session, _ => { });
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var run = live.RunAsync("type the note", fps: 10, TimeSpan.FromSeconds(30), cts.Token);
+        srv.Expect("response.create");
+
+        host.Front = new PuppetWindow(2, 200, "Save As");
+        lock (host.Boxes) host.Boxes.Add((0, 0, 50, 50, 0, 0, 255));   // the screen changed: a background frame goes out
+        var bg = srv.Expect("conversation.item.create");
+        Assert.Contains("input_image", bg);
+
+        await srv.SendAsync(JsonSerializer.Serialize(new
+        {
+            type = "response.function_call_arguments.done", call_id = "c1", name = "act",
+            arguments = JsonSerializer.Serialize(new { actions = new object[] { new { type = "type", text = "secret" } } }),
+        }));
+        string output;
+        do output = srv.Expect("conversation.item.create"); while (!output.Contains("\"call_id\":\"c1\""));
+        Assert.Contains("window in front changed", output);
+        Assert.Empty(host.Performed);
+        cts.Cancel();
+        try { await run.WaitAsync(TimeSpan.FromSeconds(10)); } catch (OperationCanceledException) { }
     }
 
     [Fact]

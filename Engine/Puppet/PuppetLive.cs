@@ -205,15 +205,18 @@ internal sealed class PuppetLive
         await _sendGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            // Peek: a frame that is not sent must not become the stale-target baseline (the model never saw it).
+            // Peek: only a forced frame (sent right before a response.create, so the reply that acts is planned on it)
+            // becomes the stale-target baseline. Background frames are context only: a reply already running cannot see
+            // them, so a window change they show must still make that reply's act refuse (stale target).
             var (shot, front) = _session.Peek();
             if (!force && PuppetImage.Changed(_lastSent, shot.Pixels) is null) return;
             _lastSent = shot.Pixels;
-            var elements = _session.Saw(shot, front);
+            var elements = _session.ElementsText();
             string id = $"puppet_frame_{++_frameNo}";
             string label = string.Join("\n", new[] { text, $"Screenshot {_frameNo} ({shot.Frame.FrameWidth}x{shot.Frame.FrameHeight}).", elements }
                 .Where(s => !string.IsNullOrEmpty(s)));
             await _rt.SendAsync(FrameItem(id, shot.Image, label), ct).ConfigureAwait(false);
+            if (force) _session.Saw(shot, front);   // after a successful send only: a failed send leaves the baseline alone
             _frameItems.Enqueue(id);
             while (_frameItems.Count > KeepFrames)
                 await _rt.SendAsync(DeleteItem(_frameItems.Dequeue()), ct).ConfigureAwait(false);
