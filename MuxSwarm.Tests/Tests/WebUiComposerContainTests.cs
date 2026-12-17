@@ -17,7 +17,7 @@ public class WebUiComposerContainTests
     [Fact]
     public void Controls_WrapInsideTheComposer()
     {
-        Assert.Contains("html[data-mux-style=\"broadsheet\"] .input-area .btn-group { align-self: stretch; flex-wrap: wrap; min-width: 0; row-gap: 6px; }", Html);
+        Assert.Contains("html[data-mux-style=\"gazette\"] .input-area .btn-group { align-self: stretch; flex-wrap: wrap; min-width: 0; row-gap: 6px; }", Html);
         Assert.Contains(".input-area .btn-group { align-self: flex-end; flex-wrap: wrap; justify-content: flex-end; min-width: 0; max-width: 100%; }", Html);
         Assert.Contains("body.mux-ws-docked .input-area, body.mux-rail-open.mux-ws-docked .input-area { flex-direction: column; align-items: stretch; }", Html);
     }

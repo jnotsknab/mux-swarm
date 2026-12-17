@@ -2027,23 +2027,28 @@ tab is gone; the rail is the one sessions list; the resumed session is highlight
 **viewer** over the transcript (the saved conversation, with Resume / Copy ID / Download; Esc closes); Resume or a
 double-click sends `/resume <id>`, and the page then redraws that session's last 200 messages above a "Resumed" divider
 (client-side from the session file; the engine already restores the context). Hover pins or copies the ID, **+ New** sends
-`/agent`. Drag its right edge to resize (220-520px). It starts open on wide screens and remembers your choice (toggle next
-to the wordmark). In an agent session the composer shows an **Effort** chip (sends `/effort <level>`) once the session has
+`/agent`. Drag its right edge to resize (220-520px). It starts open on every layout wider than a phone (640px) and
+remembers your choice (toggle next to the wordmark). With no session yet the landing page offers a **New session** button
+(same as **+ New**). In an agent session the composer shows an **Effort** chip (sends `/effort <level>`) once the session has
 run a turn, a **context gauge** (tokens until auto-compact, from `/api/status`) with a **Compact now** action, and an
 **Actions** menu (Compact, Undo, Retry, Copy last reply, Wipe with a confirm). The chevron at the left of the controls
 collapses the composer to a slim bar (`/` or Ctrl+Shift+Space reopens it; it also reopens when the agent asks a question).
 
-**Default theme: Broadsheet.** New installs (and Settings > Reset) open in Broadsheet: a 760px centered reading column,
+**Default theme: Gazette.** New installs (and Settings > Reset) open in Gazette: a 760px centered reading column,
 the bundled Newsreader serif for all text (`--font-serif`; change it under Settings > Typography > Reading font; code,
 diffs and tool output stay monospace), square 3px corners and hairline rules, and a stacked composer (full-width input,
 controls below), with Paper (light) and Ink (dark) variants that follow the system scheme. Every other built-in preset
-uses the same layout with its own palette (Matrix keeps monospace type): the rules key on `html[data-mux-style="broadsheet"]`,
+uses the same layout with its own palette (Matrix keeps monospace type): the rules key on `html[data-mux-style="gazette"]`,
 which the web UI sets for built-ins. **Classic** (id `zinc`, so a saved choice keeps working) and extension themes keep the
-original layout (`data-mux-style="classic"`). A theme already picked in the browser is kept.
+original layout (`data-mux-style="classic"`). A theme already picked in the browser is kept; the old id `broadsheet` (the
+earlier name of Gazette) still loads as Gazette.
+
+**Hide status updates** (Settings, on by default) hides background status chatter (success, info, debug and step rows).
+Errors and warnings always show, and every reply to a `/command` you type shows until the next prompt.
 
 **Hooks** (stable contract; class names are not): `data-mux="header | header-actions | transcript |
 msg-user | msg-agent | prose | tool | event | thinking | composer | composer-input | composer-actions |
-splash | splash-title | splash-tip | sidebar | titlebar-slot"`. The root element carries
+splash | splash-title | splash-tip | splash-cta | sidebar | titlebar-slot"`. The root element carries
 `data-mux-theme="<id>"`, `data-mux-scheme="light|dark"` and, inside a desktop shell, `data-mux-host`.
 
 ### Extension processes
