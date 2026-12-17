@@ -35,6 +35,25 @@ public sealed class PuppetLiveTests
     }
 
     [Fact]
+    public void Peek_DoesNotMoveTheStaleGuardBaseline_UntilTheFrameIsSent()
+    {
+        // The live watcher peeks every 1/fps s; a frame it does not send must not become "what the model saw".
+        var host = new FakePuppetHost();
+        using var session = Session(host);
+        session.Capture();                                            // the model saw Notepad
+        host.Front = new PuppetWindow(2, 200, "Save As");             // a dialog takes focus
+        var (shot, front) = session.Peek();                           // background frame, not sent (yet)
+        var refused = session.ActBatch([new PuppetAction(PuppetActionKind.Type) { Text = "secret plan" }]);
+        Assert.False(refused.Steps[0].Done);
+        Assert.Contains("window in front changed", refused.Steps[0].Message);
+        Assert.Empty(host.Performed);
+
+        session.Saw(shot, front);                                     // now it was sent: the model has the dialog
+        var ok = session.ActBatch([new PuppetAction(PuppetActionKind.Type) { Text = "name" }]);
+        Assert.True(ok.Steps[0].Done);
+    }
+
+    [Fact]
     public void FrameItem_AndDelete_Shapes()
     {
         using var d = JsonDocument.Parse(PuppetLive.FrameItem("puppet_frame_3", [1, 2], "hello"));

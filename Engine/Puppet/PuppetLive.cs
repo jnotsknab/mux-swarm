@@ -205,9 +205,11 @@ internal sealed class PuppetLive
         await _sendGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var (shot, elements) = _session.CaptureWithElements();
+            // Peek: a frame that is not sent must not become the stale-target baseline (the model never saw it).
+            var (shot, front) = _session.Peek();
             if (!force && PuppetImage.Changed(_lastSent, shot.Pixels) is null) return;
             _lastSent = shot.Pixels;
+            var elements = _session.Saw(shot, front);
             string id = $"puppet_frame_{++_frameNo}";
             string label = string.Join("\n", new[] { text, $"Screenshot {_frameNo} ({shot.Frame.FrameWidth}x{shot.Frame.FrameHeight}).", elements }
                 .Where(s => !string.IsNullOrEmpty(s)));
