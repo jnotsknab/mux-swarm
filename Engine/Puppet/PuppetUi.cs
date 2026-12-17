@@ -49,8 +49,10 @@ internal static class PuppetUi
     public static string Diff(IReadOnlyList<PuppetElement>? before, IReadOnlyList<PuppetElement> after, PuppetFrame frame)
     {
         if (before is null) return "";
-        var b = before.ToDictionary(Key, e => e);
-        var a = after.ToDictionary(Key, e => e);
+        // Keyed by id: Assign keeps ids stable for the same element and unique per snapshot, while the role/name/position
+        // key can repeat (two unnamed buttons in the same 8 px cell) and would make ToDictionary throw after the input ran.
+        var b = before.GroupBy(e => e.Id).ToDictionary(g => g.Key, g => g.First());
+        var a = after.GroupBy(e => e.Id).ToDictionary(g => g.Key, g => g.First());
         var lines = new List<string>();
         foreach (var (k, e) in a)
         {

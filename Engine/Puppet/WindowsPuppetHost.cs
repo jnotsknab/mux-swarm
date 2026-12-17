@@ -41,6 +41,7 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
         _loop.Start();
         _ready.Wait(TimeSpan.FromSeconds(5));
         if (_startError != null) throw new InvalidOperationException(_startError);
+        StartTreeThread();
     }
 
     public event Action? StopRequested;
@@ -250,23 +251,41 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
     private readonly WindowsUiTree _tree = new();
     private readonly object _treeLock = new();
 
-    /// <summary>UI Automation elements of the window in front (read on the STA message-loop thread; empty on timeout).</summary>
+    /// <summary>
+    /// UI Automation elements of the window in front, or empty on timeout. Read on a dedicated STA thread, never on the
+    /// message loop: a slow cross-process UIA call must not hold up the stop hotkey or the low-level input hooks (Windows
+    /// drops hooks that keep timing out, and then user input would no longer pause Puppet).
+    /// </summary>
     public IReadOnlyList<PuppetElement> Elements()
     {
         var hwnd = Win32.GetForegroundWindow();
         if (hwnd == IntPtr.Zero) return [];
         lock (_treeLock)
         {
-            if (_loopThreadId == 0) return [];
+            if (_treeBusy is { IsCompleted: false }) return [];   // the last read is still stuck in UIA: skip, do not queue up
             var done = new TaskCompletionSource<IReadOnlyList<PuppetElement>>(TaskCreationOptions.RunContinuationsAsynchronously);
-            Volatile.Write(ref _treeWork, () => { try { done.TrySetResult(_tree.Read(hwnd)); } catch (Exception ex) { done.TrySetException(ex); } });
-            Win32.PostThreadMessage(_loopThreadId, Win32.WM_APP_TREE, IntPtr.Zero, IntPtr.Zero);
+            _treeBusy = done.Task;
+            _treeQueue.Add(() => { try { done.TrySetResult(_tree.Read(hwnd)); } catch (Exception ex) { done.TrySetException(ex); } });
             try { return done.Task.Wait(WindowsUiTree.Budget + TimeSpan.FromMilliseconds(500)) ? done.Task.Result : []; }
             catch { return []; }
         }
     }
 
-    private Action? _treeWork;   // read/cleared with Interlocked on the loop thread
+    private readonly System.Collections.Concurrent.BlockingCollection<Action> _treeQueue = new();
+    private Task? _treeBusy;
+    private Thread? _treeThread;
+
+    /// <summary>The UIA reader thread: STA, owns the COM objects, runs reads one at a time until the host is disposed.</summary>
+    private void StartTreeThread()
+    {
+        _treeThread = new Thread(() => { foreach (var work in _treeQueue.GetConsumingEnumerable()) work(); })
+            { IsBackground = true, Name = "mux-puppet-uia" };
+        _treeThread.SetApartmentState(ApartmentState.STA);
+        _treeThread.Start();
+    }
+
+    /// <summary>The thread UIA reads run on (tests check it is not the hotkey/hook loop).</summary>
+    internal int TreeThreadId => _treeThread?.ManagedThreadId ?? 0;
 
     public long MsSinceUserInput() => Environment.TickCount64 - Interlocked.Read(ref _lastUserInputTick);
 
@@ -332,7 +351,6 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
         {
             if (msg.message == Win32.WM_HOTKEY) { try { StopRequested?.Invoke(); } catch { } continue; }
             if (msg.message == Win32.WM_APP_BORDER) { ApplyBorders(); continue; }
-            if (msg.message == Win32.WM_APP_TREE) { Interlocked.Exchange(ref _treeWork, null)?.Invoke(); continue; }
             Win32.TranslateMessage(ref msg);
             Win32.DispatchMessage(ref msg);
         }
@@ -394,6 +412,7 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
         if (_loopThreadId != 0) Win32.PostThreadMessage(_loopThreadId, Win32.WM_QUIT, IntPtr.Zero, IntPtr.Zero);
         _loop.Join(TimeSpan.FromSeconds(2));
         _ready.Dispose();
+        _treeQueue.CompleteAdding();   // the UIA thread ends after its current read (background thread, never blocks exit)
     }
 }
 
@@ -428,7 +447,7 @@ internal static class Win32
     public const uint KEYEVENTF_EXTENDEDKEY = 0x0001, KEYEVENTF_KEYUP = 0x0002, KEYEVENTF_UNICODE = 0x0004;
     public const ushort VK_RETURN = 0x0D, VK_SHIFT = 0x10, VK_CONTROL = 0x11, VK_MENU = 0x12, VK_LWIN = 0x5B;
     public const uint MOD_ALT = 0x1, MOD_CONTROL = 0x2, MOD_SHIFT = 0x4, MOD_WIN = 0x8, MOD_NOREPEAT = 0x4000;
-    public const uint WM_QUIT = 0x0012, WM_HOTKEY = 0x0312, WM_APP_BORDER = 0x8001, WM_APP_TREE = 0x8002;
+    public const uint WM_QUIT = 0x0012, WM_HOTKEY = 0x0312, WM_APP_BORDER = 0x8001;
     public const int WH_KEYBOARD_LL = 13, WH_MOUSE_LL = 14;
     public const uint LLKHF_INJECTED = 0x10, LLMHF_INJECTED = 0x01;
     public const int SM_XVIRTUALSCREEN = 76, SM_YVIRTUALSCREEN = 77, SM_CXVIRTUALSCREEN = 78, SM_CYVIRTUALSCREEN = 79;
