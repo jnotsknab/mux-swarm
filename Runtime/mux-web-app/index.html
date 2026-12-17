@@ -3257,7 +3257,10 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
     if (!isRecording && _canStream() && !_streamUnavailable) {
       try { _voiceBusy = true; await startDictation(); return; }
       catch (e) {
-        if (mode !== 'host') {
+        // A refused mic is final; anything else (e.g. a browser that cannot mix the mic's sample rate into an
+        // AudioContext) falls back to record-then-transcribe where that path exists.
+        const denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
+        if (denied || (mode !== 'host' && !window.MediaRecorder)) {
           showToast('Voice: ' + (e && e.message ? e.message : e), 'error');
           return;
         }

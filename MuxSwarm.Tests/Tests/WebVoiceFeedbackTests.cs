@@ -62,4 +62,17 @@ public class WebVoiceFeedbackTests
         Assert.Contains("hv.take()", host);
         Assert.Contains("makePhraseSegmenter(", host);
     }
+
+    [Fact]
+    public void Dictation_FailedLiveStart_FallsBackToTheRecorder_UnlessTheMicWasRefused()
+    {
+        var html = Html();
+        var click = html[html.IndexOf("micBtn.addEventListener('click'", StringComparison.Ordinal)..];
+        int a = click.IndexOf("await startDictation()", StringComparison.Ordinal);
+        var fallback = click[a..click.IndexOf("await startCapture()", a, StringComparison.Ordinal)];
+        Assert.Contains("NotAllowedError", fallback);        // a refused mic stays an error
+        Assert.Contains("window.MediaRecorder", fallback);   // server mode only falls back when the recorder exists
+        Assert.Contains("_streamUnavailable = true", fallback);
+        Assert.DoesNotContain("if (mode !== 'host') {", fallback);   // the old server-mode dead end
+    }
 }
