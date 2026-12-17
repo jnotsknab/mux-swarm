@@ -15,6 +15,7 @@ public sealed class PuppetStepTests : IDisposable
     private readonly Func<PuppetConfig, IPuppetHost>? _override = PuppetHosts.Override;
     private readonly Func<string, bool> _ask = PuppetCommand.Ask;
     private readonly Action<AppConfig> _save = PuppetCommand.Save;
+    private readonly Func<bool> _human = PuppetCommand.HumanPresent;
     private readonly FakePuppetHost _host = new();
     private int _saves;
 
@@ -23,6 +24,7 @@ public sealed class PuppetStepTests : IDisposable
         PuppetHosts.Override = _ => _host;
         PuppetCommand.Ask = _ => true;
         PuppetCommand.Save = _ => _saves++;
+        PuppetCommand.HumanPresent = () => true;
     }
 
     public void Dispose()
@@ -31,6 +33,20 @@ public sealed class PuppetStepTests : IDisposable
         PuppetHosts.Override = _override;
         PuppetCommand.Ask = _ask;
         PuppetCommand.Save = _save;
+        PuppetCommand.HumanPresent = _human;
+    }
+
+    [Fact]
+    public void Command_NeverTurnsOnWithoutSomeoneAtTheTerminal_EvenAfterConsent()
+    {
+        // serve / bridges / ACP / daemon: already consented locally, but nobody is at the desk to pause or stop it.
+        PuppetCommand.HumanPresent = () => false;
+        var cfg = new AppConfig { Puppet = { Consented = true } };
+        Assert.Contains("only turns on from the terminal", PuppetCommand.Run("/puppet", cfg));
+        Assert.Contains("only turns on from the terminal", PuppetCommand.Run("/puppet live", cfg));
+        Assert.False(PuppetCommand.IsActive);
+        Assert.Empty(PuppetCommand.Tools());
+        Assert.False(_host.Disposed);   // never even created a session on the host
     }
 
     private static JsonElement J(string json) => JsonDocument.Parse(json).RootElement.Clone();

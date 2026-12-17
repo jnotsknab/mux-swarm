@@ -23,6 +23,11 @@ internal static class PuppetCommand
     /// <summary>True while Puppet is on in live mode (the lead also gets <c>puppet_live</c>).</summary>
     internal static bool IsLive => _live && IsActive;
 
+    /// <summary>Test seam: true when a person is at this terminal (not --serve/--stdio, ACP, a bridge, the daemon or a
+    /// sub-agent lane). Puppet only turns on then: its safety (user input pauses it, the stop hotkey, Esc) needs someone
+    /// at the desk, so a remote session can never start desktop control.</summary>
+    internal static Func<bool> HumanPresent = () => NativeTools.NativeToolSecurity.IsInteractive;
+
     /// <summary>Test seam: asks the user for the one-time consent. Default: the native confirm prompt (No by default).</summary>
     internal static Func<string, bool> Ask = q => NativeTools.NativeToolSecurity.IsInteractive && MuxConsole.Confirm(q, defaultValue: false);
 
@@ -142,6 +147,9 @@ internal static class PuppetCommand
         lock (Gate)
         {
             if (Session is not null) return "Puppet is already on. " + Status(cfg);
+            if (!HumanPresent())
+                return "Puppet only turns on from the terminal on this computer, with someone at the desk (not from the web UI, " +
+                       "a chat bridge, ACP or the daemon).";
             ReleaseStopped();   // a session stopped by the hotkey/Esc still holds its host (stop hotkey, hooks): free it first
             if (!cfg.Consented)
             {

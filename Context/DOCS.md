@@ -154,7 +154,9 @@ Controls background trigger loops. Requires `--daemon` flag to activate.
 Puppet is Mux's computer use: the agent sees the whole desktop (or one monitor) and operates the real mouse and
 keyboard. It is a toggle like `/ultra`: `/puppet` turns it on or off, and while it is on the agent is in control and
 decides itself when to use the desktop (just tell it what you want in the chat). There are no per-action prompts.
-The very first time ever, Mux asks once for consent (saved as `puppet.consented`).
+The very first time ever, Mux asks once for consent (saved as `puppet.consented`). Puppet only turns on from the
+terminal on this computer: `/puppet` sent from the web UI, a chat bridge, ACP or the daemon is refused, because its
+safety (your input pauses it, the stop hotkey, Esc) needs someone at the desk.
 
 While Puppet is on, the lead agent has two tools: `puppet_screenshot` (optionally zoomed into a region) and
 `puppet_act`, an ordered batch of up to 16 actions in the OpenAI/Anthropic computer-use vocabulary (`click`,
