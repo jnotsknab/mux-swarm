@@ -130,6 +130,24 @@ public sealed class SpeechLiveRelayTests : IAsyncLifetime
         Assert.Equal(WebSocketMessageType.Close, closeType);
     }
 
+    [Theory]
+    [InlineData("?aec=0", false)]
+    [InlineData("?aec=1", true)]
+    [InlineData("", true)]
+    public async Task Relay_WithoutEchoCancellation_GatesTheMicWhileMuxSpeaks(string query, bool expectMic)
+    {
+        using var browser = new ClientWebSocket();
+        await browser.ConnectAsync(new Uri(_relay + query), CancellationToken.None);
+        _provider.Expect("session.update");
+        var second = new byte[48000];
+        await _provider.SendAsync($$"""{"type":"response.output_audio.delta","item_id":"it","delta":"{{Convert.ToBase64String(second)}}"}""");
+        await ReceiveUntil(browser, (t, _) => t == WebSocketMessageType.Binary);   // Mux is speaking now
+        await browser.SendAsync(new byte[] { 7, 0, 7, 0 }, WebSocketMessageType.Binary, true, CancellationToken.None);
+        if (expectMic) _provider.Expect("input_audio_buffer.append", 3000);
+        else Assert.Throws<TimeoutException>(() => _provider.Expect("input_audio_buffer.append", 500));
+        await browser.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None);
+    }
+
     [Fact]
     public async Task Relay_PlainHttp_Is400()
     {
