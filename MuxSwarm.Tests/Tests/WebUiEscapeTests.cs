@@ -38,7 +38,8 @@ public class WebUiEscapeTests
         // esc() now encodes quotes, so JSON strings arrive delimited by &quot; and links stop before an encoded quote.
         Assert.Contains(".replace(/(&quot;(\\\\u[a-zA-Z0-9]{4}|\\\\[^u]|(?!&quot;)[^\\\\])*?&quot;(\\s*:)?", Html);
         Assert.Contains("if (/^&quot;/.test(match)) cls = /:$/.test(match) ? 'json-key' : 'json-string';", Html);
-        Assert.Contains("s = s.replace(/(^|[^\"'=;])(https?:\\/\\/(?:(?!&quot;|&#39;)[^\\s<])+)/g,", Html);
+        // <https://...> (encoded &lt; ... &gt;) still links, without the closing &gt;.
+        Assert.Contains("s = s.replace(/(^|&lt;|[^\"';])(https?:\\/\\/(?:(?!&quot;|&#39;|&gt;)[^\\s<])+)/g,", Html);
     }
 
     [Fact]

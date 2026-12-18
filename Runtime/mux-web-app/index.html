@@ -5648,7 +5648,7 @@ const icons = {
     s = s.replace(/(^|[^\w])_([^_]+)_(?=[^\w]|$)/g, '$1<em>$2</em>');
     // 3. Links.
     s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2" target="_blank" style="color:var(--blue);text-decoration:none;border-bottom:1px dotted var(--blue)">$1</a>');
-    s = s.replace(/(^|[^"'=;])(https?:\/\/(?:(?!&quot;|&#39;)[^\s<])+)/g, '$1<a href="$2" target="_blank" style="color:var(--blue);text-decoration:none;border-bottom:1px dotted var(--blue)">$2</a>');
+    s = s.replace(/(^|&lt;|[^"';])(https?:\/\/(?:(?!&quot;|&#39;|&gt;)[^\s<])+)/g, '$1<a href="$2" target="_blank" style="color:var(--blue);text-decoration:none;border-bottom:1px dotted var(--blue)">$2</a>');
     // 4. Restore protected code spans as <code> (content is already esc()'d upstream).
     s = s.replace(/\u0000CODE(\d+)\u0000/g, function (_m, idx) {
       return '<code>' + _codeSpans[+idx] + '</code>';
@@ -5896,8 +5896,11 @@ const icons = {
       else if (e.key === 'Escape' && cancelBail) { e.preventDefault(); cancelBail(); }
     });
     output.appendChild(block); scrollToBottom(true);
-    // Focus the card (not a row) so the keys work at once without a stray Enter picking an option.
-    try { block.focus({ preventScroll: true }); } catch (_) {}
+    // Focus the card (not a row) so the keys work at once without a stray Enter picking an option. Never take focus
+    // from a field the user is typing in (the composer while the agent works): a digit there must stay text.
+    const ae = document.activeElement;
+    const typing = ae && (ae.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName));
+    if (!typing) { try { block.focus({ preventScroll: true }); } catch (_) {} }
   }
 
   function renderTable(ev) {

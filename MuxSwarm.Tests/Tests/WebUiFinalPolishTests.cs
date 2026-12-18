@@ -67,6 +67,9 @@ public class WebUiFinalPolishTests
         Assert.Contains("sendRaw(String(i + 1));", sel);
         Assert.Contains("sendRaw(picked.length ? picked.join(',') + ',=' + v : '=' + v);", sel);
         Assert.Contains("cancelBail = () => { sendRaw('cancel'); done('cancelled'); };", sel);
+        // The card never takes focus from a field the user is typing in, so a typed digit stays text.
+        Assert.Contains("const typing = ae && (ae.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName));", sel);
+        Assert.Contains("if (!typing) { try { block.focus({ preventScroll: true }); } catch (_) {} }", sel);
     }
 
     [Fact]
