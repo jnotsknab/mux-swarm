@@ -4612,9 +4612,9 @@ const icons = {
           let addCount = 0, subCount = 0;
 
           if (isJson) {
-             const highlighted = esc(jsonStr).replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g, function (match) {
+             /* esc() encodes quotes, so JSON strings arrive delimited by &quot;. */ const highlighted = esc(jsonStr).replace(/(&quot;(\\u[a-zA-Z0-9]{4}|\\[^u]|(?!&quot;)[^\\])*?&quot;(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g, function (match) {
                 let cls = 'json-number';
-                if (/^"/.test(match)) cls = /:$/.test(match) ? 'json-key' : 'json-string';
+                if (/^&quot;/.test(match)) cls = /:$/.test(match) ? 'json-key' : 'json-string';
                 else if (/true|false|null/.test(match)) cls = 'json-boolean';
                 return '<span class="' + cls + '">' + match + '</span>';
              });
@@ -5511,9 +5511,10 @@ const icons = {
   }
   try { window.__muxScrollToBottom = scrollToBottom; } catch (_) {} // test/debug hook
 
-  function esc(s) { const el = document.createElement('span'); el.textContent = s; return el.innerHTML; }
-  // For attribute values: esc() leaves " and ' as they are (text nodes do not escape quotes).
-  function escAttr(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+  // HTML-escape for text AND attribute values: & < > and both quotes. Text-node serialization alone leaves
+  // quotes as they are, so a value with a quote used to break out of attr="..." sites built with esc().
+  function esc(s) { const el = document.createElement('span'); el.textContent = s; return el.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+  const escAttr = esc;
 
   function renderMarkdown(raw) {
     let lines = esc(raw).split('\n');
@@ -5645,7 +5646,7 @@ const icons = {
     s = s.replace(/(^|[^\w])_([^_]+)_(?=[^\w]|$)/g, '$1<em>$2</em>');
     // 3. Links.
     s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2" target="_blank" style="color:var(--blue);text-decoration:none;border-bottom:1px dotted var(--blue)">$1</a>');
-    s = s.replace(/(^|[^"'])(https?:\/\/[^\s<]+)/g, '$1<a href="$2" target="_blank" style="color:var(--blue);text-decoration:none;border-bottom:1px dotted var(--blue)">$2</a>');
+    s = s.replace(/(^|[^"'=;])(https?:\/\/(?:(?!&quot;|&#39;)[^\s<])+)/g, '$1<a href="$2" target="_blank" style="color:var(--blue);text-decoration:none;border-bottom:1px dotted var(--blue)">$2</a>');
     // 4. Restore protected code spans as <code> (content is already esc()'d upstream).
     s = s.replace(/\u0000CODE(\d+)\u0000/g, function (_m, idx) {
       return '<code>' + _codeSpans[+idx] + '</code>';
@@ -5707,7 +5708,6 @@ const icons = {
       if (!target) for (const k of Object.keys(parsedArgs)) { if (typeof parsedArgs[k] === 'string' && parsedArgs[k].trim()) { target = toolTarget(k, parsedArgs[k]); break; } }
     }
     if (!target && !rule) target = words.slice(1).join(' ');
-    // escAttr, not esc: esc leaves quotes as they are, and the target (a raw command line) goes into an attribute.
     return '<span class="tr-verb">' + esc(verb) + '</span>' + (target ? ' <span class="tr-target" title="' + escAttr(target) + '">' + esc(target) + '</span>' : '');
   }
   // The text of a tool result (MCP envelopes unwrapped), for the row's stat.
@@ -12860,7 +12860,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
         if (active && active.id === n.id) tags.push('<span class="mng-li-tag" style="background:rgba(var(--green-rgb),0.2);color:var(--green)">active</span>');
         row.innerHTML =
           '<span class="mng-li-dot ' + (n.status || 'unknown') + '"></span>' +
-          '<span class="mng-li-name" title="' + (n.url || '') + '">' + (n.label || n.url || 'Node') + '</span>' +
+          '<span class="mng-li-name" title="' + window.escHtml(n.url || '') + '">' + window.escHtml(n.label || n.url || 'Node') + '</span>' +
           tags.join('');
         row.addEventListener('click', () => { Canvas.setSelected(n.id); bindFormFor(n.id); });
         listEl.appendChild(row);

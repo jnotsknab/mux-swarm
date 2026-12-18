@@ -74,9 +74,8 @@ public class WebUiReadingPolishTests
     {
         // A command line with a quote must not break out of title="..." (esc() leaves quotes unescaped).
         Assert.Contains("' <span class=\"tr-target\" title=\"' + escAttr(target) + '\">' + esc(target) + '</span>'", Fn("friendlyToolName"));
-        var a = Fn("escAttr");
-        Assert.Contains("'\"': '&quot;'", a);
-        Assert.Contains("\"'\": '&#39;'", a);
+        Assert.Contains("const escAttr = esc;", Html);
+        Assert.Contains(".replace(/\"/g, '&quot;').replace(/'/g, '&#39;'); }", Fn("esc"));
     }
 
     [Fact]
