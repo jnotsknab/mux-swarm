@@ -236,7 +236,7 @@ internal static class ServeThreads
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
 
-            var thread = new ThreadInfo(id, agent ?? SingleAgentOrchestrator.AgentDef?.Name ?? "", port, token, DateTime.UtcNow)
+            var thread = new ThreadInfo(id, agent ?? ServeMode.ActiveSingleAgent(App.SwarmConfig).Agent ?? "", port, token, DateTime.UtcNow)
             {
                 Process = process,
             };

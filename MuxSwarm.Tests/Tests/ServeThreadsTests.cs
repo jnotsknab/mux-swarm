@@ -343,7 +343,7 @@ public sealed class ServeThreadsTests : IAsyncLifetime
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ServeThreads.StartAsync(null, cts.Token));
             var started = ChildPids().Except(before).ToList();
             await Task.Delay(500);
-            Assert.Empty(started.Where(Alive));
+            Assert.DoesNotContain(started, Alive);
             Assert.Empty(ServeThreads.List());
         }
         finally
@@ -371,9 +371,36 @@ public sealed class ServeThreadsTests : IAsyncLifetime
         Assert.Contains("ProcessCleanup.BeforeShutdown += StopAll;", src);
         var pc = File.ReadAllText(Path.Combine(RepoRoot(), "Engine", "ProcessCleanup.cs"));
         int start = pc.IndexOf("public void Shutdown()", StringComparison.Ordinal);
-        int hook = pc.IndexOf("before?.Invoke()", start, StringComparison.Ordinal);
+        int hook = pc.IndexOf("RunBeforeStopHook();", start, StringComparison.Ordinal);
         int kill = pc.IndexOf("Process.GetProcessById(pid)", start, StringComparison.Ordinal);
         Assert.True(start > 0 && hook > start && kill > hook, "the before-stop hook must run before tracked PIDs are killed");
+    }
+
+    [Fact]
+    public void Dispose_RunsTheThreadStopHook()
+    {
+        // Review round 2: /exit goes through ProcessCleanup.Dispose(), which marked itself disposed before calling
+        // Shutdown(), so the hook (thread children, whole trees) never ran. A bare instance (no job handle, no
+        // tracked PIDs) is disposed here so the real one, which owns the test host's kill-on-close job, is untouched.
+        var pc = (ProcessCleanup)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(ProcessCleanup));
+        const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        typeof(ProcessCleanup).GetField("_trackedPids", F)!.SetValue(pc, new List<int>());
+        typeof(ProcessCleanup).GetField("_pidLock", F)!.SetValue(pc, new Lock());
+        var prev = ProcessCleanup.BeforeShutdown;
+        int ran = 0;
+        ProcessCleanup.BeforeShutdown = () => ran++;
+        var prevStdio = MuxConsole.StdioMode;
+        try
+        {
+            MuxConsole.StdioMode = true;
+            pc.Dispose();
+            Assert.Equal(1, ran);
+        }
+        finally
+        {
+            ProcessCleanup.BeforeShutdown = prev;
+            MuxConsole.StdioMode = prevStdio;
+        }
     }
 
     [Fact]
