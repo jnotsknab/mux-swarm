@@ -64,6 +64,14 @@ internal class App
     private static CancellationTokenSource _cts = new();
     private static readonly Lock CtsLock = new();
     public static int ServePort;
+
+    /// <summary>Listen address from <c>--bind</c> for this process only (never saved to config); null = use <c>serveAddress</c>.</summary>
+    internal static string? ServeBindOverride;
+
+    /// <summary>The address <c>--serve</c> (and the telemetry dashboard) binds: <c>--bind</c> when given, else config <c>serveAddress</c>.</summary>
+    internal static string ServeBindAddress =>
+        string.IsNullOrWhiteSpace(ServeBindOverride) ? Config?.ServeAddress ?? "127.0.0.1" : ServeBindOverride;
+
     public static DaemonRunner? DaemonRunner;
 
     /// <summary>True from startup (when <c>--daemon</c> is requested and enabled) until
@@ -2160,6 +2168,17 @@ internal class App
                 case "--serve":
                     if (Common.TryNextUInt(args, ref i, out var sp)) ServePort = (int)sp;
                     else ServePort = 6723;
+                    break;
+                case "--bind":
+                    // Process-only listen address (e.g. a loopback-only child serve); config is untouched.
+                    var bindAddr = NextValue(args, ref i);
+                    if (!string.IsNullOrWhiteSpace(bindAddr) && !bindAddr.StartsWith("-", StringComparison.Ordinal))
+                        ServeBindOverride = bindAddr.Trim();
+                    else
+                    {
+                        if (bindAddr != null) i--;
+                        MuxConsole.WriteWarning("--bind requires an address (e.g. --bind 127.0.0.1)");
+                    }
                     break;
                 case "--telemetry":
                     // Standalone telemetry dashboard (parity with /telemetry). Optional port.

@@ -185,6 +185,7 @@ public struct Help
         "  --delimiter <str>          Set multi-line input delimiter (e.g. --delimiter ---)",
         "  --watchdog                 Enable external watchdog (auto-restart on crash)",
         "  --serve <port>             Start embedded web UI (default 6723)",
+        "  --bind <addr>              Listen address for --serve/--telemetry this run (overrides serveAddress; not saved)",
         "  --selftest [checks]        Run built-in end-to-end checks and exit (CI harness; e.g. proxy)",
         "  --telemetry [port]         Start the telemetry dashboard (default 6725; token/cost metrics, all-time)",
         "  --daemon                   Start daemon mode (file watch, cron, status, webhook triggers from config.json)",

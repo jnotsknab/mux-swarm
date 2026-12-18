@@ -553,7 +553,7 @@ public sealed class DaemonRunner : IAsyncDisposable
 
                     // Defaults a bridge needs to reach /ws: the address serve actually bound (not always localhost)
                     // and, when serve.auth is on, the token. A trigger's own env (merged below) wins.
-                    BridgeEnvDefaults(psi.EnvironmentVariables, App.Config.ServeAddress, App.ServePort, App.Config.Serve?.Auth);
+                    BridgeEnvDefaults(psi.EnvironmentVariables, App.ServeBindAddress, App.ServePort, App.Config.Serve?.Auth);
 
                     // Merge env vars from trigger
                     if (trigger.Env is { Count: > 0 })
