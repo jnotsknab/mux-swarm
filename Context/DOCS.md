@@ -2243,7 +2243,10 @@ Combine with `--daemon` for background triggers alongside the web UI. Combine wi
 Several agent sessions at once, like running several TUIs side by side. The sessions rail's **Threads** list shows
 **Main** (this serve's own session) and every thread; **+ New thread** picks an agent and starts one; selecting a row
 switches instantly (each open thread keeps its own transcript); the stop button ends the thread's session the normal
-way (it is saved and shows under Sessions) and stops its process. The desktop app works the same way.
+way (it is saved and shows under Sessions) and stops its process. Double-click a thread's name (or its pencil) to
+rename it: Enter or leaving the field saves, Escape cancels; the name is kept by the serve, so it survives a reload.
+Each row's ring shows its state: plain = idle, a turning amber arc = working, solid amber = waiting for your answer,
+red = error. The desktop app works the same way.
 
 - **A thread is its own Mux process**: a child `MuxSwarm --serve <port> --bind 127.0.0.1` on the same config files and
   workspace, booted into an agent session. It starts its own MCP servers, so each thread costs about as much memory as
@@ -2256,7 +2259,8 @@ way (it is saved and shows under Sessions) and stops its process. The desktop ap
   dashboard. They are stopped by their own PID (never by name) when stopped from the list or when the serve exits.
 - **Shared state** is the same as several TUIs on one install: `/set` and `/setmodel` write the shared config files
   (last write wins), memory files and the knowledge graph have several writers, and all threads share the provider proxy.
-- Cap: `serve.threads.max` (default 4, `0` = off). API: `GET/POST/DELETE /api/threads` (see `docs/serve-api.md`).
+- Cap: `serve.threads.max` (default 4, `0` = off). API: `GET/POST /api/threads`, `PATCH/DELETE /api/threads/<id>`
+  (see `docs/serve-api.md`).
 
 ### In-app editor & auth
 
