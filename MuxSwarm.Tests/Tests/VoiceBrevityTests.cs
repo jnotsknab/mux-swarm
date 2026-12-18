@@ -74,6 +74,47 @@ public class VoiceBrevityTests
     }
 
     [Theory]
+    [InlineData("## Summary\n\nThe build passed on all platforms. Two tests were retried.", "The build passed on all platforms.")]
+    [InlineData("Here's what I found:\n\n- Three files changed\n- Tests pass", "Three files changed")]
+    [InlineData("# Result\nFixed the parser bug.\n## Details\nIt was an off-by-one.", "Fixed the parser bug.")]
+    [InlineData("## Summary", "Summary")]   // nothing but a heading: it is all there is
+    public void AnswerForVoice_GistIsTheResult_NotAHeadingOrLeadIn(string answer, string gist)
+    {
+        var j = Parse(LiveSpeechSession.AnswerForVoice(answer, "ok"));
+        Assert.Equal(gist, j.GetProperty("gist").GetString());
+        Assert.DoesNotContain(j.GetProperty("facts").EnumerateArray().Select(f => f.GetString()), f => f == "Summary" || f == "Details" || f!.EndsWith(':'));
+    }
+
+    [Fact]
+    public void AnswerForVoice_ListOnlyAfterALeadIn_FactsAreTheRest()
+    {
+        var j = Parse(LiveSpeechSession.AnswerForVoice("Here's what I found:\n- Three files changed\n- Tests pass\n- Docs updated", "ok"));
+        Assert.Equal(["Tests pass", "Docs updated"], j.GetProperty("facts").EnumerateArray().Select(f => f.GetString()!).ToArray());
+    }
+
+    [Theory]
+    [InlineData("Сборка прошла успешно на всех платформах. Тесты Windows заняли четыре минуты. Тесты Linux заняли три минуты. Документация обновлена.")]
+    [InlineData("构建在所有平台上都成功了。Windows 测试用了四分钟。Linux 测试用了三分钟。文档已更新。")]
+    [InlineData("L'agent a terminé: le build est passé. Les tests « flaky » ont été relancés. Les notes de version sont prêtes.")]
+    public void AnswerForVoice_NonEnglish_IsNotEscaped_AndKeepsFacts(string answer)
+    {
+        var text = LiveSpeechSession.AnswerForVoice(answer, "ok");
+        Assert.True(text.Length <= LiveSpeechSession.MaxAnswerChars, $"too long: {text.Length}");
+        Assert.DoesNotContain("\\u", text);                      // readable text, not \uXXXX escapes
+        var j = Parse(text);
+        Assert.True(j.GetProperty("facts").GetArrayLength() >= 2, text);
+        Assert.StartsWith(answer[..6], j.GetProperty("gist").GetString());
+        Assert.True(j.GetProperty("gist").GetString()!.Length < answer.Length);   // split into sentences, not the whole line
+    }
+
+    [Fact]
+    public void AnswerForVoice_LongNonAsciiGist_StaysUnderTheCap()
+    {
+        var text = LiveSpeechSession.AnswerForVoice(string.Join(" ", Enumerable.Repeat("Ошибка", 400)), "ok");
+        Assert.True(text.Length <= LiveSpeechSession.MaxAnswerChars, $"too long: {text.Length}");
+    }
+
+    [Theory]
     [InlineData("interrupted", "stopped")]
     [InlineData("timeout", "failed")]
     [InlineData("error", "failed")]

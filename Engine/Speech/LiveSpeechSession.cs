@@ -418,18 +418,35 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
                 outcome == "interrupted" ? "The task was stopped before it finished." : $"The task ended without an answer ({outcome}).",
                 [], more: outcome != "interrupted");
         var lines = SpokenLines(answer);
-        if (lines.Count == 0) return Shape("ok", "Mux finished but gave no text answer.", [], more: true);
-        var sentences = lines.SelectMany(Sentences).ToList();
-        string gist = Clip(sentences[0], 220);
+        // Headings ("## Summary") and lead-ins ("Here is what I found:") are labels, not results: the gist and the prose facts
+        // come from the content lines; labels are a fallback only when there is nothing else.
+        var content = lines.Where(l => !l.StartsWith(HeadingMark, StringComparison.Ordinal) && !IsLeadIn(l)).ToList();
+        if (content.Count == 0) content = lines.Select(l => l.StartsWith(HeadingMark, StringComparison.Ordinal) ? l[HeadingMark.Length..] : l).ToList();
+        if (content.Count == 0) return Shape("ok", "Mux finished but gave no text answer.", [], more: true);
+        var prose = content.Where(l => !l.StartsWith(ItemMark, StringComparison.Ordinal)).SelectMany(Sentences).ToList();
+        var items = content.Where(l => l.StartsWith(ItemMark, StringComparison.Ordinal)).Select(l => l[ItemMark.Length..]).ToList();
+        // The gist is the first prose sentence; an answer that is only a list starts with its first item.
+        string gist = Clip(prose.Count > 0 ? prose[0] : items[0], 220);
+        if (prose.Count == 0) items.RemoveAt(0);
         // Facts: list items when the answer has a list, else the next sentences.
-        var items = lines.Skip(1).Where(l => l.StartsWith("\u2022 ", StringComparison.Ordinal)).Select(l => l[2..]).ToList();
-        var facts = (items.Count > 0 ? items : sentences.Skip(1).ToList()).Select(f => Clip(f, 140)).Where(f => f.Length > 0).Take(3).ToList();
+        var facts = (items.Count > 0 ? items : prose.Skip(1).ToList()).Select(f => Clip(f, 140)).Where(f => f.Length > 0).Take(3).ToList();
         int used = gist.Length + facts.Sum(f => f.Length);
         bool more = lines.Sum(l => l.Length) > used + 20;
         var json = Shape("ok", gist, facts, more);
         while (json.Length > MaxAnswerChars && facts.Count > 0) { facts.RemoveAt(facts.Count - 1); json = Shape("ok", gist, facts, more: true); }
+        if (json.Length > MaxAnswerChars) json = Shape("ok", Clip(gist, Math.Max(40, gist.Length - (json.Length - MaxAnswerChars) - 4)), facts, more: true);
         return json;
     }
+
+    private const string ItemMark = "\u2022 ", HeadingMark = "\u00a7 ";
+
+    /// <summary>A line that only introduces what follows ("Here's what I found:", "Results:").</summary>
+    private static bool IsLeadIn(string line) => line.TrimEnd().EndsWith(':') && line.Length <= 120;
+
+    /// <summary>Plain JSON for a model: non-ASCII text, quotes and apostrophes stay as they are (not \uXXXX escapes), so the
+    /// cap measures what the model reads in every language.</summary>
+    private static readonly System.Text.Json.JsonSerializerOptions VoiceJson =
+        new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     private static string Shape(string status, string gist, List<string> facts, bool more) =>
         System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object>
@@ -439,10 +456,10 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
             ["facts"] = facts,
             ["more_on_screen"] = more,
             ["say"] = "One sentence with the gist, at most one fact, then stop. Never read code, paths or lists aloud.",
-        });
+        }, VoiceJson);
 
-    /// <summary>The answer as plain spoken lines: code blocks, tables, headings' marks, links and emphasis removed; list
-    /// items kept as "\u2022 text".</summary>
+    /// <summary>The answer as plain spoken lines: code blocks, tables, links and emphasis removed; list items kept as
+    /// "\u2022 text", headings as "\u00a7 text".</summary>
     internal static List<string> SpokenLines(string? answer)
     {
         var res = new List<string>();
@@ -453,18 +470,20 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
             if (l.StartsWith("```", StringComparison.Ordinal) || l.StartsWith("~~~", StringComparison.Ordinal)) { fence = !fence; continue; }
             if (fence || l.Length == 0 || l.StartsWith('|') || l.All(c => c is '-' or '=' or '*' or '_' or ' ')) continue;
             bool item = System.Text.RegularExpressions.Regex.IsMatch(l, @"^([-*+]|\d+[.)])\s+");
+            bool heading = System.Text.RegularExpressions.Regex.IsMatch(l, @"^#{1,6}\s+");
             l = System.Text.RegularExpressions.Regex.Replace(l, @"^(#{1,6}\s+|>\s*|([-*+]|\d+[.)])\s+)", "");
             l = System.Text.RegularExpressions.Regex.Replace(l, @"\[([^\]]+)\]\([^)]*\)", "$1");
             l = l.Replace("**", "").Replace("__", "").Replace("`", "").Trim();
-            if (l.Length > 0) res.Add(item ? "\u2022 " + l : l);
+            if (l.Length > 0) res.Add(item ? ItemMark + l : heading ? HeadingMark + l : l);
         }
         return res;
     }
 
     private static IEnumerable<string> Sentences(string line)
     {
-        var l = line.StartsWith("\u2022 ", StringComparison.Ordinal) ? line[2..] : line;
-        foreach (var s in System.Text.RegularExpressions.Regex.Split(l, @"(?<=[.!?])\s+(?=[A-Z0-9])"))
+        var l = line.StartsWith(ItemMark, StringComparison.Ordinal) ? line[ItemMark.Length..] : line;
+        // Sentence ends: . ! ? before a capital or digit in any script, and the CJK full stops (no space after them).
+        foreach (var s in System.Text.RegularExpressions.Regex.Split(l, @"(?<=[.!?])\s+(?=[\p{Lu}\p{Lo}0-9])|(?<=[\u3002\uff01\uff1f])"))
             if (s.Trim().Length > 0) yield return s.Trim();
     }
 
