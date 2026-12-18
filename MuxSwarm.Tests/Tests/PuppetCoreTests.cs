@@ -304,7 +304,8 @@ public sealed class PuppetCoreTests : IDisposable
     {
         var c = JsonSerializer.Deserialize<AppConfig>("{}")!.Puppet;
         Assert.False(c.Consented);
-        Assert.Equal("all", c.Monitor);
+        Assert.Equal("auto", c.Monitor);
+        Assert.Equal(500, c.SettleMs);
         Assert.Equal("gpt-realtime-2.1", c.LiveModel);
         Assert.Equal(1280, c.MaxEdge);
         Assert.Equal(120, c.MaxActionsPerMinute);
