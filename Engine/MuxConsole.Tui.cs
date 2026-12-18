@@ -438,15 +438,19 @@ public static partial class MuxConsole
     /// ~120-char tail preview of its streamed output. Returns null when no live capture matches.
     /// Used by the sub-agent status tools so the lead sees real progress instead of bare "running",
     /// without pulling the whole buffer into context.</summary>
-    internal static (string Lane, string LiveStatus, int ToolCalls, string Tail)? GetLiveSubAgentDetail(string agent)
+    internal static (string Lane, string LiveStatus, int ToolCalls, string Tail)? GetLiveSubAgentDetail(string agent, bool exactLane = false)
     {
         if (string.IsNullOrWhiteSpace(agent)) return null;
         lock (_captureGate)
         {
-            var cap = _activeCaptures.FindLast(c =>
-                string.Equals(c.Agent, agent, StringComparison.OrdinalIgnoreCase) ||
-                c.Lane.StartsWith(agent, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(c.Lane, agent, StringComparison.OrdinalIgnoreCase));
+            // exactLane: a labelled copy ("Name", "Name 2") reads ONLY its own lane; the loose
+            // name/prefix match would hand copy 1 the detail of a later "Name 2".
+            var cap = exactLane
+                ? _activeCaptures.Find(c => string.Equals(c.Lane, agent, StringComparison.Ordinal))
+                : _activeCaptures.FindLast(c =>
+                    string.Equals(c.Agent, agent, StringComparison.OrdinalIgnoreCase) ||
+                    c.Lane.StartsWith(agent, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(c.Lane, agent, StringComparison.OrdinalIgnoreCase));
             if (cap is null) return null;
             string tail = CollapseWhitespace(cap.Tail.ToString()).Trim();
             if (tail.Length > 120) tail = "\u2026" + tail[^120..];
@@ -489,7 +493,14 @@ public static partial class MuxConsole
         // If THIS sub-agent is currently expanded (Ctrl+E), keep its bounded live panel growing in
         // place from the full buffer (not the rolling tail) - the panel itself bounds what shows.
         if (ViaDriver)
-            lock (ConsoleLock) { _driver!.UpdateSubAgentExpandedBody(cap.Agent, cap.Buffer.ToString().Trim()); }
+            lock (ConsoleLock) { _driver!.UpdateSubAgentExpandedBody(cap.Lane, cap.Buffer.ToString().Trim()); }
+    }
+
+    /// <summary>The buffered transcript of the live lane <paramref name="lane"/>, or null.</summary>
+    private static string? LaneBody(string lane)
+    {
+        lock (_captureGate)
+            return _activeCaptures.FirstOrDefault(c => string.Equals(c.Lane, lane, StringComparison.Ordinal))?.Buffer.ToString().Trim();
     }
 
     /// <summary>Record a captured tool marker as a clean one-line "\u00b7 &lt;Action&gt;" dot row
@@ -527,7 +538,7 @@ public static partial class MuxConsole
         int lines = body.Length == 0 ? 0
             : body.Replace("\r\n", "\n").Split('\n').Count(l => l.Trim().Length > 0);
         string tint = TuiComponents.AgentTint(cap.Agent);
-        string collapsed = TuiComponents.SubAgentCollapsed(cap.Agent, cap.Status, lines, cap.ToolCalls, tint);
+        string collapsed = TuiComponents.SubAgentCollapsed(cap.Lane, cap.Status, lines, cap.ToolCalls, tint);
 
         if (ViaDriver)
         {
@@ -542,15 +553,15 @@ public static partial class MuxConsole
                 // completion) and crucially not a DIFFERENT agent's open panel (the old
                 // ClearSubAgentExpanded() here closed whoever was expanded when ANY sibling
                 // finished). Panels close only on the user's Ctrl+E or when the prompt returns.
-                bool keepOpen = _driver!.IsSubAgentExpanded(cap.Agent);
+                bool keepOpen = _driver!.IsSubAgentExpanded(cap.Lane);
                 // Retain the full transcript expandable when there is anything to expand; otherwise
                 // commit a bare collapsed line (an empty sub-agent turn).
                 if (body.Length > 0)
-                    _driver!.CommitCollapsed(collapsed, cap.Agent, body);
+                    _driver!.CommitCollapsed(collapsed, cap.Lane, body);
                 else
                     _driver!.CommitLine(collapsed);
                 // Re-anchor the still-open panel to the final body after the collapsed line commits.
-                if (keepOpen) _driver!.UpdateSubAgentExpandedBody(cap.Agent, body);
+                if (keepOpen) _driver!.UpdateSubAgentExpandedBody(cap.Lane, body);
             }
             return;
         }
@@ -1090,14 +1101,14 @@ internal static void TuiForceRedraw() { if (ViaDriver) lock (ConsoleLock) { _dri
         lock (_captureGate)
         {
             if (focus is not null)
-                live = _activeCaptures.FindLast(c => string.Equals(c.Agent, focus, StringComparison.Ordinal));
+                live = _activeCaptures.FindLast(c => string.Equals(c.Lane, focus, StringComparison.Ordinal));
             if (live is null && _activeCaptures.Count > 0) live = _activeCaptures[^1];
         }
         if (live is not null)
         {
             string body = live.Buffer.ToString().Trim();
             if (body.Length > 0)
-                lock (ConsoleLock) { return _driver!.ToggleSubAgentExpanded(live.Agent, body); }
+                lock (ConsoleLock) { return _driver!.ToggleSubAgentExpanded(live.Lane, body); }
         }
         lock (ConsoleLock) { return _driver!.ExpandLatestInline(); }
     }
@@ -1126,28 +1137,27 @@ internal static void TuiForceRedraw() { if (ViaDriver) lock (ConsoleLock) { _dri
     internal static bool TuiEnterAgentView()
     {
         if (!ViaDriver) return false;
-        List<(string Agent, string Status, string Tint)> snapshot;
-        Dictionary<string, string> bodies;
-        lock (_captureGate)
+        // The Agent View lists every LANE (including /hide'd ones, tagged "hidden" in the status)
+        // keyed by the unique lane name, so duplicate same-name delegations are individually
+        // selectable + attachable. Rows and bodies are read live (the view refreshes while open).
+        static List<(string Agent, string Status, string Tint)> Snapshot()
         {
-            if (_activeCaptures.Count == 0) return false;
-            // The Agent View lists every LANE (including /hide'd ones, tagged "hidden" in the
-            // status) keyed by the unique lane name, so duplicate same-name delegations are
-            // individually selectable + attachable.
-            snapshot = _activeCaptures
-                .Select(c => (c.Lane,
-                              c.Hidden ? $"hidden \u00b7 {c.LiveStatus}" : c.LiveStatus,
-                              TuiComponents.AgentTint(c.Agent)))
-                .ToList();
-            bodies = _activeCaptures
-                .ToDictionary(c => c.Lane, c => c.Buffer.ToString().Trim(), StringComparer.Ordinal);
+            lock (_captureGate)
+                return _activeCaptures
+                    .Select(c => (c.Lane,
+                                  c.Hidden ? $"hidden \u00b7 {c.LiveStatus}" : c.LiveStatus,
+                                  TuiComponents.AgentTint(c.Agent)))
+                    .ToList();
         }
+        var snapshot = Snapshot();
+        if (snapshot.Count == 0) return false;
         lock (ConsoleLock)
         {
             return _driver!.EnterAgentView(snapshot,
-                agent => bodies.TryGetValue(agent, out var b) ? b : null,
+                lane => LaneBody(lane),
                 lane => UpdateSubAgentHidden(lane, hidden: true),
-                lane => UpdateSubAgentHidden(lane, hidden: false));
+                lane => UpdateSubAgentHidden(lane, hidden: false),
+                Snapshot);
         }
     }
 

@@ -1377,7 +1377,10 @@ public static class SingleAgentOrchestrator
             var delegationSw = Stopwatch.StartNew();
 
             var flowId = HookWorker.NextFlowId("d");
-            MuxConsole.WriteDelegation(callerName, agentName, task, flowId: flowId);
+            // Per-copy display label: concurrent delegations to the same agent show as distinct
+            // copies ("Name", "Name 2", ...); released when this delegation ends.
+            var label = ParallelSwarmOrchestrator.AcquireInstanceLabel(agentName);
+            MuxConsole.WriteDelegation(callerName, label, task, flowId: flowId);
             string? endStatus = null;
             using var flowScope = HookWorker.BeginFlow(callerName, flowId);
             try
@@ -1388,7 +1391,7 @@ public static class SingleAgentOrchestrator
             using var delegationOwnership = ExecutionCancellation.Enter(delLinked.Token);
             delLinked.Token.ThrowIfCancellationRequested();
             var (rawResult, status, summary, artifacts) = await MultiAgentOrchestrator.RunSubAgentAsync(
-                specialist, task, ExecutionLimits.Current.MaxSubTaskRetries, delLinked.Token, prodMode: false, cleanSession: true);
+                specialist, task, ExecutionLimits.Current.MaxSubTaskRetries, delLinked.Token, prodMode: false, cleanSession: true, label: label);
             endStatus = status;
 
             bool succeeded = status == "success";
@@ -1449,7 +1452,11 @@ public static class SingleAgentOrchestrator
                 : compacted;
             }
             catch (OperationCanceledException) { endStatus ??= "cancelled"; throw; }
-            finally { HookWorker.DelegationEnd(callerName, agentName, flowId, endStatus, delegationSw.ElapsedMilliseconds); }
+            finally
+            {
+                ParallelSwarmOrchestrator.ReleaseInstanceLabel(label);
+                HookWorker.DelegationEnd(callerName, label, flowId, endStatus, delegationSw.ElapsedMilliseconds);
+            }
         }
 
         IChatClient? compactionClient = null;
