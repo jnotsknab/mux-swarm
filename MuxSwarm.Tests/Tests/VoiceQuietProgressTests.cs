@@ -114,6 +114,47 @@ public class VoiceQuietProgressTests
     }
 
     [Fact]
+    public async Task Milestone_QuestionAnsweredWhileWaiting_IsNotSpoken()
+    {
+        await using var r = await Rig.StartAsync();
+        r.Speaker.Playing = true;
+        VoiceBridge.QuestionOpened(PromptModalView.Kind.Select, "Deploy now?", ["Yes", "No"]);
+        await Task.Delay(300);
+        VoiceBridge.QuestionClosed();            // the user answered it on screen while Mux was still talking
+        r.Speaker.Playing = false;
+        Assert.Throws<TimeoutException>(() => r.Server.Expect("conversation.item.create", 800));   // no stale announcement
+    }
+
+    [Fact]
+    public async Task Milestone_ReplacedQuestion_OnlyTheCurrentOneIsSpoken()
+    {
+        await using var r = await Rig.StartAsync();
+        r.Speaker.Playing = true;
+        VoiceBridge.QuestionOpened(PromptModalView.Kind.Select, "First question?", ["a", "b"]);
+        VoiceBridge.QuestionOpened(PromptModalView.Kind.Select, "Second question?", ["c", "d"]);
+        await Task.Delay(200);
+        r.Speaker.Playing = false;
+        var said = r.Server.Expect("conversation.item.create", 3000);
+        Assert.Contains("Second question?", said);
+        Assert.Throws<TimeoutException>(() => r.Server.Expect("conversation.item.create", 600));
+    }
+
+    [Fact]
+    public async Task Milestones_AreSpokenInTheOrderRaised()
+    {
+        await using var r = await Rig.StartAsync();
+        r.Speaker.Playing = true;
+        for (int i = 1; i <= 5; i++) VoiceBridge.Milestone($"milestone {i}");
+        await Task.Delay(150);
+        r.Speaker.Playing = false;
+        for (int i = 1; i <= 5; i++)
+        {
+            Assert.Contains($"milestone {i}", r.Server.Expect("conversation.item.create", 3000));
+            r.Server.Expect("response.create", 3000);
+        }
+    }
+
+    [Fact]
     public async Task ProgressUpdatesOff_MilestonesAreContextOnly()
     {
         await using var r = await Rig.StartAsync(progress: false);

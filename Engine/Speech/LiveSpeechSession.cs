@@ -79,7 +79,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
         _progress = options?.ProgressUpdates ?? true;
         _confirmBeforeSend = options?.ConfirmBeforeSend ?? false;
         _agent.Answered += OnAnswered;
-        VoiceBridge.Progress += OnProgress;
+        VoiceBridge.ProgressChecked += OnProgress;
         VoiceBridge.Context += OnContext;
     }
 
@@ -342,11 +342,17 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
     /// talking and the voice is not speaking, so it never talks over either; with <c>progressUpdates</c> off it only
     /// updates what the model knows.
     /// </summary>
-    internal void OnProgress(string note)
+    internal void OnProgress(string note) => OnProgress(note, static () => true);
+
+    /// <param name="stillTrue">Checked again right before speaking: a milestone that went stale while it waited (the
+    /// question was answered on screen) is not spoken.</param>
+    internal void OnProgress(string note, Func<bool> stillTrue)
     {
         if (_cts is not { IsCancellationRequested: false } cts) return;
-        _ = _progress ? MilestoneAsync(note, cts.Token) : ContextSafeAsync(note, cts.Token);
+        _ = _progress ? MilestoneAsync(note, stillTrue, Interlocked.Increment(ref _milestoneSeq), cts.Token) : ContextSafeAsync(note, cts.Token);
     }
+
+    private long _milestoneSeq, _milestoneSpoken;   // milestones are spoken in the order they were raised
 
     /// <summary>Work in progress: the model learns about it, nothing is spoken, no reply is requested.</summary>
     internal void OnContext(string note)
@@ -355,17 +361,29 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
         _ = ContextSafeAsync(note, cts.Token);
     }
 
-    private async Task MilestoneAsync(string note, CancellationToken ct)
+    private async Task MilestoneAsync(string note, Func<bool> stillTrue, long seq, CancellationToken ct)
     {
         try
         {
             var waited = System.Diagnostics.Stopwatch.StartNew();
-            while ((_userSpeaking || _audio.IsPlaying(EchoTailMs)) && waited.ElapsedMilliseconds < MilestoneWaitMs)
+            // Wait for quiet, and for every earlier milestone to go first (each one waits on its own timer).
+            while ((_userSpeaking || _audio.IsPlaying(EchoTailMs) || Interlocked.Read(ref _milestoneSpoken) < seq - 1)
+                   && waited.ElapsedMilliseconds < MilestoneWaitMs)
                 await Task.Delay(100, ct).ConfigureAwait(false);
-            await _rt.NotifyAsync(note, ct).ConfigureAwait(false);
+            try
+            {
+                if (stillTrue()) await _rt.NotifyAsync(note, ct).ConfigureAwait(false);
+            }
+            finally { InterlockedMax(ref _milestoneSpoken, seq); }
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { _notice($"[speech] update failed: {ex.Message}"); }
         catch (OperationCanceledException) { }
+    }
+
+    private static void InterlockedMax(ref long target, long value)
+    {
+        long cur;
+        while ((cur = Interlocked.Read(ref target)) < value && Interlocked.CompareExchange(ref target, value, cur) != cur) { }
     }
 
     private async Task ContextSafeAsync(string note, CancellationToken ct)
@@ -543,7 +561,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _agent.Answered -= OnAnswered;
-        VoiceBridge.Progress -= OnProgress;
+        VoiceBridge.ProgressChecked -= OnProgress;
         VoiceBridge.Context -= OnContext;
         _up.Writer.TryComplete();
         _audio.Clear();

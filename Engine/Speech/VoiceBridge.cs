@@ -44,6 +44,12 @@ internal static class VoiceBridge
     /// <summary>Raised for a milestone worth saying out loud (a question opened, a task finished or failed). Never blocks.</summary>
     internal static event Action<string>? Progress;
 
+    /// <summary>
+    /// The same milestones with a check that says whether each is still true (a question still open). A listener that
+    /// delays a milestone (waiting for quiet) checks it again before speaking. Raised alongside <see cref="Progress"/>.
+    /// </summary>
+    internal static event Action<string, Func<bool>>? ProgressChecked;
+
     /// <summary>Raised for something the voice should know but not say unprompted (work in progress). Never blocks.</summary>
     internal static event Action<string>? Context;
 
@@ -61,8 +67,10 @@ internal static class VoiceBridge
     internal static void QuestionOpened(PromptModalView.Kind kind, string text, IReadOnlyList<string>? choices)
     {
         while (_answers.TryDequeue(out _)) { }   // an answer meant for an earlier question never lands here
-        lock (Gate) _question = new OpenQuestion(kind, text, choices ?? []);
-        Raise($"A question is waiting on screen: {Describe(_question)}");
+        OpenQuestion opened;
+        lock (Gate) _question = opened = new OpenQuestion(kind, text, choices ?? []);
+        // Still true only while this very question is open (answered on screen or replaced = stale).
+        Raise($"A question is waiting on screen: {Describe(opened)}", () => ReferenceEquals(Question, opened));
     }
 
     internal static void QuestionClosed() { lock (Gate) _question = null; }
@@ -350,10 +358,13 @@ internal static class VoiceBridge
 
     // ------------------------------------------------------------ helpers
 
-    private static void Raise(string text)
+    private static void Raise(string text, Func<bool>? stillTrue = null)
     {
         try { Progress?.Invoke(text); } catch { /* listeners never break the caller */ }
+        try { ProgressChecked?.Invoke(text, stillTrue ?? Always); } catch { }
     }
+
+    private static readonly Func<bool> Always = () => true;
 
     internal static void RaiseTurnEnded(string outcome) => Raise(outcome == "ok" ? "The agent finished." : $"The agent stopped ({outcome}).");
 
