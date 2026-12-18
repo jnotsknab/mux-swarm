@@ -21,6 +21,8 @@ public struct Help
         "  /ultra          Toggle ultra (plan + maximum reasoning; parallel delegation when configured)",
         "  /mini           Toggle mini mode: minimal prompt + shell/file tools only (/mini on|off|status)",
         "  /giga           Toggle giga mode (ultra + the agent can spawn teams and author/run workflows itself)",
+        "  /puppet         Toggle Puppet: the agent sees and controls the desktop, no per-action prompts (Windows; /puppet off|status)",
+        "  /puppet live    Toggle Puppet live mode (experimental): adds a realtime screen-watching tool; also turns Puppet on",
         "  /classic        Switch to the classic line-by-line renderer (opt out of the live TUI)",
         "  /tui            Switch to the live full-screen TUI renderer (capable terminals only)",
         "  /verbose        Toggle TUI tool output between compact (collapsed) and full panels",

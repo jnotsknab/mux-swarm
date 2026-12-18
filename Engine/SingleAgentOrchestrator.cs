@@ -2452,7 +2452,12 @@ public static class SingleAgentOrchestrator
                         var passUpdates = new List<AgentResponseUpdate>();
                         var midTurnCut = new MidTurnCompactionCut();
                         string? lastUsageResponseId = null;   // a repeated usage chunk counts once
-                        await foreach (AgentResponseUpdate update in agent.RunStreamingAsync(messages, session)
+                        // Puppet (/puppet, /puppet live): the desktop tools ride on each pass while the user has it on, so the
+                        // toggle takes effect on the next pass without rebuilding the agent. User leads only (not daemon/webhook
+                        // runs); screenshots reach the model through PuppetImageClient (lead clients).
+                        var puppetTools = daemonRun ? [] : Puppet.PuppetCommand.Tools();
+                        var passOptions = puppetTools.Count > 0 ? new ChatClientAgentRunOptions(new ChatOptions { Tools = [.. puppetTools] }) : null;
+                        await foreach (AgentResponseUpdate update in agent.RunStreamingAsync(messages, session, passOptions)
                                            .WithCancellation(activityTimeout.Token))
                         {
                             activityTimeout.Ping();
@@ -2574,7 +2579,10 @@ public static class SingleAgentOrchestrator
                                     passToolResult = true;
                                     pendingAskUser.Remove(functionResult.CallId);
                                     if (pendingAskUser.Count == 0) activityTimeout.Resume();
-                                    var resultText = functionResult.Result?.ToString();
+                                    // A multi-part result (text + image, e.g. puppet_screenshot) shows its text parts, not the list's type name.
+                                    var resultText = functionResult.Result is IList<AIContent>
+                                        ? string.Join("\n", ContextPruner.ResultText(functionResult).Select(p => p.Text))
+                                        : functionResult.Result?.ToString();
                                     // NOTE: do NOT tick the live meter on tool-result text -- like tool-call args it is
                                     // folded into the provider's InputTokenCount on the next iteration, so char-ticking
                                     // here double-counts. The authoritative UsageContent frame moves the meter.
@@ -2840,6 +2848,8 @@ public static class SingleAgentOrchestrator
 
                 MuxConsole.WriteLine();
                 MuxConsole.WriteWarning("Turn cancelled; cancellation sent to owned subagent work (Esc / Ctrl+Q).");
+                // Cancelling the turn also hands the desktop back: Puppet stops (turn it on again with /puppet).
+                if (Puppet.PuppetCommand.StopOnTurnCancel() is { } puppetOff) MuxConsole.WriteInfo(puppetOff);
             }
             catch (Exception ex)
             {
@@ -3313,6 +3323,11 @@ public static class SingleAgentOrchestrator
                       || metaCmd.StartsWith("/layout ", StringComparison.OrdinalIgnoreCase))
                 {
                     CliCmdUtils.HandleLayout(metaCmd);   // TUI layout switch (process-level, like /extensions)
+                }
+                else if (Puppet.PuppetCommand.Matches(metaCmd))
+                {
+                    // Computer use (/puppet, /puppet live, /puppet off|status): app-wide toggles; the lead gets the desktop tools while on.
+                    MuxConsole.WriteInfo(Puppet.PuppetCommand.Run(metaCmd, App.Config));
                 }
                 else if (metaCmd.Equals("/extensions", StringComparison.OrdinalIgnoreCase)
                       || metaCmd.StartsWith("/extensions ", StringComparison.OrdinalIgnoreCase))
