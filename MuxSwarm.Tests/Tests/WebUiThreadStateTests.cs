@@ -66,5 +66,8 @@ public class WebUiThreadStateTests
         Assert.Contains("fetch(api('/api/threads/' + encodeURIComponent(tid)), { method: 'PATCH',", head);
         Assert.Contains("window.parent.MuxThreads.reload();", head);
         Assert.Contains("else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }", head);
+        // A script focusing the composer (a turn ending) must not end the rename: only a user focus move does.
+        Assert.Contains("if (Date.now() - userAt > 800) { inp.focus(); return; }", head);
+        Assert.DoesNotContain("inp.addEventListener('blur', function(){ finish(true); });", head);
     }
 }

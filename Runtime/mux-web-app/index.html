@@ -15822,6 +15822,10 @@ html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-
     out.parentNode.insertBefore(bar, out);
     var nm = bar.querySelector('.nm'), ag = bar.querySelector('.ag'), rg = bar.querySelector('.mux-ring'), wd = bar.querySelector('.mux-state-word'), sp = bar.querySelector('.sep');
     var RING = { busy: 'work', ask: 'ask', err: 'err' }, WORD = { ask: 'needs you', err: 'error' }, st = 'idle', name = '';
+    // Last user pointer/Tab: the app focuses its composer when a turn ends, which must not end a rename (as in the list).
+    var userAt = 0;
+    function markUser(e){ if (e.type !== 'keydown' || e.key === 'Tab') userAt = Date.now(); }
+    document.addEventListener('pointerdown', markUser, true); document.addEventListener('keydown', markUser, true);
     function set(n, a){ if (bar.querySelector('input')) return; name = n || name || 'Thread'; nm.textContent = name; ag.textContent = a || ''; sp.hidden = !a; document.title = name + ' \u00b7 Mux'; }
     function paint(){ rg.dataset.ring = RING[st] || 'idle'; wd.hidden = !WORD[st]; wd.textContent = WORD[st] || ''; wd.dataset.state = st; }
     window.addEventListener('mux:ws-event', function(e){
@@ -15850,7 +15854,12 @@ html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-
           .catch(function(){ if (window.muxToast) window.muxToast('Could not rename the thread.', 'error'); });
       }
       inp.addEventListener('keydown', function(e){ if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); } });
-      inp.addEventListener('blur', function(){ finish(true); });
+      // Leaving the field saves, but only when the user moved focus; a script focusing the composer gets it back.
+      inp.addEventListener('blur', function(){ setTimeout(function(){
+        if (done || document.activeElement === inp) return;
+        if (Date.now() - userAt > 800) { inp.focus(); return; }
+        finish(true);
+      }, 0); });
       nm.replaceWith(inp); inp.focus(); inp.select();
     });
     window.MuxThreadHead = { set: set };
