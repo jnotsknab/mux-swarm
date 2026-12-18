@@ -76,7 +76,8 @@ internal sealed class LocalBackend : ISpeechBackend
     internal const string NarratorNote =
         "Your replies are turned into speech by a text-to-speech voice: write exactly what should be said, as plain spoken " +
         "sentences, never markdown, lists, code or emoji, and keep them short (every extra sentence is seconds of listening). " +
-        "The user's words reach you as transcribed speech and may contain recognition errors; ask if something is unclear.";
+        "The user's words reach you as transcribed speech and may contain recognition errors; ask if something is unclear. " +
+        "When the speech was not meant for you, call wait_for_user and write no text at all: an empty reply is silence.";
 
     public Task SendAudioAsync(ReadOnlyMemory<byte> pcm, CancellationToken ct)
     {
@@ -113,11 +114,27 @@ internal sealed class LocalBackend : ISpeechBackend
         return Task.CompletedTask;
     }
 
-    public Task NotifyAsync(string note, CancellationToken ct)
+    /// <summary>The result is recorded, but the narrator is not asked to speak (<c>wait_for_user</c>).</summary>
+    public Task ToolResultSilentAsync(string callId, string output, CancellationToken ct)
     {
-        _work.Writer.TryWrite(c => RespondAsync(new ChatMessage(ChatRole.User, "[Mux update, not from the user] " + note), c));
+        _work.Writer.TryWrite(c => ToolDoneAsync(callId, output, c, respond: false));
         return Task.CompletedTask;
     }
+
+    public Task NotifyAsync(string note, CancellationToken ct)
+    {
+        _work.Writer.TryWrite(c => RespondAsync(new ChatMessage(ChatRole.User, RealtimeBackend.UpdatePrefix + note), c));
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Kept for the narrator's next response (it rides along with the next message); nothing is spoken now.</summary>
+    public Task ContextAsync(string note, CancellationToken ct)
+    {
+        lock (_gate) _context.Add(RealtimeBackend.UpdatePrefix + note);
+        return Task.CompletedTask;
+    }
+
+    private readonly List<string> _context = [];   // context-only updates waiting for the next narrator message
 
     // ------------------------------------------------------------------ pipeline (one worker, in order)
 
@@ -143,10 +160,16 @@ internal sealed class LocalBackend : ISpeechBackend
         string text = (await _stt.TranscribeAsync(pcm, SpeechAudio.SampleRate, ct).ConfigureAwait(false)).Trim();
         if (IsNoise(text)) return;
         _events.Writer.TryWrite(new SpeechEvent(SpeechEventKind.UserTranscript) { Text = text });
+        if (LiveSpeechSession.IsStopWord(text))
+        {
+            // Handled locally by the session (speech stops at once); the narrator does not answer "stop".
+            lock (_gate) _reply?.Cancel();
+            return;
+        }
         await RespondAsync(new ChatMessage(ChatRole.User, text), ct).ConfigureAwait(false);
     }
 
-    private async Task ToolDoneAsync(string callId, string output, CancellationToken ct)
+    private async Task ToolDoneAsync(string callId, string output, CancellationToken ct, bool respond = true)
     {
         bool last;
         string? lateName;
@@ -170,7 +193,7 @@ internal sealed class LocalBackend : ISpeechBackend
                 $"[Mux update, not from the user] The result of your earlier {lateName} call is in: {output}"), ct).ConfigureAwait(false);
             return;
         }
-        if (last) await RespondAsync(null, ct).ConfigureAwait(false);   // all results in: let the narrator speak
+        if (last && respond) await RespondAsync(null, ct).ConfigureAwait(false);   // all results in: let the narrator speak
     }
 
     /// <summary>Placeholder result for a call still running when a new message arrives.</summary>
@@ -202,6 +225,8 @@ internal sealed class LocalBackend : ISpeechBackend
             if (input != null)
             {
                 if (_pendingCalls.Count > 0) DeferPendingLocked();
+                foreach (var note in _context) _history.Add(new ChatMessage(ChatRole.User, note));
+                _context.Clear();
                 _history.Add(input);
             }
             _reply?.Cancel();
@@ -212,6 +237,7 @@ internal sealed class LocalBackend : ISpeechBackend
         var said = new StringBuilder();
         var pending = new StringBuilder();
         var calls = new List<FunctionCallContent>();
+        _events.Writer.TryWrite(new SpeechEvent(SpeechEventKind.ResponseStarted));
         try
         {
             await foreach (var upd in _narrator.GetStreamingResponseAsync(Snapshot(), _options, reply.Token).ConfigureAwait(false))
@@ -234,7 +260,12 @@ internal sealed class LocalBackend : ISpeechBackend
             if (said.Length > 0) lock (_gate) _history.Add(new ChatMessage(ChatRole.Assistant, said.ToString().Trim() + " [interrupted]"));
             return;
         }
-        finally { lock (_gate) { if (_reply == reply) _reply = null; } reply.Dispose(); }
+        finally
+        {
+            lock (_gate) { if (_reply == reply) _reply = null; }
+            reply.Dispose();
+            _events.Writer.TryWrite(new SpeechEvent(SpeechEventKind.ResponseDone));
+        }
 
         var assistant = new ChatMessage(ChatRole.Assistant, []);
         if (said.Length > 0) assistant.Contents.Add(new TextContent(said.ToString().Trim()));

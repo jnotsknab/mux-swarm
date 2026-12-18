@@ -8,8 +8,9 @@ namespace MuxSwarm.Engine.Speech;
 
 /// <summary>
 /// <c>/api/speech/live</c>: the web UI's Live mode. The browser sends mic audio (binary frames, PCM16 24 kHz mono,
-/// echo-cancelled by the browser) and gets the voice reply back the same way; text frames carry
-/// <c>{"type":"status"|"transcript"|"clear"|"error"}</c>. The engine holds the provider socket (no key reaches the
+/// echo-cancelled by the browser when it can; <c>?aec=1</c> says it did) and gets the voice reply back the same way; text frames carry
+/// <c>{"type":"status"|"transcript"|"clear"|"duck"|"error"}</c> (<c>duck</c> has <c>on</c>: lower the reply's volume
+/// while the user may be interrupting). The engine holds the provider socket (no key reaches the
 /// browser) and runs the same <see cref="LiveSpeechSession"/> as the terminal, handing requests to the lead agent.
 /// Behind the serve auth gate like every <c>/api</c> route. One live session at a time.
 /// </summary>
@@ -32,12 +33,17 @@ internal static class SpeechLiveRelay
         try
         {
             using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
-            await RunAsync(ws, App.Config.Speech ?? new SpeechConfig(), ctx.RequestAborted);
+            // The page reports whether the browser really applied echo cancellation to the mic (?aec=1 / ?aec=0); a client
+            // that does not say is taken at its word that it cancels echo (the browser default).
+            bool aec = ctx.Request.Query["aec"] != "0";
+            await RunAsync(ws, App.Config.Speech ?? new SpeechConfig(), ctx.RequestAborted, aec);
         }
         finally { Interlocked.Exchange(ref _active, 0); }
     }
 
-    internal static async Task RunAsync(WebSocket ws, SpeechConfig cfg, CancellationToken aborted)
+    /// <param name="echoCancelled">The browser applied echo cancellation to the mic: the session runs duplex (unless
+    /// <c>speech.duplex</c> says otherwise); without it the mic is gated while Mux speaks.</param>
+    internal static async Task RunAsync(WebSocket ws, SpeechConfig cfg, CancellationToken aborted, bool echoCancelled = true)
     {
         var sendLock = new SemaphoreSlim(1, 1);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(aborted);
@@ -60,8 +66,9 @@ internal static class SpeechLiveRelay
         }
 
         var agent = Agent();
-        var speaker = new BrowserSpeaker((pcm) => Send(pcm, WebSocketMessageType.Binary), () => SendJson(new { type = "clear" }));
-        await using (var live = new LiveSpeechSession(rt, speaker, agent, duplex: true,
+        var speaker = new BrowserSpeaker((pcm) => Send(pcm, WebSocketMessageType.Binary), () => SendJson(new { type = "clear" }),
+            on => SendJson(new { type = "duck", on }));
+        await using (var live = new LiveSpeechSession(rt, speaker, agent, duplex: cfg.DuplexFor(echoCancelled),
                          notice: n => _ = SendJson(new { type = "transcript", text = n }),
                          onState: s => _ = SendJson(new { type = "status", state = s.ToString().ToLowerInvariant() }),
                          options: cfg))
@@ -99,8 +106,8 @@ internal static class SpeechLiveRelay
     }
 
     /// <summary>Speaker that forwards PCM to the browser, which plays it. Barge-in tells the browser to clear its queue.
-    /// The browser does echo cancellation, so the mic is never gated (the session runs duplex).</summary>
-    private sealed class BrowserSpeaker(Func<byte[], Task> send, Func<Task> clear) : IAudioOut
+    /// With the browser's echo cancellation on, the mic is never gated (the session runs duplex).</summary>
+    private sealed class BrowserSpeaker(Func<byte[], Task> send, Func<Task> clear, Func<bool, Task> duck) : IAudioOut
     {
         private readonly PlaybackClock _clock = new(SpeechAudio.SampleRate);
         private readonly System.Diagnostics.Stopwatch _sw = System.Diagnostics.Stopwatch.StartNew();
@@ -117,6 +124,8 @@ internal static class SpeechLiveRelay
             lock (_gate) _clock.Clear(_sw.ElapsedMilliseconds);
             _ = clear();
         }
+
+        public void Duck(bool on) => _ = duck(on);
 
         public string? CurrentItemId { get { lock (_gate) return _clock.ItemId; } }
         public int PlayedMs { get { lock (_gate) return _clock.PlayedMs(_sw.ElapsedMilliseconds); } }

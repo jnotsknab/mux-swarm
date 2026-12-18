@@ -166,7 +166,9 @@ internal static class SpeechCommand
         string head = IsActive
             ? $"Speech: {State.ToString().ToLowerInvariant()} ({Uptime.Elapsed:mm\\:ss}){(_detail.Length > 0 ? " - " + _detail : "")}"
             : "Speech: off";
-        string duplex = cfg.Duplex ? "duplex (talk over Mux to interrupt)" : "half-duplex (mic muted while Mux speaks, no interrupting)";
+        string duplex = cfg.DuplexFor(echoCancelled: false) ? "duplex (talk over Mux to interrupt)"
+            : cfg.Duplex is null ? "half-duplex (no echo cancellation on the terminal mic: muted while Mux speaks; speech.duplex true with headphones to interrupt)"
+            : "half-duplex (mic muted while Mux speaks, no interrupting)";
         if (IsLocal(cfg))
             return $"{head}. Backend local: {(SpeechSetup.NeedsSetup(cfg) ? "not set up yet (/speech local runs the setup)" : SpeechSetup.Summary(cfg))} " +
                    $"{duplex}. /speech local | realtime | setup | off.";
@@ -227,7 +229,8 @@ internal static class SpeechCommand
             if (!speaker.Start()) { await rt.DisposeAsync(); throw new RealtimeConnectException($"speaker unavailable ({speaker.Error})"); }
 
             using var agent = new LeadAgent();
-            var live = new LiveSpeechSession(rt, speaker, agent, cfg.Duplex,
+            // The terminal mic has no echo cancellation: duplex only when the user asked for it.
+            var live = new LiveSpeechSession(rt, speaker, agent, cfg.DuplexFor(echoCancelled: false),
                 notice: m => MuxConsole.WriteMuted(m), onState: s => { if (_state != LiveState.Off) _state = s; MuxConsole.TuiRepaintSoon(); },
                 options: cfg);
             _live = live;
@@ -270,7 +273,7 @@ internal static class SpeechCommand
             throw new RealtimeConnectException($"speech.backend '{cfg.Backend}' is not known. Use \"realtime\" or \"local\".");
         var target = await ResolveReadyTargetAsync(cfg, ct).ConfigureAwait(false);
         var rt = await RealtimeSession.ConnectAsync(target, ct).ConfigureAwait(false);
-        return (new RealtimeBackend(rt), target.ProviderName);
+        return (new RealtimeBackend(rt, cfg), target.ProviderName);
     }
 
     /// <summary>Builds the narrator chat client for the local backend; tests replace it.</summary>

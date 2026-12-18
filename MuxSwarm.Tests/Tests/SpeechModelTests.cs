@@ -40,7 +40,7 @@ public sealed class SpeechModelTests : IDisposable
         Assert.Equal("main", asked!.Name);   // the active provider's catalog
         Assert.Equal(["gpt-realtime-2.1", "grok-voice-latest", "claude-opus-5", "gpt-5.5", SpeechSetup.Cancel], shown);
         Assert.Equal("grok-voice-latest", saved!.Model);
-        Assert.False(saved.Duplex);          // other keys kept
+        Assert.Equal(false, saved.Duplex);   // other keys kept
         Assert.Contains("grok-voice-latest", line);
     }
 
@@ -81,7 +81,7 @@ public sealed class SpeechModelTests : IDisposable
 
         Assert.Equal("gpt-realtime-mini", saved!.Model);
         Assert.Equal(("", "", "", null), (saved.Endpoint, saved.ApiKeyEnvVar, saved.Provider, saved.Headers));   // runs on the active provider
-        Assert.False(saved.Duplex);
+        Assert.Equal(false, saved.Duplex);
         Assert.Contains("from main", line);
     }
 

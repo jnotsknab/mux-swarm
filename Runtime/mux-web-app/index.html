@@ -3391,7 +3391,8 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
   // ─── Live (realtime voice, /api/speech/live) ───
   // Mic -> AudioWorklet (24 kHz mono PCM16, browser echo cancellation) -> binary frames; the engine runs the
   // realtime session and the agent handoff and streams the voice reply back as PCM16, played gap-free.
-  // Text frames: {type:"status",state}, {type:"transcript",text}, {type:"clear"} (barge-in), {type:"error",message}.
+  // Text frames: {type:"status",state}, {type:"transcript",text}, {type:"clear"} (barge-in), {type:"duck",on} (turn the
+  // reply down while the user may be interrupting), {type:"error",message}.
   const liveBtn = $('liveBtn');
   const LIVE_RATE = 24000;
   let _live = null;
@@ -3421,7 +3422,7 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
   async function startLive() {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     const base = `${proto}://${location.host}/api/speech/live`;
-    const st = { ws: null, ctx: null, stream: null, node: null, src: null, playAt: 0, sources: [] };
+    const st = { ws: null, ctx: null, gain: null, stream: null, node: null, src: null, playAt: 0, sources: [] };
     _live = st;
     liveBtn.classList.add('live'); liveBtn.setAttribute('aria-pressed', 'true'); liveState('connecting');
     // Stopped while waiting (e.g. clicked again during the mic prompt): release what this start acquired and bail,
@@ -3431,13 +3432,19 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
       st.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
       if (abandoned()) return;
       st.ctx = new AudioContext({ sampleRate: LIVE_RATE });
+      st.gain = st.ctx.createGain(); st.gain.connect(st.ctx.destination);
       const url = URL.createObjectURL(new Blob([LIVE_WORKLET], { type: 'application/javascript' }));
       await st.ctx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
       if (abandoned()) return;
       st.src = st.ctx.createMediaStreamSource(st.stream);
       st.node = new AudioWorkletNode(st.ctx, 'mux-live-capture');
       st.src.connect(st.node);
-      st.ws = new WebSocket(window.MuxAuth ? window.MuxAuth.wsUrl(base) : base);
+      // Tell the engine whether the browser really cancels echo on this mic: without it the engine mutes the mic
+      // while Mux speaks, so speakers cannot make Mux interrupt itself.
+      const tr = st.stream.getAudioTracks()[0];
+      const aec = !!(tr && tr.getSettings && tr.getSettings().echoCancellation);
+      const url2 = `${base}?aec=${aec ? 1 : 0}`;
+      st.ws = new WebSocket(window.MuxAuth ? window.MuxAuth.wsUrl(url2) : url2);
       st.ws.binaryType = 'arraybuffer';
       st.node.port.onmessage = (e) => { if (st.ws && st.ws.readyState === 1) st.ws.send(e.data); };
       st.ws.onmessage = (e) => {
@@ -3445,6 +3452,7 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
         let m; try { m = JSON.parse(e.data); } catch (_) { return; }
         if (m.type === 'status') liveState(m.state);
         else if (m.type === 'clear') liveClear(st);
+        else if (m.type === 'duck' && st.gain) st.gain.gain.setTargetAtTime(m.on ? 0.25 : 1, st.ctx.currentTime, 0.02);
         else if (m.type === 'error') { showToast('Live: ' + (m.message || 'failed'), 'error'); stopLive(); }
       };
       st.ws.onclose = (e) => {
@@ -3465,7 +3473,7 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
     const ch = buf.getChannelData(0);
     for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
     const s = st.ctx.createBufferSource();
-    s.buffer = buf; s.connect(st.ctx.destination);
+    s.buffer = buf; s.connect(st.gain || st.ctx.destination);
     const now = st.ctx.currentTime;
     st.playAt = Math.max(st.playAt, now + 0.03);
     s.start(st.playAt);
@@ -3476,6 +3484,7 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
   function liveClear(st) {
     for (const s of st.sources.splice(0)) { try { s.stop(); } catch (_) {} }
     st.playAt = 0;
+    if (st.gain && st.ctx) st.gain.gain.setValueAtTime(1, st.ctx.currentTime);
   }
   function stopLive() {
     const st = _live; _live = null;
