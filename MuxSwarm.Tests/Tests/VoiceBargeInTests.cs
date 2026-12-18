@@ -218,6 +218,46 @@ public class VoiceBargeInTests
         await Until(() => r.Speaker.Writes >= 2);   // old code: muted until the user spoke again
     }
 
+    [Theory]
+    [InlineData(500)]
+    [InlineData(0)]
+    public async Task OwnQuestion_TranscriptAfterItsAnswerStarted_DoesNotCancelTheAnswer(int bargeInMs)
+    {
+        // The normal order with server-side turn detection: the user speaks, the answer starts, and the separate
+        // transcription of the question arrives after response.created.
+        await using var r = await Rig.StartAsync(bargeInMs);
+        await r.Server.SendAsync("""{"type":"input_audio_buffer.speech_started"}""");
+        await r.Server.SendAsync("""{"type":"input_audio_buffer.speech_stopped"}""");
+        await r.Server.SendAsync("""{"type":"response.created","response":{"id":"answer"}}""");
+        await r.Server.SendAsync(Transcript("what is two plus two"));
+        await Until(() => r.Notices.Contains("[speech] You: what is two plus two"));
+        Assert.Throws<TimeoutException>(() => r.Server.Expect("response.cancel", 700));
+        await r.Server.SendAsync("""{"type":"response.output_audio.delta","item_id":"a1","delta":"AAAAAA=="}""");
+        await Until(() => r.Speaker.Writes >= 1);   // the answer is heard
+    }
+
+    [Fact]
+    public async Task InterruptingSentence_DoesNotCancelItsOwnNewReply()
+    {
+        await using var r = await Rig.StartAsync(bargeInMs: 5000);
+        await r.PlayAsync();
+        await r.Server.SendAsync("""{"type":"input_audio_buffer.speech_started"}""");     // over the old reply
+        await r.Server.SendAsync("""{"type":"input_audio_buffer.speech_stopped"}""");
+        await r.Server.SendAsync("""{"type":"response.created","response":{"id":"new"}}""");   // the reply to the interruption
+        await r.Server.SendAsync(Transcript("no I meant the other file"));
+        Assert.Throws<TimeoutException>(() => r.Server.Expect("response.cancel", 700));
+    }
+
+    [Fact]
+    public async Task ZeroWindow_InFlightReply_IsCancelledAtTheFirstSound()
+    {
+        await using var r = await Rig.StartAsync(bargeInMs: 0);
+        await r.Server.SendAsync("""{"type":"response.created","response":{"id":"r1"}}""");
+        await Task.Delay(100);
+        await r.Server.SendAsync("""{"type":"input_audio_buffer.speech_started"}""");
+        r.Server.Expect("response.cancel", 1000);
+    }
+
     [Fact]
     public async Task ZeroWindow_CancelsAtTheFirstSound()
     {

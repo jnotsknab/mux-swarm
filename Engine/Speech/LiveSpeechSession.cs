@@ -64,6 +64,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
     private volatile bool _userSpeaking;
     private volatile bool _cut;     // the reply was cut during this user utterance: drop its remaining audio
     private volatile bool _responseActive;   // the voice is producing a reply (audible or not yet)
+    private volatile bool _interrupting;     // the user's current utterance began over a reply (in flight or playing)
     private volatile bool _responseMuted;    // the current reply was cut by a stop word: drop its audio
     private long _muteUntil;                 // replies that start before this (Environment.TickCount64) are muted too
     private int _bargeGen;          // bumped per user utterance; a stale barge-in timer does nothing
@@ -245,6 +246,8 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
 
             case SpeechEventKind.ResponseStarted:
                 _responseActive = true;
+                // A new reply (e.g. the answer to what the user just said) is never the one their utterance interrupted.
+                _interrupting = false;
                 // The reply to the "stop" itself (and anything else started right then) stays silent; later replies, such
                 // as the agent's answer, are heard.
                 _responseMuted = Environment.TickCount64 < Interlocked.Read(ref _muteUntil);
@@ -260,9 +263,10 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
                 _responseMuted = false;
                 SetState(LiveState.Hearing);
                 // A reply playing, or one still being produced (not audible yet): the user may be interrupting it.
-                if (_audio.IsPlaying() || _responseActive)
+                _interrupting = _audio.IsPlaying() || _responseActive;
+                if (_interrupting)
                 {
-                    if (_bargeInMs <= 0) await CutAsync(ct).ConfigureAwait(false);
+                    if (_bargeInMs <= 0) await CutAsync(ct, force: true).ConfigureAwait(false);
                     else
                     {
                         // Maybe a barge-in, maybe "mm-hm" or a cough: turn the reply down now, stop it only if the user keeps talking.
@@ -297,8 +301,10 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
                     await CutAsync(ct, force: true).ConfigureAwait(false);
                     _notice("[speech] stopped.");
                 }
-                else if (WordCount(ev.Text) >= 2 && (_audio.IsPlaying() || _responseActive))
-                    await CutAsync(ct, force: true).ConfigureAwait(false);   // real words over the reply
+                // Real words over a reply that was already going when the user started: cut it. A reply that started after
+                // (the answer to this very utterance; transcripts can arrive after response.created) is left alone.
+                else if (WordCount(ev.Text) >= 2 && _interrupting)
+                    await CutAsync(ct, force: true).ConfigureAwait(false);
                 break;
 
             case SpeechEventKind.ToolCall when ev.Name == RealtimeProtocol.AskAgentTool && ev.CallId is { } callId:
@@ -342,7 +348,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
         try
         {
             await Task.Delay(_bargeInMs, ct).ConfigureAwait(false);
-            if (gen == Volatile.Read(ref _bargeGen) && _userSpeaking) await CutAsync(ct, force: _responseActive).ConfigureAwait(false);
+            if (gen == Volatile.Read(ref _bargeGen) && _userSpeaking && _interrupting) await CutAsync(ct, force: true).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { _notice($"[speech] interrupt failed: {ex.Message}"); }
