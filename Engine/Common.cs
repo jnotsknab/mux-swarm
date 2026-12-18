@@ -685,7 +685,7 @@ public static class Common
         {
             var sessionSubDir = !string.IsNullOrEmpty(seshDir)
                 ? seshDir
-                : Path.Combine(MultiAgentOrchestrator.SessionDir, DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss"));
+                : Path.Combine(MultiAgentOrchestrator.SessionDir, NewSessionId(MultiAgentOrchestrator.SessionDir, claim: true));
 
             Directory.CreateDirectory(sessionSubDir);
 
@@ -708,6 +708,51 @@ public static class Common
         {
             MuxConsole.WriteWarning($"[AGENT SESSION] Save failed: {ex.Message}");
         }
+    }
+
+    /// <summary>Marker file that reserves a freshly named session folder (see <see cref="NewSessionId"/>).</summary>
+    internal const string SessionClaimFile = ".muxclaim";
+
+    /// <summary>
+    /// A new session id: the local-time folder stamp (<c>yyyy-MM-dd_HH-mm-ss</c>), suffixed <c>-2</c>, <c>-3</c>, ...
+    /// when that name is taken. With <paramref name="claim"/> the folder is created and reserved with an exclusive
+    /// marker file, so two processes starting in the same second (several serve threads, ACP sessions) can never
+    /// share a folder even before either has saved anything. Without it, only existing folders are skipped.
+    /// </summary>
+    internal static string NewSessionId(string sessionsDir, bool claim, DateTime? now = null, string? avoid = null)
+    {
+        string baseId = (now ?? DateTime.Now).ToString("yyyy-MM-dd_HH-mm-ss");
+        for (int n = 1; ; n++)
+        {
+            string id = n == 1 ? baseId : $"{baseId}-{n}";
+            string dir = Path.Combine(sessionsDir, id);
+            if (id == avoid || Directory.Exists(dir)) continue;
+            if (!claim) return id;
+            string marker = Path.Combine(dir, SessionClaimFile);
+            try
+            {
+                Directory.CreateDirectory(dir);
+                // CreateNew is exclusive across processes: exactly one caller wins a contested name.
+                using (new FileStream(marker, FileMode.CreateNew, FileAccess.Write)) { }
+                return id;
+            }
+            catch (IOException) when (Directory.EnumerateFileSystemEntries(dir).Any())
+            { /* another process claimed (or already saved into) it first: try the next suffix */ }
+            catch { return id; }   // unwritable Sessions dir: fall back to the unclaimed name (saves report their own errors)
+        }
+    }
+
+    /// <summary>Remove a claimed session folder that never received a saved session (only the claim marker in it).</summary>
+    internal static void ReleaseUnusedSessionDir(string? dir)
+    {
+        try
+        {
+            if (dir is null || !Directory.Exists(dir)) return;
+            var entries = Directory.GetFileSystemEntries(dir);
+            if (entries.Length == 1 && Path.GetFileName(entries[0]) == SessionClaimFile)
+                Directory.Delete(dir, recursive: true);
+        }
+        catch { /* best-effort cleanup */ }
     }
 
     public static string? FindSessionDirectory(string sessionTimestamp)
@@ -756,6 +801,8 @@ public static class Common
             var temporary = destination + ".partial";
             await File.WriteAllTextAsync(temporary, serialized.GetRawText());
             File.Move(temporary, destination, overwrite: true);
+            // The folder now holds a real session, which keeps its name taken: the claim marker is done.
+            try { File.Delete(Path.Combine(sessionSubDir, SessionClaimFile)); } catch { /* best-effort */ }
 
             // The pre-turn checkpoint saves on every submit; announcing each one would spam the
             // transcript, so only turn-completion saves narrate themselves.

@@ -802,7 +802,7 @@ public static class MultiAgentOrchestrator
             _swarmTokens = 0;
             MuxConsole.UpdateDockedFooter(0, 0, shouldPlan, App.UltraMode, false, giga: App.GigaMode);
 
-            currentIterationSessionDir = Path.Combine(SessionDir, DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss"));
+            currentIterationSessionDir = Path.Combine(SessionDir, Common.NewSessionId(SessionDir, claim: false));
             if (state != null)
             {
                 state.Status = "running";

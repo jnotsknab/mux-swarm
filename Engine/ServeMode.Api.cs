@@ -229,7 +229,7 @@ public static partial class ServeMode
         {
             version = App.Version,
             uptimeSec = uptime < 0 ? 0 : uptime,
-            serveAddress = App.Config.ServeAddress,
+            serveAddress = App.ServeBindAddress,
             port = App.ServePort,
             mode = ActiveMode,
             agentCount,

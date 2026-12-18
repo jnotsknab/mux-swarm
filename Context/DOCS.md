@@ -859,6 +859,7 @@ Pass-through for provider-specific parameters not covered by standard fields:
 --session-retention <n>    Keep only the newest N sessions (default 0 = keep all)
 --stdio                    Machine-readable NDJSON output
 --serve [port]             Start web UI (default 6723)
+--bind <addr>              Listen address for --serve/--telemetry this run (overrides serveAddress; not saved)
 --telemetry [port]         Standalone telemetry dashboard (default 6725)
 --selftest [checks]        Run built-in end-to-end checks against this binary, exit 0/1 (CI harness)
 --daemon                   Enable daemon triggers

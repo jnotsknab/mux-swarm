@@ -312,7 +312,8 @@ public static class SingleAgentOrchestrator
         // sessions (/stateless) never touch the sessions directory: creating one here would
         // surface an empty session in the resume picker / panels, so the tag is refused below.
         string? sessionDir = Common.FindSessionDirectory(sessionTimestamp);
-        if (sessionDir == null && persistSession)
+        // A claimed-but-unsaved folder exists before the first save; persist so the tagged session is listable.
+        if ((sessionDir == null || !Common.HasSessionFile(sessionDir)) && persistSession)
         {
             try
             {
@@ -1863,9 +1864,12 @@ public static class SingleAgentOrchestrator
         string currentGoal = initialGoal;
         bool interactiveLead = agentDef is null;   // daemon/webhook runs (agentDef) are not the user's session
 
+        // A new persisted session claims a unique folder up front: several Mux processes sharing one
+        // Sessions directory (serve threads, ACP, parallel CLI runs) can start in the same second.
+        // Stateless sessions never touch the Sessions directory, so they only pick a free name.
         var sessionTimestamp = resumedSessionDir != null
             ? Path.GetFileName(resumedSessionDir)
-            : DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
+            : Common.NewSessionId(PlatformContext.SessionsDirectory, claim: persistSession);
 
         // Surface the active session id in the docked footer; the badge replaces the noisy
         // per-save "[AGENT SESSION] Saved to ..." confirmation (now suppressed under TUI).
@@ -3383,6 +3387,9 @@ public static class SingleAgentOrchestrator
         MuxConsole.SetTuiEffort(null);
         MuxConsole.SetTuiSessionId(null);
         MuxConsole.SetTuiModel(null);
+
+        // A session that ended before anything was saved leaves no empty claimed folder behind.
+        Common.ReleaseUnusedSessionDir(Common.FindSessionDirectory(sessionTimestamp));
 
         if (sessionRetention > 0)
             Common.PruneOldSessions(PlatformContext.SessionsDirectory, sessionRetention);
