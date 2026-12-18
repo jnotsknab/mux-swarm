@@ -1209,7 +1209,7 @@ public static class MultiAgentOrchestrator
         _sessionDirty = true;
         var progressLog = new List<string>();
         List<string> toolCalls = [];
-        string? lastToolName = null;
+        var callNames = new ToolCallNames();
         bool goalComplete = false;
         int stuckCount = 0;
         bool isFirstIteration = true;
@@ -1362,7 +1362,7 @@ public static class MultiAgentOrchestrator
 
                         if (content is FunctionCallContent fc)
                         {
-                            lastToolName = fc.Name;
+                            callNames.Remember(fc);
                             Telemetry.TelemetrySink.RecordToolCall(_orchestratorModelId, "Orchestrator", fc.Name);
                             HookWorker.Enqueue(HookWorker.ToolCallEvent("Orchestrator", fc));
 
@@ -1389,12 +1389,13 @@ public static class MultiAgentOrchestrator
                         }
                         else if (content is FunctionResultContent fr)
                         {
+                            string resultTool = callNames.NameFor(fr.CallId);
                             HookWorker.Enqueue(HookWorker.ToolResultEvent("Orchestrator", fr));
 
                             var resultText = fr.Result?.ToString();
 
                             if (resultText != null)
-                                MuxConsole.WriteToolResult("Orchestrator", lastToolName ?? "unknown", resultText, true);
+                                MuxConsole.WriteToolResult("Orchestrator", resultTool, resultText, true, callId: fr.CallId);
                             Activity.Current?.SetTag("success", true);
                             if (resultText != null)
                                 Activity.Current?.SetTag("result", resultText.Length > 4096 ? resultText[..4096] : resultText);
@@ -1402,7 +1403,7 @@ public static class MultiAgentOrchestrator
 
                             OtelMetrics.ToolCalls.Add(1,
                                 new KeyValuePair<string, object?>("agent", "Orchestrator"),
-                                new KeyValuePair<string, object?>("tool", lastToolName ?? "unknown"));
+                                new KeyValuePair<string, object?>("tool", resultTool));
 
                             if (!prodMode && !currentlyStreaming && thinking != null)
                             {
@@ -1657,7 +1658,7 @@ public static class MultiAgentOrchestrator
 
             ThinkingIndicator? thinking = null;
             bool startedStreaming = false;
-            string? lastToolName = null;
+            var callNames = new ToolCallNames();
             bool currentlyStreaming = false;
             var turnSw = Stopwatch.StartNew();
 
@@ -1742,7 +1743,7 @@ public static class MultiAgentOrchestrator
                         {
                             // ask_user waits on a human and must not count against the watchdog.
                             if (fc.Name == "ask_user") { pendingAskUser.Add(fc.CallId); activityTimeout.Suspend(); }
-                            lastToolName = fc.Name;
+                            callNames.Remember(fc);
                             Telemetry.TelemetrySink.RecordToolCall(specialist.Agent.Id, specialist.Def.Name, fc.Name);
                             HookWorker.Enqueue(HookWorker.ToolCallEvent(specialist.Def.Name, fc));
 
@@ -1787,6 +1788,7 @@ public static class MultiAgentOrchestrator
                         }
                         else if (content is FunctionResultContent fr)
                         {
+                            string resultTool = callNames.NameFor(fr.CallId);
                             pendingAskUser.Remove(fr.CallId);
                             if (pendingAskUser.Count == 0) activityTimeout.Resume();
 
@@ -1795,7 +1797,7 @@ public static class MultiAgentOrchestrator
                             var resultText = fr.Result?.ToString();
 
                             if (resultText != null)
-                                MuxConsole.WriteToolResult(specialist.Def.Name, lastToolName ?? "unknown", resultText, true);
+                                MuxConsole.WriteToolResult(specialist.Def.Name, resultTool, resultText, true, callId: fr.CallId);
 
                             Activity.Current?.SetTag("success", true);
                             if (resultText != null)
@@ -1804,7 +1806,7 @@ public static class MultiAgentOrchestrator
 
                             OtelMetrics.ToolCalls.Add(1,
                                 new KeyValuePair<string, object?>("agent", specialist.Def.Name),
-                                new KeyValuePair<string, object?>("tool", lastToolName ?? "unknown"));
+                                new KeyValuePair<string, object?>("tool", resultTool));
 
                             if (!prodMode && !currentlyStreaming && thinking != null)
                             {
