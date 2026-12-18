@@ -98,6 +98,17 @@ public class WebUiFeedbackRound2Tests
     }
 
     [Fact]
+    public void AtFiles_EnterStillSends_UnlessTheUserPickedARow()
+    {
+        // "cc @alice" or "npm i @types/node" must send as typed: a file row is a suggestion, picked by Tab, a click,
+        // or Enter after moving through the list with the arrow keys.
+        Assert.Contains("} else if (e.key === 'Enter' && input.value[0] !== '/' && !(paletteNav && paletteItems.length)) {", Html);
+        Assert.Contains("paletteNav = false;\n    paletteOpen = true;", Fn("openPalette"));
+        Assert.Contains("paletteNav = true;\n      paletteActive = (paletteActive + 1)", Html);
+        Assert.Contains("paletteNav = true;\n      paletteActive = (paletteActive - 1", Html);
+    }
+
+    [Fact]
     public void SessionsRail_Slides_AndWearsTheTheme()
     {
         Assert.Contains(".mux-rail { display: flex; transform: translateX(-100%); visibility: hidden; box-shadow: none;", Html);

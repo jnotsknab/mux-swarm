@@ -6822,6 +6822,7 @@ const icons = {
   let paletteOpen = false;
   let paletteItems = [];
   let paletteActive = 0;
+  let paletteNav = false;   // the user moved through the list with the arrow keys since it last opened
 
   function fuzzyScore(query, target) {
     if (!query) return 1;
@@ -6935,6 +6936,7 @@ const icons = {
   function openPalette(query) {
     paletteItems = buildPalette(query);
     paletteActive = 0;
+    paletteNav = false;
     paletteOpen = true;
     cmdPalette.classList.add('open');
     renderPalette();
@@ -6971,15 +6973,21 @@ const icons = {
     if (!paletteOpen) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault(); e.stopPropagation();
+      paletteNav = true;
       paletteActive = (paletteActive + 1) % Math.max(1, paletteItems.length);
       renderPalette();
     } else if (e.key === 'ArrowUp') {
       e.preventDefault(); e.stopPropagation();
+      paletteNav = true;
       paletteActive = (paletteActive - 1 + paletteItems.length) % Math.max(1, paletteItems.length);
       renderPalette();
     } else if (e.key === 'Tab') {
       e.preventDefault(); e.stopPropagation();
       applyPaletteSelection(paletteItems[paletteActive]);
+    } else if (e.key === 'Enter' && input.value[0] !== '/' && !(paletteNav && paletteItems.length)) {
+      // '@' file rows are suggestions: Enter (or Ctrl+Enter) still sends the message ("cc @alice", "npm i @types/node")
+      // unless the user picked a row with the arrow keys. Tab and a click always pick.
+      closePalette();
     } else if (e.key === 'Enter' && !e.shiftKey && paletteItems.length) {
       const typed = input.value.trim().toLowerCase();
       const sel = paletteItems[paletteActive];
