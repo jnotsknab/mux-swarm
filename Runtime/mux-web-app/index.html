@@ -159,6 +159,10 @@
   --mux-prose-size: calc(15.5px * var(--ui-font-scale, 1));
   --mux-prose-leading: var(--ui-line-height);
   --mux-content-max: 100%;
+  /* Prose measure (max line length) and transcript rhythm. Classic keeps full-width prose; Gazette sets 68ch. */
+  --mux-measure: none;
+  --turn-gap: 24px;
+  --block-gap: 8px;
   --mux-radius: 8px;
   --mux-bubble-bg: rgba(var(--accent-rgb), 0.10);
   --mux-bubble-fg: var(--text);
@@ -2715,8 +2719,13 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
     --font-sans: var(--font-serif);
     --mux-font-ui: var(--font-serif);
     --mux-font-prose: var(--font-serif);
-    --mux-prose-size: calc(16.5px * var(--ui-font-scale, 1));
-    --mux-prose-leading: 1.7;
+    --mux-prose-size: calc(17px * var(--ui-font-scale, 1));
+    --mux-prose-leading: 1.6;
+    /* Reading measure: prose lines stop near 70 characters; code blocks and tables keep the full column. In em, not
+       ch: ch is the width of "0", which in the reading serif is far wider than an average letter (68ch ran ~95
+       characters a line). Measured at 17px: 30 x the prose size averages ~65-70 characters a line. Expressed in
+       the prose size (not em) so tool rows, which use a smaller font, line up with the prose edge. */
+    --mux-measure: calc(30 * var(--mux-prose-size));
     /* Fluid reading column: 760px on small windows, ~62% of the viewport on wide ones, capped so
        prose lines stay readable (the cap follows the UI font scale). */
     --mux-content-max: clamp(760px, 62vw, calc(1180px * var(--ui-font-scale, 1)));
@@ -3307,7 +3316,7 @@ const icons = {
     { id: 'gazette', name: 'Gazette', dot: '#1f3a5f', defaultVariant: 'system',
       vars: { '--bg': '#141820', '--bg-card': '#1b2029', '--bg-input': '#20262f', '--border': 'rgba(196, 204, 216, 0.14)', '--text': '#e8e6e1', '--muted': '#9aa1ab', '--blue': '#86a8d8', '--green': '#7fb592', '--amber': '#d6aa5b', '--red': '#e07b72', '--agent': '#a99ad6', '--accent': '#8fb0e0', '--accent-rgb': '143, 176, 224', '--green-rgb': '127, 181, 146', '--blue-rgb': '134, 168, 216', '--amber-rgb': '214, 170, 91', '--red-rgb': '224, 123, 114', '--agent-rgb': '169, 154, 214' },
       variants: {
-        light: { vars: { '--bg': '#f4f2ed', '--bg-card': '#fbfaf7', '--bg-input': '#ffffff', '--border': 'rgba(28, 32, 40, 0.14)', '--text': '#1b1e24', '--muted': '#5f6570', '--blue': '#2a4f86', '--green': '#2f7a4b', '--amber': '#9a6510', '--red': '#b23a32', '--agent': '#5b4a9c', '--accent': '#1f3a5f', '--accent-rgb': '31, 58, 95', '--accent-fg': '#ffffff', '--green-rgb': '47, 122, 75', '--blue-rgb': '42, 79, 134', '--amber-rgb': '154, 101, 16', '--red-rgb': '178, 58, 50', '--agent-rgb': '91, 74, 156', '--muted-rgb': '95, 101, 112' } },
+        light: { vars: { '--bg': '#f4f2ed', '--bg-card': '#fbfaf7', '--bg-input': '#ffffff', '--border': 'rgba(28, 32, 40, 0.14)', '--text': '#1b1e24', '--muted': '#5f6570', '--blue': '#2a4f86', '--green': '#2f7a4b', '--amber': '#86570d', '--red': '#b23a32', '--agent': '#5b4a9c', '--accent': '#1f3a5f', '--accent-rgb': '31, 58, 95', '--accent-fg': '#ffffff', '--green-rgb': '47, 122, 75', '--blue-rgb': '42, 79, 134', '--amber-rgb': '134, 87, 13', '--red-rgb': '178, 58, 50', '--agent-rgb': '91, 74, 156', '--muted-rgb': '95, 101, 112' } },
         dark:  { vars: { '--accent-fg': '#0f1318', '--muted-rgb': '154, 161, 171' } }
       } },
     { id: 'zinc', name: 'Classic', dot: '#09090b', vars: { '--bg': '#09090b', '--bg-card': 'rgba(24, 24, 27, 0.6)', '--bg-input': 'rgba(39, 39, 42, 0.5)', '--border': 'rgba(63, 63, 70, 0.4)', '--text': '#fafafa', '--muted': '#a1a1aa', '--blue': '#3b82f6', '--green': '#10b981', '--amber': '#f59e0b', '--red': '#ef4444', '--agent': '#8b5cf6', '--accent': '#64B4DC', '--accent-rgb': '100, 180, 220', '--green-rgb': '16, 185, 129', '--blue-rgb': '59, 130, 246', '--amber-rgb': '245, 158, 11', '--red-rgb': '239, 68, 68', '--agent-rgb': '139, 92, 246' } },
@@ -3860,6 +3869,7 @@ const icons = {
   // auto-collapses at 4+ unless the user has toggled it manually. Any stream
   // text or turn boundary breaks the group so ordering stays faithful.
   let _toolGroup = null;
+  let _turnT0 = 0;   // performance.now() at the lead's agent_turn_start; feeds the turn summary line
   function breakToolGroup() { _toolGroup = null; }
   // Break the status-pill run at the SAME ordering boundaries as tool groups
   // (turn start/end, prose stream, tool activity) so a pill cluster never
@@ -3873,7 +3883,6 @@ const icons = {
     el.innerHTML =
       '<div class="tool-group-header">' +
         '<span class="tg-chev"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span>' +
-        '<span class="tg-zap">' + icons.zap + '</span>' +
         '<span class="tg-label"></span>' +
         '<span class="tg-latest"></span>' +
       '</div>' +
@@ -3881,7 +3890,7 @@ const icons = {
     const g = { el, body: el.querySelector('.tool-group-body'),
                 label: el.querySelector('.tg-label'),
                 latest: el.querySelector('.tg-latest'),
-                count: 0, userToggled: false };
+                count: 0, userToggled: false, t0: performance.now(), t1: 0 };
     el.querySelector('.tool-group-header').addEventListener('click', () => {
       g.userToggled = true;
       el.classList.toggle('open');
@@ -3900,8 +3909,9 @@ const icons = {
     const row = document.createElement('div');
     row.className = 'tool-call';
     row.dataset.mux = 'tool';
-    row.innerHTML = html;
+    row.innerHTML = html + '<span class="tr-stat"></span><span class="tr-dur"></span>';
     row._resultSeen = false;
+    row._t0 = performance.now();
     if (!toolGroupingEnabled()) {
       breakToolGroup();
       output.appendChild(row);
@@ -3913,8 +3923,9 @@ const icons = {
     g.count++;
     g.body.appendChild(row);
     _lastToolCallRow = row;
-    g.label.textContent = g.count === 1 ? '1 tool call' : (g.count + ' tool calls');
-    g.latest.textContent = '\u00b7 ' + (row.textContent || '').trim();
+    row._group = g;
+    labelToolGroup(g);
+    g.latest.textContent = '\u00b7 ' + (row.querySelector('.tool') || row).textContent.trim();
     // Auto-collapse behavior + threshold come from settings (via body
     // class/dataset — settings IIFE has no shared scope with this one).
     const autoOff = document.body.classList.contains('tool-group-autocollapse-off');
@@ -3966,6 +3977,12 @@ const icons = {
       return '<span>' + e + '</span>';
     }).join('\n');
     if (capped > 0) html += '\n<span class="td-more">\u2026 output truncated (' + capped + ' more chars)</span>';
+    if (row._args) {
+      let a = row._args;
+      try { a = JSON.stringify(typeof a === 'string' ? JSON.parse(a) : a, null, 1); } catch (_) { a = String(a); }
+      if (a.length > 2000) a = a.slice(0, 2000) + '\u2026';
+      html = '<span class="td-args">' + esc(a) + '</span>' + html;
+    }
     const detail = document.createElement('div');
     detail.className = 'tool-detail';
     detail.innerHTML = html;
@@ -4352,7 +4369,7 @@ const icons = {
           el.dataset.mux = 'msg-user';
           el.innerHTML = `<span class="bubble">${attachmentsHtml}<div>${renderMarkdown(displayTxt)}</div></span>`;
           const time = (ev.timestamp ? new Date(ev.timestamp) : new Date()).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
-          el.innerHTML += `<span class="msg-time">${time}</span>`;
+          el.insertAdjacentHTML('afterbegin', `<span class="msg-time">${time}</span>`);
           // Hover-only copy button on the bubble; copies the raw text (pre-markdown).
           { const bubbleEl = el.querySelector('.bubble'); if (bubbleEl) attachMsgCopy(bubbleEl, displayTxt); }
           // If an optimistic /compact placeholder is sitting above this bubble
@@ -4396,6 +4413,7 @@ const icons = {
         breakToolGroup(); try { breakPillGroup(); } catch(_){}
         try { breakReasoningBlock(); } catch(_){}
         setBusy(true);
+        _turnT0 = performance.now();
         const time = (ev.timestamp ? new Date(ev.timestamp) : new Date()).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
         appendHTML(`<div class=\"agent-turn\"><span class=\"agent-badge\">${esc(ev.agent || 'Agent')}</span><span class=\"msg-time\" style=\"margin-top:0;margin-left:4px\">${time}</span></div>`);
         break;
@@ -4408,6 +4426,8 @@ const icons = {
         breakToolGroup(); try { breakPillGroup(); } catch(_){}
         try { breakReasoningBlock(); } catch(_){}
         setBusy(false);
+        // The turn's length, read by the token line that follows (the turn summary).
+        if (_turnT0) { document.body.dataset.muxTurnMs = String(Math.round(performance.now() - _turnT0)); _turnT0 = 0; }
         // Safety net: if a /compact placeholder is still showing when the turn
         // ends (compaction always wraps inside a turn), the real event matcher
         // didn't fire -- drop it so the spinner doesn't tick forever.
@@ -4498,14 +4518,15 @@ const icons = {
       case 'tool_call':
         if (isSubAgent(ev.agent)) {
           const r = setSubStatus(ev.agent, 'running', 'working');
-          const tn = friendlyToolName(ev.tool || '', ev.agent || '', ev.arguments || ev.input);
+          const tn = friendlyToolName(ev.tool || '', ev.agent || '', ev.arguments || ev.input || ev.args);
           const tmp = document.createElement('span'); tmp.innerHTML = tn;
           r.previewEl.textContent = (tmp.textContent || '').trim();
           subToolCall(ev.agent, tn);   // expandable nested card (a following tool_result fills it)
           break;
         }
         removeThinkingBar();
-        addToolCallRow(`<span class="tool">${friendlyToolName(ev.tool || '', ev.agent || '', ev.arguments || ev.input)}</span>`);
+        addToolCallRow(`<span class="tool">${friendlyToolName(ev.tool || '', ev.agent || '', ev.arguments || ev.input || ev.args)}</span>`);
+        if (_lastToolCallRow) _lastToolCallRow._args = ev.arguments || ev.input || ev.args || null;
         break;
 
       case 'tool_result':
@@ -4525,6 +4546,7 @@ const icons = {
             removeThinkingBar();
             addToolCallRow(`<span class="tool">${friendlyToolName(ev.tool || '', ev.agent || '')}</span>`);
           }
+          if (_lastToolCallRow && !_lastToolCallRow._resultSeen) finishToolRow(_lastToolCallRow, ev.result || ev.output || ev.content || ev.text, !!ev.isError);
           if (_lastToolCallRow) _lastToolCallRow._resultSeen = true;
           // Display summary in main chat
           if (ev.summary) {
@@ -5568,7 +5590,7 @@ const icons = {
         let isHeader = i + 1 < lines.length && lines[i+1].trim().match(/^\|[\s\-:|]+\|$/);
         let tag = isHeader ? 'strong' : 'span';
         let isKV = cells.length === 2;
-        let html = '<div style="overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch;"><div style="display:grid;grid-template-columns:repeat(' + cells.length + ', minmax(150px, 1fr));gap:16px;padding:6px 12px;font-size:0.92em;border-bottom:1px solid ' + (isHeader ? 'var(--blue)' : 'var(--border)') + ';' + (isHeader ? 'background:var(--bg-input);' : '') + '">';
+        let html = '<div class="md-table" style="overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch;"><div style="display:grid;grid-template-columns:repeat(' + cells.length + ', minmax(150px, 1fr));gap:16px;padding:6px 12px;font-size:0.92em;border-bottom:1px solid ' + (isHeader ? 'var(--blue)' : 'var(--border)') + ';' + (isHeader ? 'background:var(--bg-input);' : '') + '">';
         cells.forEach((c, idx) => {
           let style;
           if (isHeader) {
@@ -5630,85 +5652,108 @@ const icons = {
   }
 
   /** Map raw MCP tool names like "Filesystem_read_file" to friendly descriptions */
+  // Tool rows share one grammar: a small-caps verb, then the target in mono (truncated). The result stat
+  // (+N -N for a diff, a pass/fail count, or "error") and the duration fill in when the result arrives.
+  // The name is split from its server prefix ("Filesystem_", "mcp__srv__") so no raw tool id is shown.
+  const TOOL_VERBS = [
+    [/^(read_text_file|read_file|read_multiple_files|read_media_file|get_file_info)$/, 'read', ['path', 'paths']],
+    [/^write_file$/, 'write', ['path']],
+    [/^edit_file$/, 'edit', ['path']],
+    [/^(list_directory|list_directory_with_sizes|directory_tree|list_allowed_directories)$/, 'list', ['path']],
+    [/^create_directory$/, 'mkdir', ['path']],
+    [/^move_file$/, 'move', ['source']],
+    [/^(execute_command_async|execute_command|run_command|run_shell|shell|bash)$/, 'ran', ['command', 'cmd']],
+    [/(^|_)(repl_shell_exec|execute_python)$/, 'ran', ['code']],
+    [/^(wait_job_progress|wait_python_progress|check_job_status|check_python_status|check_delegations|system_sleep)$/, 'wait', ['job_id', 'jobId', 'seconds']],
+    [/^fetch/, 'fetch', ['url']],
+    [/search/, 'search', ['query', 'pattern']],
+    [/^delegate/, 'delegate', ['agentName', 'agent', 'assignments']],
+    [/^ask_user$/, 'ask', ['question']],
+    [/^analyze_image$/, 'view', ['imagePath', 'path']],
+  ];
+  function splitToolName(raw) {
+    let n = String(raw || '').replace(/unknown/ig, '').trim();
+    if (n.startsWith('default_api:')) n = n.substring(12);
+    const dbl = n.lastIndexOf('__'); if (dbl >= 0) n = n.substring(dbl + 2);
+    const m = /^([A-Z][A-Za-z0-9]*)_(.+)$/.exec(n);
+    return m ? { server: m[1], action: m[2] } : { server: '', action: n };
+  }
+  function toolTarget(key, v) {
+    if (Array.isArray(v)) {
+      const names = v.map(x => (x && typeof x === 'object') ? (x.agentName || x.agent || x.path || '') : String(x)).filter(Boolean);
+      return names.join(', ');
+    }
+    if (v === null || v === undefined || typeof v === 'object') return '';
+    let s = String(v).trim();
+    if (key === 'path' || key === 'paths' || key === 'imagePath' || key === 'source') s = s.split(/[\\/]/).filter(Boolean).pop() || s;
+    else if (key === 'url') { try { const u = new URL(s); s = u.host + (u.pathname === '/' ? '' : u.pathname); } catch (_) {} }
+    else s = (s.split('\n').find(l => l.trim()) || '').trim();
+    return s.length > 160 ? s.slice(0, 160) + '\u2026' : s;
+  }
   function friendlyToolName(raw, agent, args) {
     if (!raw) return 'Thinking...';
-    let cleanName = raw.replace(/unknown/ig, '').trim();
-    if (cleanName.startsWith('default_api:')) cleanName = cleanName.substring(12);
-
-    // Try to parse args if it's a string
+    const { action } = splitToolName(raw);
     let parsedArgs = null;
-    if (args) {
-        if (typeof args === 'string') {
-            try {
-                parsedArgs = JSON.parse(args);
-            } catch (e) {
-                // Ignore parse errors
-            }
-        } else if (typeof args === 'object') {
-            parsedArgs = args;
-        }
-    }
-
-    // --- 1. Try to format dynamically based on arguments (if available) ---
+    if (typeof args === 'string') { try { parsedArgs = JSON.parse(args); } catch (_) {} }
+    else if (args && typeof args === 'object') parsedArgs = args;
+    const rule = TOOL_VERBS.find(r => r[0].test(action));
+    const words = action.split(/[_\s]+/).filter(Boolean);
+    let verb = rule ? rule[1] : (words[0] || 'tool').toLowerCase();
+    let target = '';
     if (parsedArgs) {
-        if (cleanName === 'ReplShellMcp_execute_python' && parsedArgs.code) {
-            if (parsedArgs.code.includes('import re')) return `<span style="color:var(--blue)">Writing regex script...</span>`;
-            if (parsedArgs.code.includes('open(')) return `<span style="color:var(--blue)">Writing file script...</span>`;
-            if (parsedArgs.code.includes('requests.get')) return `<span style="color:var(--blue)">Writing network script...</span>`;
-            return `<span style="color:var(--blue)">Executing Python script...</span>`;
-        }
-        if (cleanName === 'ReplShellMcp_execute_command_async' && parsedArgs.command) {
-            const cmd = parsedArgs.command.split(' ')[0];
-            return `<span style="color:var(--blue)">Running command:</span> ${esc(cmd)}`;
-        }
-        if (cleanName === 'ask_user' && parsedArgs.question) {
-            const q = parsedArgs.question.length > 30 ? parsedArgs.question.substring(0, 30) + '...' : parsedArgs.question;
-            return `<span style="color:var(--blue)">Asking:</span> "${esc(q)}"`;
-        }
-        if (cleanName === 'analyze_image' && parsedArgs.imagePath) {
-            const filename = parsedArgs.imagePath.split('/').pop();
-            return `<span style="color:var(--blue)">Analyzing</span> ${esc(filename)}...`;
-        }
-        if (cleanName === 'BraveSearchMCP_brave_web_search' && parsedArgs.query) {
-            return `<span style="color:var(--blue)">Searching Brave for</span> "${esc(parsedArgs.query)}"`;
-        }
-        if (cleanName === 'Fetch_fetch' && parsedArgs.url) {
-            try {
-                const domain = new URL(parsedArgs.url).hostname;
-                return `<span style="color:var(--blue)">Fetching</span> ${esc(domain)}...`;
-            } catch(e) {}
-        }
-        if ((cleanName === 'Filesystem_read_text_file' || cleanName === 'Filesystem_read_file') && parsedArgs.path) {
-            const filename = parsedArgs.path.split('/').pop();
-            return `<span style="color:var(--blue)">Reading</span> ${esc(filename)}...`;
-        }
-        if (cleanName === 'Filesystem_write_file' && parsedArgs.path) {
-            const filename = parsedArgs.path.split('/').pop();
-            return `<span style="color:var(--blue)">Writing</span> ${esc(filename)}...`;
-        }
-        if (cleanName === 'Filesystem_list_directory' && parsedArgs.path) {
-            let p = parsedArgs.path;
-            if (p === '.') p = 'current directory';
-            else p = p.split('/').pop() || p;
-            return `<span style="color:var(--blue)">Listing</span> ${esc(p)}...`;
-        }
+      for (const k of (rule ? rule[2] : [])) { if (parsedArgs[k] !== undefined) { target = toolTarget(k, parsedArgs[k]); if (target) break; } }
+      if (!target) for (const k of Object.keys(parsedArgs)) { if (typeof parsedArgs[k] === 'string' && parsedArgs[k].trim()) { target = toolTarget(k, parsedArgs[k]); break; } }
     }
-
-    // --- 2. Fallback: Clean formatting (No random phrases) ---
-    const idx = cleanName.indexOf('_');
-    if (idx > 0) {
-        const server = cleanName.substring(0, idx);
-        const action = cleanName.substring(idx + 1);
-        
-        if (server === 'Filesystem') return `<span style="color:var(--muted)">File System:</span> ${esc(action)}`;
-        if (server === 'ReplShellMcp') return `<span style="color:var(--muted)">Shell:</span> ${esc(action)}`;
-        if (server === 'BraveSearchMCP') return `<span style="color:var(--muted)">Brave:</span> ${esc(action)}`;
-        if (server === 'ShadcnUI') return `<span style="color:var(--muted)">Shadcn:</span> ${esc(action)}`;
-        
-        return `<span style="color:var(--muted)">${esc(server)}:</span> ${esc(action)}`;
+    if (!target && !rule) target = words.slice(1).join(' ');
+    return '<span class="tr-verb">' + esc(verb) + '</span>' + (target ? ' <span class="tr-target" title="' + esc(target) + '">' + esc(target) + '</span>' : '');
+  }
+  // The text of a tool result (MCP envelopes unwrapped), for the row's stat.
+  function toolResultText(raw) {
+    let text = typeof raw === 'string' ? raw : JSON.stringify(raw);
+    try {
+      const p = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (p && Array.isArray(p.content)) { const tb = p.content.filter(c => c.type === 'text').map(c => c.text); if (tb.length) text = tb.join('\n'); }
+      else if (p && typeof p.content === 'string') text = p.content;
+      else if (p && typeof p.result === 'string') text = p.result;
+    } catch (_) {}
+    return text || '';
+  }
+  function toolResultStat(raw, isError) {
+    if (isError) return '<span class="bad">error</span>';
+    const text = toolResultText(raw);
+    if (!text) return '';
+    const lines = text.split('\n');
+    const isDiff = lines.some(l => l.startsWith('@@ ')) ||
+      (lines.some(l => /^---\s+\S/.test(l) && !/^---\s+(STDOUT|STDERR)\s*---/.test(l)) && lines.some(l => /^\+\+\+\s+\S/.test(l)));
+    if (isDiff) {
+      let a = 0, d = 0;
+      lines.forEach(l => { if (/^\+(?!\+\+)/.test(l)) a++; else if (/^-(?!--)/.test(l)) d++; });
+      return (a ? '<span class="add">+' + a + '</span>' : '') + (a && d ? ' ' : '') + (d ? '<span class="del">\u2212' + d + '</span>' : '');
     }
-    
-    return `<span style="color:var(--blue)">Tool:</span> ${esc(cleanName)}`;
+    const t = /Failed:\s*(\d+),\s*Passed:\s*(\d+)/i.exec(text);
+    if (t) return +t[1] > 0 ? '<span class="bad">' + t[1] + ' failed</span>' : t[2] + ' passed';
+    return '';
+  }
+  function fmtDur(ms) {
+    if (!(ms >= 100)) return '';
+    if (ms < 10000) return (ms / 1000).toFixed(1) + 's';
+    const s = Math.round(ms / 1000);
+    return s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + (s % 60) + 's';
+  }
+  // A result arrived for this row: fill its stat and duration, and the group's "N steps · time" label.
+  function finishToolRow(row, raw, isError) {
+    if (!row || row._done) return;
+    row._done = true;
+    const now = performance.now();
+    const st = row.querySelector('.tr-stat'), du = row.querySelector('.tr-dur');
+    if (st) st.innerHTML = raw || isError ? toolResultStat(raw, isError) : '';
+    if (du && row._t0) du.textContent = fmtDur(now - row._t0);
+    const g = row._group;
+    if (g) { g.t1 = now; labelToolGroup(g); }
+  }
+  function labelToolGroup(g) {
+    const dur = g.t0 && g.t1 ? fmtDur(g.t1 - g.t0) : '';
+    g.label.textContent = g.count + (g.count === 1 ? ' step' : ' steps') + (dur ? ' \u00b7 ' + dur : '');
   }
 
   // ─── Interactive prompts ───
@@ -10522,18 +10567,30 @@ const icons = {
     });
   }
 
+  // Turn summary: one centred hairline with a small-caps caption, "worked 41s · 5.6k tokens". Zero fields are left out.
+  function compactNum(n){
+    if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace(/\.0$/, '') + 'M';
+    if (n >= 1e3) return (n / 1e3).toFixed(n >= 1e4 ? 0 : 1).replace(/\.0$/, '') + 'k';
+    return String(n);
+  }
+  function turnSummaryText(ms, total, cached){
+    const bits = [];
+    if (ms >= 1000) { const s = Math.round(ms / 1000); bits.push('worked ' + (s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + (s % 60) + 's')); }
+    if (total > 0) bits.push(compactNum(total) + ' tokens');
+    if (cached > 0) bits.push(compactNum(cached) + ' cached');
+    return bits.join(' \u00b7 ');
+  }
   function decorateTokenBadge(el, tokenMatch){
     el.className = 'event mux-token-badge';
     if (tokenMatch) {
-      const total = tokenMatch[1];
-      const cached = tokenMatch[2];
-      let html = '<span class="pill-tag">Tokens</span>' +
-                 '<span class="mux-kv"><span class="v">' + escapeHtml(total) + '</span></span>';
-      if (cached) {
-        html += '<span class="mux-sep">\u00b7</span>' +
-                '<span class="mux-kv"><span class="k">Cached</span><span class="v">' + escapeHtml(cached) + '</span></span>';
-      }
-      el.innerHTML = html;
+      const num = s => parseInt(String(s || '0').replace(/[^\d]/g, ''), 10) || 0;
+      const ms = parseInt(document.body.dataset.muxTurnMs || '0', 10) || 0;
+      delete document.body.dataset.muxTurnMs;
+      const cap = turnSummaryText(ms, num(tokenMatch[1]), num(tokenMatch[2]));
+      el.classList.add('mux-turn-sum');
+      el.title = 'Session tokens ' + tokenMatch[1] + (tokenMatch[2] ? ', cached ' + tokenMatch[2] : '');
+      el.innerHTML = cap ? '<span class="ts-rule"></span><span class="ts-cap">' + escapeHtml(cap) + '</span><span class="ts-rule"></span>' : '';
+      if (!cap) el.classList.add('mux-turn-sum-empty');
     }
   }
 
@@ -16197,6 +16254,99 @@ body.mux-xp-docked .input-area { --composer-right-inset: var(--mux-xp-dock); }
     attachHost: init,
   });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
+</script>
+
+<!-- ===== Reading polish: prose measure, turn rhythm, tool rows, turn summary, phone overlays ===== -->
+<style>
+@layer mux.strong {
+  /* Prose measure: lines of prose stop at --mux-measure (Gazette 68ch; none elsewhere). Code blocks and
+     tables keep the full column. Children are rendered straight into the block while it streams, then
+     wrapped in .stream-body when it finishes. */
+  .stream-block > :not(.stream-body, .code-block, .md-table, .msg-copy-btn, .thinking-bar, pre, table),
+  .stream-block > .stream-body > :not(.code-block, .md-table, pre, table) { max-width: var(--mux-measure, none); }
+
+  /* Tool rows: VERB · target · stat · duration. Verb in small caps, target in mono (truncated), the stat
+     (+N in green, -N in red, a pass/fail count) and the duration in tabular figures, right-aligned. */
+  /* Tool rows end at the prose edge, so a stat sits near its target and shares the prose's right edge (+4px: the
+     prose block's side padding). With no measure (Classic) the calc is invalid and max-width stays none. */
+  .tool-call { min-width: 0; }
+  :is(.tool-group, #output > .tool-call) { max-width: calc(var(--mux-measure) + 4px); }
+  .tool-call .tool { display: flex; align-items: baseline; gap: 8px; flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--muted); }
+  .tr-verb { flex: 0 0 auto; color: var(--muted); font-family: var(--mux-font-ui); text-transform: lowercase; font-variant-caps: all-small-caps;
+    font-size: calc(13px * var(--ui-font-scale, 1)); letter-spacing: 0.06em; }
+  .tr-target { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text);
+    font-family: var(--font-mono); font-size: calc(12.5px * var(--ui-font-scale, 1)); }
+  .tool-call :is(.tr-stat, .tr-dur) { flex: 0 0 auto; font-family: var(--font-mono); font-size: calc(11.5px * var(--ui-font-scale, 1));
+    font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+  .tool-call .tr-stat { margin-left: auto; }
+  .tool-call .tr-dur { min-width: 4ch; text-align: right; }
+  .tool-call :is(.tr-stat, .tr-dur):empty { display: none; }
+  .tr-stat .add { color: var(--green); }
+  .tr-stat :is(.del, .bad) { color: var(--red); }
+  .tool-group-header .tg-label { text-transform: lowercase; font-variant-caps: all-small-caps; font-size: calc(13px * var(--ui-font-scale, 1));
+    letter-spacing: 0.06em; font-variant-numeric: tabular-nums; }
+  .tool-detail .td-args { display: block; margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--border); color: var(--muted); }
+
+  /* Turn summary: one centred hairline with a small-caps caption ("worked 41s · 5.6k tokens"). */
+  .mux-token-badge.mux-turn-sum { display: flex; align-items: center; gap: 12px; width: auto; max-width: none; align-self: stretch;
+    margin: var(--block-gap, 8px) 0; padding: 0; background: transparent; border: 0; border-radius: 0; color: var(--muted); }
+  .mux-turn-sum .ts-rule { flex: 1 1 0; min-width: 16px; border-top: 1px solid var(--border); }
+  .mux-turn-sum .ts-cap { flex: 0 1 auto; text-transform: lowercase; font-variant-caps: all-small-caps; font-size: calc(13px * var(--ui-font-scale, 1));
+    letter-spacing: 0.08em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mux-token-badge.mux-turn-sum-empty { display: none; }
+
+  /* Contrast (AA 4.5:1): quiet transcript text is quiet through --muted, which passes AA in every Gazette scheme,
+     never through opacity on top of it. A legacy rule faded every .event (status lines, the turn summary) to 0.65,
+     which put the WARN word at 2.8:1 in Gazette light; timestamps, the group's latest-call hint and the splash
+     attribution were faded the same way. */
+  #output :is(.event, .tg-latest), .mux-splash-tip .lbl { opacity: 1; }
+  html[data-mux-style="gazette"] .agent-turn .msg-time { opacity: 1; }
+  .user-msg > .msg-time, .agent-turn > .msg-time { color: var(--muted); }
+
+  /* The user's timestamp sits in the hover row above the bubble instead of adding a line under it. */
+  .user-msg { position: relative; }
+  .user-msg > .msg-time { position: absolute; right: 2px; top: -16px; margin: 0; line-height: 16px; opacity: 0; pointer-events: none; }
+  .user-msg:hover > .msg-time { opacity: 1; }
+}
+@layer mux.base {
+  /* Gazette rhythm: --turn-gap between a user turn and an agent turn, --block-gap inside a turn. */
+  html[data-mux-style="gazette"] .user-msg { padding: 0; margin: var(--turn-gap) 0 var(--block-gap); }
+  html[data-mux-style="gazette"] .agent-turn { margin: var(--turn-gap) 0 var(--block-gap); }
+  html[data-mux-style="gazette"] #output > :is(.tool-group, .stream-block, .reasoning-block) { margin-top: var(--block-gap); margin-bottom: var(--block-gap); }
+  html[data-mux-style="gazette"] #output > .tool-call { margin: 0; }
+  /* Phone: tool rows keep the same plain line (no tinted capsule). */
+  @media (max-width: 640px) {
+    html[data-mux-style="gazette"] .tool-call { display: flex; padding: 4px 0; margin: 0; background: none; border: 0; border-radius: 0; color: var(--muted); }
+    html[data-mux-style="gazette"] .tool-result { margin: 0 0 4px 4px; background: none; border-radius: 0; border-left: 1px solid var(--border); }
+  }
+
+  /* Phone overlays: a tap-to-close scrim under the sessions rail (and the file panel on phones), and
+     44px closers, so an open panel never traps the control that opened it. */
+  .mux-scrim { display: none; position: fixed; inset: 0; z-index: 69; background: rgb(0 0 0 / 0.28); -webkit-tap-highlight-color: transparent; }
+  @media (max-width: 900px) {
+    body.mux-rail-open .mux-scrim { display: block; }
+    #muxRailHide, .sidebar-close { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  }
+  @media (max-width: 640px) {
+    /* The file panel leaves a 44px strip of scrim to tap. */
+    :root { --sidebar-width: calc(100vw - 44px); }
+    body:has(.sidebar.open) .mux-scrim { display: block; }
+  }
+  @media (prefers-reduced-motion: no-preference) { .mux-scrim { animation: muxScrimIn 0.18s ease-out; } }
+  @keyframes muxScrimIn { from { opacity: 0; } to { opacity: 1; } }
+}
+</style>
+<script>
+/* Tap-to-close scrim for the overlays: closes the sessions rail and the file panel. */
+(function(){
+  var s = document.createElement('div'); s.className = 'mux-scrim'; s.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(s);
+  s.addEventListener('click', function(){
+    if (document.body.classList.contains('mux-rail-open') && window.MuxRail) window.MuxRail.close();
+    var sb = document.getElementById('sidebar'), c = document.getElementById('sidebarClose');
+    if (sb && sb.classList.contains('open') && c) c.click();
+  });
 })();
 </script>
 
