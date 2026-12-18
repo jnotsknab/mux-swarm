@@ -74,9 +74,14 @@ public class WebUiThreadsTests
         Assert.Contains("if (e.key === 'Enter') { e.preventDefault(); finish(true, true); }", js);
         Assert.Contains("else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false, true); }", js);
         Assert.Contains("inp.addEventListener('blur'", js);
+        // A thread frame focusing its composer (on load, at a turn end) must not end the rename: only user focus moves do.
+        Assert.Contains("if (Date.now() - userAt > 800) { inp.focus(); return; }", js);
+        Assert.Contains("f.contentWindow.addEventListener('pointerdown', markUser, true);", js);
         // The saved name (from GET /api/threads, so it survives a reload) beats the first-prompt default.
         Assert.Contains("function title(t){ return t.name || labels.get(t.id) || 'New thread'; }", js);
-        Assert.Contains("listEl.addEventListener('dblclick'", js);           // double-click the name
+        // Double-click the name: the first click re-renders the list, so no dblclick fires; the second click (detail 2) is it.
+        Assert.Contains("if (e.detail !== 2) return;", js);
+        Assert.DoesNotContain("addEventListener('dblclick'", js);
         Assert.Contains("p.className = 'mux-thr-ren';", js);                  // pencil on hover
         Assert.Contains("inp.maxLength = 80;", js);
         Assert.DoesNotContain("innerHTML = name", js);                        // the name is only ever text

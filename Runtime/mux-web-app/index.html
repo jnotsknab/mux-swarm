@@ -15804,6 +15804,11 @@ html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-
 
   var threads = [], max = 0, active = '', frames = new Map(), state = new Map(), labels = new Map(), starting = false;
   var editing = null;   // { id, el }: the inline rename input, kept across re-renders
+  // Last user pointer/Tab (this page or a thread frame): tells a user leaving the rename field from a script focusing
+  // a composer (a thread frame on load, any session at the end of a turn), which must not end the rename.
+  var userAt = 0;
+  function markUser(e){ if (e.type !== 'keydown' || e.key === 'Tab') userAt = Date.now(); }
+  document.addEventListener('pointerdown', markUser, true); document.addEventListener('keydown', markUser, true);
   var PEN_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><line x1="13.5" y1="6.5" x2="17.5" y2="10.5"/></svg>';
   var STOP_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>';
 
@@ -15814,7 +15819,9 @@ html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-
     if (f) return f;
     f = document.createElement('iframe'); f.className = 'mux-thr-frame'; f.hidden = true; f.title = 'Thread ' + id;
     f.src = '/?thread=' + encodeURIComponent(id);
-    f.addEventListener('load', function(){ try { watch(id, f.contentWindow); } catch(_) {} });
+    f.addEventListener('load', function(){
+      try { watch(id, f.contentWindow); f.contentWindow.addEventListener('pointerdown', markUser, true); f.contentWindow.addEventListener('keydown', markUser, true); } catch(_) {}
+    });
     document.body.appendChild(f); frames.set(id, f);
     return f;
   }
@@ -15921,8 +15928,12 @@ html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-
       if (e.key === 'Enter') { e.preventDefault(); finish(true, true); }
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false, true); }
     });
-    // A re-render detaches the field for a moment (blur in some engines): save only if focus really went elsewhere.
-    inp.addEventListener('blur', function(){ setTimeout(function(){ if (editing && editing.el === inp && document.activeElement !== inp) finish(true); }, 0); });
+    // Leaving the field saves, but only when the user moved focus; a script focusing a composer gets it back.
+    inp.addEventListener('blur', function(){ setTimeout(function(){
+      if (!editing || editing.el !== inp || document.activeElement === inp) return;
+      if (Date.now() - userAt > 800) { inp.focus(); return; }
+      finish(true);
+    }, 0); });
     editing = { id: id, el: inp };
     render();
     inp.focus(); inp.select();
@@ -15995,8 +16006,10 @@ html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-
   document.addEventListener('click', function(e){ if (!pop.hidden && !box.contains(e.target)) closePop(); });
   // Session rows and "+ New" in the rail act on the main session: switch back to it first.
   rail.addEventListener('click', function(e){ if (active && e.target.closest && e.target.closest('.mux-rail-item, #muxRailNew')) show(''); }, true);
-  // Double-click a thread's name to rename it (delegated: a click re-renders the row under the pointer).
-  listEl.addEventListener('dblclick', function(e){
+  // Double-click a thread's name to rename it. The first click re-renders the list (show), so the second lands on a new
+  // node and no dblclick event fires: the second click of a pair (detail 2) is the double-click.
+  listEl.addEventListener('click', function(e){
+    if (e.detail !== 2) return;
     var r = e.target.closest && e.target.closest('.mux-thr-row'), p = r && e.target.closest('.mux-thr-pick');
     if (r && r.dataset.thread && p && !p.classList.contains('mux-thr-editing')) { e.preventDefault(); rename(r.dataset.thread); }
   });
