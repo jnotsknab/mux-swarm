@@ -4140,6 +4140,11 @@ const icons = {
     return g;
   }
   let _lastToolCallRow = null;
+  // Call rows by the engine's callId: one model step can request several tools, and their results
+  // arrive after every call row exists, so a result must find ITS row, not the latest one.
+  const _toolRowsById = new Map();
+  let _pairedRow = null;   // the row the current tool_result paired with (null = latest-row fallback)
+  let _rowCallId = null;   // callId of the tool_call whose row addToolCallRow is about to create
   function toolGroupingEnabled() {
     // Settings IIFE communicates via a body class (no shared closure scope).
     return !document.body.classList.contains('tool-grouping-off');
@@ -4148,6 +4153,7 @@ const icons = {
     try { breakPillGroup(); } catch(_){}
     const row = document.createElement('div');
     row.className = 'tool-call';
+    if (_rowCallId) { if (_toolRowsById.size > 500) _toolRowsById.clear(); _toolRowsById.set(_rowCallId, row); _rowCallId = null; }
     row.dataset.mux = 'tool';
     row.innerHTML = html + '<span class="tr-stat"></span><span class="tr-dur"></span>';
     row._resultSeen = false;
@@ -4182,8 +4188,8 @@ const icons = {
   }
   // Attach a trimmed result/diff preview under the most recent call row.
   // Click the row to expand. Full output still lands in the Live Diffs panel.
-  function attachToolDetail(rawResult) {
-    const row = _lastToolCallRow;
+  function attachToolDetail(rawResult, target) {
+    const row = target || _lastToolCallRow;
     if (!row || !row.isConnected || row._hasDetail) return;
     // Sanitize MCP envelope: extract text blocks if present.
     let text = typeof rawResult === 'string' ? rawResult : JSON.stringify(rawResult);
@@ -4766,9 +4772,10 @@ const icons = {
           const tn = friendlyToolName(ev.tool || '', ev.agent || '', ev.arguments || ev.input || ev.args);
           const tmp = document.createElement('span'); tmp.innerHTML = tn;
           r.previewEl.textContent = (tmp.textContent || '').trim();
-          subToolCall(ev.agent, tn);   // expandable nested card (a following tool_result fills it)
+          subToolCall(ev.agent, tn, ev.callId);   // expandable nested card (its tool_result fills it)
           break;
         }
+        _rowCallId = ev.callId || null;   // addToolCallRow registers the row under it
         removeThinkingBar();
         addToolCallRow(`<span class="tool">${friendlyToolName(ev.tool || '', ev.agent || '', ev.arguments || ev.input || ev.args)}</span>`);
         if (_lastToolCallRow) _lastToolCallRow._args = ev.arguments || ev.input || ev.args || null;
@@ -4776,6 +4783,7 @@ const icons = {
 
       case 'tool_result':
       case 'function_result':
+        _pairedRow = null;
         // Sub-agent tool activity updates its roster row and skips the main-column
         // call/summary rows, but still falls through to the shared Live Diffs panel.
         if (isSubAgent(ev.agent)) {
@@ -4783,11 +4791,14 @@ const icons = {
           if (ev.summary) r.previewEl.textContent = subPreview(ev.summary);
           // Fill the nested card's expandable detail with the full result (parity with main viewport).
           const subRaw = ev.result || ev.output || ev.content || ev.text;
-          subToolResult(ev.agent, subRaw, ev.summary);
+          subToolResult(ev.agent, subRaw, ev.summary, ev.callId);
         } else {
+          // Pair by callId first; the latest-row fallback is only for events without one.
+          _pairedRow = ev.callId ? _toolRowsById.get(ev.callId) : null;
+          if (_pairedRow) { _toolRowsById.delete(ev.callId); if (!_pairedRow.isConnected) _pairedRow = null; else _pairedRow._resultSeen = true; }
           // Some runtime paths emit only tool_result (no tool_call event).
           // Synthesize the call row so grouping/expansion still works.
-          if (ev.tool && (!_lastToolCallRow || !_lastToolCallRow.isConnected || _lastToolCallRow._resultSeen)) {
+          if (!_pairedRow && ev.tool && (!_lastToolCallRow || !_lastToolCallRow.isConnected || _lastToolCallRow._resultSeen)) {
             removeThinkingBar();
             addToolCallRow(`<span class="tool">${friendlyToolName(ev.tool || '', ev.agent || '')}</span>`);
           }
@@ -4802,7 +4813,7 @@ const icons = {
         
         // Render detailed diff/result in the Live Diffs panel (clean, scannable cards)
         let rawResult = ev.result || ev.output || ev.content || ev.text;
-        if (rawResult) { try { attachToolDetail(rawResult); } catch (_) {} }
+        if (rawResult) { try { attachToolDetail(rawResult, _pairedRow); } catch (_) {} }
         if (rawResult) {
           const diffsList = diffsArea.querySelector('#diffs-list') || diffsArea;
           const waitingMsg = diffsList.querySelector('#diffs-waiting');
@@ -5609,18 +5620,22 @@ const icons = {
   }
   // Rich sub-agent flow: an expandable nested tool card in the sub-row body (parity with the main
   // viewport). Opens a card on tool_call; a following tool_result fills its detail + summary.
-  function subToolCall(name, toolHtml) {
+  function subToolCall(name, toolHtml, callId) {
     const r = ensureSubRow(name);
     r._lastCard = buildNestedToolCard(r.actsEl, toolHtml);
+    if (callId) (r._cards || (r._cards = new Map())).set(callId, r._lastCard);
     scrollToBottom();
     return r._lastCard;
   }
-  function subToolResult(name, rawResult, summary) {
+  function subToolResult(name, rawResult, summary, callId) {
     const r = ensureSubRow(name);
-    if (r._lastCard) {
-      if (summary) r._lastCard.setResult(subPreview(summary));
-      r._lastCard.attachDetail(rawResult);
-      r._lastCard = null;
+    const byId = callId && r._cards ? r._cards.get(callId) : null;   // its own card, not the latest
+    if (byId) r._cards.delete(callId);
+    const card = byId || r._lastCard;
+    if (card) {
+      if (summary) card.setResult(subPreview(summary));
+      card.attachDetail(rawResult);
+      if (card === r._lastCard) r._lastCard = null;
     } else {
       // Result with no preceding call (sub-agents emit tool_result, not tool_call) -> synthesize one.
       const card = buildNestedToolCard(r.actsEl, '<span class="tool">tool result</span>');
@@ -13656,6 +13671,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
           const label = tool + (ev.agent ? '  \u00b7 ' + ev.agent : '');
           if (window.buildNestedToolCard) {
             r._lastCard = window.buildNestedToolCard(r.body, '<span class="tool">' + label + '</span>');
+            if (ev.callId) (r._cards || (r._cards = new Map())).set(ev.callId, r._lastCard);
           } else {
             addLine(r, '\u2192 ' + label, 'dl-tool');
           }
@@ -13663,10 +13679,13 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
         }
         case 'tool_result': {
           const raw = ev.result || ev.output || ev.content || ev.text;
-          if (r._lastCard) {
-            if (ev.summary) r._lastCard.setResult(ev.summary);
-            r._lastCard.attachDetail(raw || ev.summary || '');
-            r._lastCard = null;
+          const byId = ev.callId && r._cards ? r._cards.get(ev.callId) : null;   // its own card, not the latest
+          if (byId) r._cards.delete(ev.callId);
+          const card = byId || r._lastCard;
+          if (card) {
+            if (ev.summary) card.setResult(ev.summary);
+            card.attachDetail(raw || ev.summary || '');
+            if (card === r._lastCard) r._lastCard = null;
           } else if (window.buildNestedToolCard && (raw || ev.summary)) {
             const card = window.buildNestedToolCard(r.body, '<span class="tool">tool result</span>');
             if (ev.summary) card.setResult(ev.summary);
