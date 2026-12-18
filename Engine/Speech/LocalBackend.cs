@@ -160,6 +160,12 @@ internal sealed class LocalBackend : ISpeechBackend
         string text = (await _stt.TranscribeAsync(pcm, SpeechAudio.SampleRate, ct).ConfigureAwait(false)).Trim();
         if (IsNoise(text)) return;
         _events.Writer.TryWrite(new SpeechEvent(SpeechEventKind.UserTranscript) { Text = text });
+        if (LiveSpeechSession.IsStopWord(text))
+        {
+            // Handled locally by the session (speech stops at once); the narrator does not answer "stop".
+            lock (_gate) _reply?.Cancel();
+            return;
+        }
         await RespondAsync(new ChatMessage(ChatRole.User, text), ct).ConfigureAwait(false);
     }
 

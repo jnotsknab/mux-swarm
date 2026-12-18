@@ -9,7 +9,8 @@ namespace MuxSwarm.Engine.Speech;
 /// <summary>
 /// <c>/api/speech/live</c>: the web UI's Live mode. The browser sends mic audio (binary frames, PCM16 24 kHz mono,
 /// echo-cancelled by the browser) and gets the voice reply back the same way; text frames carry
-/// <c>{"type":"status"|"transcript"|"clear"|"error"}</c>. The engine holds the provider socket (no key reaches the
+/// <c>{"type":"status"|"transcript"|"clear"|"duck"|"error"}</c> (<c>duck</c> has <c>on</c>: lower the reply's volume
+/// while the user may be interrupting). The engine holds the provider socket (no key reaches the
 /// browser) and runs the same <see cref="LiveSpeechSession"/> as the terminal, handing requests to the lead agent.
 /// Behind the serve auth gate like every <c>/api</c> route. One live session at a time.
 /// </summary>
@@ -60,7 +61,8 @@ internal static class SpeechLiveRelay
         }
 
         var agent = Agent();
-        var speaker = new BrowserSpeaker((pcm) => Send(pcm, WebSocketMessageType.Binary), () => SendJson(new { type = "clear" }));
+        var speaker = new BrowserSpeaker((pcm) => Send(pcm, WebSocketMessageType.Binary), () => SendJson(new { type = "clear" }),
+            on => SendJson(new { type = "duck", on }));
         await using (var live = new LiveSpeechSession(rt, speaker, agent, duplex: true,
                          notice: n => _ = SendJson(new { type = "transcript", text = n }),
                          onState: s => _ = SendJson(new { type = "status", state = s.ToString().ToLowerInvariant() }),
@@ -100,7 +102,7 @@ internal static class SpeechLiveRelay
 
     /// <summary>Speaker that forwards PCM to the browser, which plays it. Barge-in tells the browser to clear its queue.
     /// The browser does echo cancellation, so the mic is never gated (the session runs duplex).</summary>
-    private sealed class BrowserSpeaker(Func<byte[], Task> send, Func<Task> clear) : IAudioOut
+    private sealed class BrowserSpeaker(Func<byte[], Task> send, Func<Task> clear, Func<bool, Task> duck) : IAudioOut
     {
         private readonly PlaybackClock _clock = new(SpeechAudio.SampleRate);
         private readonly System.Diagnostics.Stopwatch _sw = System.Diagnostics.Stopwatch.StartNew();
@@ -117,6 +119,8 @@ internal static class SpeechLiveRelay
             lock (_gate) _clock.Clear(_sw.ElapsedMilliseconds);
             _ = clear();
         }
+
+        public void Duck(bool on) => _ = duck(on);
 
         public string? CurrentItemId { get { lock (_gate) return _clock.ItemId; } }
         public int PlayedMs { get { lock (_gate) return _clock.PlayedMs(_sw.ElapsedMilliseconds); } }

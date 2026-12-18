@@ -314,6 +314,7 @@ Optional; absent = defaults.
 | `transcribeModel` | `"gpt-4o-mini-transcribe"` | Transcribes what you said so it shows on screen as `[speech] You: ...`. Empty = no transcript. |
 | `maxReplyTokens` | `1500` | Most tokens in one spoken reply (a hard stop for rambling). The provider counts audio, transcript and reasoning tokens together, about 25-30 per second of speech, so 1500 is roughly a minute; a reply cut by it shows `[speech] the reply hit speech.maxReplyTokens ...`. 0 = no cap. |
 | `reasoning` | `"low"` | Reasoning effort for realtime models that reason (`low`, `medium`, `high`); empty = the model's default. |
+| `bargeInMs` | `500` | Talking over Mux turns its reply down at once and stops it only after this much speech (or two words), so "mm-hm" or a cough does not cut it off. `0` = stop at the first sound (the server cancels). A stop word ("stop", "cancel", "never mind", "be quiet", "Mux, stop") always stops speech at once, locally, and also stops what Mux is doing on screen with Puppet. |
 
 The last six are optional realtime session settings. A provider that rejects one (an `error` naming it, before it
 accepted the session) gets the session again without it, and Mux shows one line, e.g. `[speech] the provider does not
