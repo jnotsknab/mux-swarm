@@ -296,7 +296,7 @@ internal sealed class PuppetSession : IDisposable
         if (a.Element is not { } id) return a;
         if (PuppetUi.Find(_elements, id) is not { } e) { error = $"no element {id} in the last element view; take a screenshot to get current ids"; return null; }
         if (PuppetUi.Centre(e, frame) is not { } c) { error = $"element {id} is outside the screenshot"; return null; }
-        return a with { X = c.X, Y = c.Y, Reason = a.Reason ?? $"{e.Role} \"{e.Name}\"" };
+        return a with { X = c.X, Y = c.Y, Reason = a.Reason ?? $"{e.Role} \"{e.Name}\"", Target = $"{e.Role} \"{e.Name}\"" };
     }
 
     private PuppetShot CaptureLocked()

@@ -45,8 +45,10 @@ internal static class PuppetVoice
 
     /// <summary>
     /// What a send, delete or pay type action would do, as the start of a spoken sentence ("Sending", "Deleting",
-    /// "Paying"), or null for ordinary actions. Matched on the target's name (an element id resolves to its role and
-    /// name) and on the keys: Delete / Shift+Delete delete; Ctrl+Enter and Alt+S send in common mail and chat apps.
+    /// "Paying"), or null for ordinary actions. Matched on the clicked element's role and name (when the action named an
+    /// element id) and on the model's stated reason, and on the keys: Delete / Shift+Delete delete; Ctrl+Enter and Alt+S
+    /// send in common mail and chat apps. Known limit: a click by coordinates whose reason does not say what it does is
+    /// not recognized (there is no name to match).
     /// </summary>
     internal static string? Risky(PuppetAction a)
     {
@@ -58,7 +60,8 @@ internal static class PuppetVoice
             return null;
         }
         if (a.Kind is not (PuppetActionKind.Click or PuppetActionKind.DoubleClick)) return null;
-        var what = (a.Reason ?? "").ToLowerInvariant();
+        // The element's own name wins over whatever the model wrote ("reply to the thread" on a Send button is a send).
+        var what = ((a.Target ?? "") + " " + (a.Reason ?? "")).Trim().ToLowerInvariant();
         if (what.Length == 0) return null;
         if (DeleteWords.Any(w => ContainsWord(what, w))) return "Deleting";
         if (PayWords.Any(w => ContainsWord(what, w))) return "Paying";

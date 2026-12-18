@@ -154,6 +154,42 @@ public sealed class PuppetVoiceTests : IDisposable
         Assert.Empty(_host.Performed);   // neither the delete nor anything after it
     }
 
+    private sealed class TreeHost : IPuppetHost, IPuppetUiTree
+    {
+        public readonly FakePuppetHost Inner = new();
+        public List<PuppetElement> Tree { get; set; } = [];
+        public IReadOnlyList<PuppetElement> Elements() => Tree;
+        public IReadOnlyList<ScreenRect> Monitors => Inner.Monitors;
+        public PuppetPixels Capture(PuppetFrame f) => Inner.Capture(f);
+        public void Perform(PuppetAction a, int sx, int sy, int sx2, int sy2) => Inner.Perform(a, sx, sy, sx2, sy2);
+        public int ProcessAt(int x, int y) => 0;
+        public PuppetWindow Foreground() => Inner.Front;
+        public bool IsMuxProcess(int pid) => false;
+        public long MsSinceUserInput() => long.MaxValue;
+        public event Action? StopRequested { add { } remove { } }
+        public void ShowBorder(IReadOnlyList<ScreenRect> m, bool on) { }
+        public void Dispose() { }
+    }
+
+    [Theory]
+    [InlineData("Send", "reply to the thread", "Sending")]
+    [InlineData("Delete", "confirm", "Deleting")]
+    [InlineData("Send", null, "Sending")]
+    [InlineData("Save", "send the draft later", "Sending")]   // the reason still counts
+    [InlineData("Save", "confirm", null)]
+    public void Risky_ClickByElement_UsesTheElementName_EvenWithAReason(string name, string? reason, string? verb)
+    {
+        var host = new TreeHost { Tree = [new PuppetElement("", "button", name, null, new ScreenRect(200, 100, 80, 40), true)] };
+        int paused = 0;
+        using var s = new PuppetSession(host, new PuppetConfig { MaxEdge = 1280, MaxActionsPerMinute = 0 }, new PuppetGate(0, () => [], _ => false), null)
+            { Sleep = _ => { }, Pause = (_, _) => { paused++; return true; } };
+        s.CaptureWithElements();
+        var r = s.ActBatch([new PuppetAction(PuppetActionKind.Click) { Element = "e1", Reason = reason }]);
+        Assert.True(r.Steps[0].Done, r.Steps[0].Message);
+        if (verb is null) { Assert.Empty(_voice.Said); Assert.Equal(0, paused); }
+        else { Assert.StartsWith(verb + " in 3 seconds", Assert.Single(_voice.Said)); Assert.Equal(1, paused); }
+    }
+
     [Fact]
     public void RealPause_EndsAtOnceWhenStopped()
     {
