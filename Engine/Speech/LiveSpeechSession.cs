@@ -153,6 +153,10 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
         "- wait_for_user: speech that was not for you (see above).\n" +
         "Messages that start with \"[Mux update\" come from Mux, not the user: mention them only if the user would want to " +
         "hear it, in one sentence.\n\n" +
+        "# Computer use\n" +
+        "When the agent works the desktop (Puppet), stay silent while it works: its \"[Mux update\" notes are for you to know, " +
+        "never to read out. Speak only when the task is done (one short sentence), when Puppet is stuck or failed, when it " +
+        "needs the user, or when the user asks what it is doing.\n\n" +
         "# Unclear audio\n" +
         "Only respond to clear audio. If a request for you was unclear, ask once (\"Sorry, say that again?\") and never ask the " +
         "same way twice in a row. No tools and no preamble on unclear audio.\n\n" +
@@ -196,6 +200,8 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _cts = linked;
+        // While voice runs, Puppet reports to it (silent context, stuck, the spoken pause before a send or delete).
+        using var puppet = SpeechPuppetBridge.Attach(say: line => OnSay(line));
         await _rt.StartAsync(Instructions(agentName, _confirmBeforeSend), voice, ct).ConfigureAwait(false);
         var sender = Task.Run(() => PumpUpAsync(linked.Token), CancellationToken.None);
         SetState(LiveState.Listening);
@@ -451,6 +457,22 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
     }
 
     private long _milestoneSeq, _milestoneSpoken;   // milestones are spoken in the order they were raised
+
+    /// <summary>Say a line from Mux right away (Puppet's pause before a send or delete): not held back like milestones,
+    /// since the pause is running. The model is asked to say exactly that line.</summary>
+    internal void OnSay(string line)
+    {
+        if (_cts is not { IsCancellationRequested: false } cts) return;
+        _notice($"[speech] {line}");
+        _ = SaySafeAsync(line, cts.Token);
+    }
+
+    private async Task SaySafeAsync(string line, CancellationToken ct)
+    {
+        try { await _rt.NotifyAsync($"Say exactly this, nothing else: \"{line}\"", ct).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { _notice($"[speech] update failed: {ex.Message}"); }
+        catch (OperationCanceledException) { }
+    }
 
     /// <summary>Work in progress: the model learns about it, nothing is spoken, no reply is requested.</summary>
     internal void OnContext(string note)

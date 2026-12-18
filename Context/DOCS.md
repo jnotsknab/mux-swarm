@@ -403,6 +403,15 @@ A provider without a realtime endpoint fails with a message naming these options
 model. Internally the voice front end sits behind one backend interface, so further backends plug in without
 changing the session, the tools or the web relay.
 
+Voice + Puppet: when `/puppet` (or `/puppet live`) turns Puppet on and voice is off, Mux asks once per session "Turn on
+live voice?". Yes starts `/speech live`; when no realtime voice model is set up it recommends `/speech local` instead
+(the guided setup runs the first time). While both run, you talk to the agent and the agent works the desktop. Puppet
+does not narrate: the voice stays silent while it works and speaks only when the task is done (one sentence), when
+Puppet is stuck (three failed attempts in a row), when it needs you, or when you ask what it is doing. Before a send,
+delete or pay type action (a Send / Delete / Place order button, the Delete key, Ctrl+Enter) the voice says "Sending in 3
+seconds. Say stop to cancel." and Puppet waits 3 seconds; saying "stop" (or Esc, the stop hotkey) stops Puppet before
+it acts. Voice can only cancel: on-screen approvals stay with you.
+
 ## Self-Update & Lifecycle
 
 Mux-Swarm can update itself in place from the latest GitHub release, and restart/shut down over the
