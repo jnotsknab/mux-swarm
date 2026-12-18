@@ -56,6 +56,7 @@ internal static class PuppetCommand
         var words = rest.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries);
         var sub = words.Length > 0 ? words[0].ToLowerInvariant() : "";
         string? extra = sub is "live" or "status" or "off" or "stop" ? (words.Length > 1 ? words[1] : null) : (rest.Length > 0 ? rest : null);
+        bool wasOn = IsActive;
         string result = sub switch
         {
             "live" => ToggleLive(config),
@@ -63,9 +64,32 @@ internal static class PuppetCommand
             "off" or "stop" => Stop("/puppet off"),
             _ => Toggle(config),
         };
+        if (!wasOn && IsActive && OfferVoice(config) is { } offer) result += "\n" + offer;
         return extra is null ? result
             : result + $"\n(Ignored \"{extra}\": /puppet takes no task. Just tell the agent what to do in the chat.)";
     }
+
+    private static string? _voiceOfferedFor;   // the Mux session the live-voice offer was made in (once per session)
+
+    /// <summary>
+    /// Once per Mux session, when Puppet turns on: offer live voice through <see cref="PuppetVoice.Offer"/> (talk to the
+    /// agent while it works). Skipped when voice already runs or no offer hook is set. Returns a line to show, or null.
+    /// </summary>
+    internal static string? OfferVoice(AppConfig config)
+    {
+        if (PuppetVoice.Offer is not { } offer || PuppetVoice.Listener is not null) return null;
+        var session = MuxConsole.CurrentSessionId ?? "";
+        lock (Gate)
+        {
+            if (_voiceOfferedFor == session) return null;
+            _voiceOfferedFor = session;
+        }
+        try { return offer(config); }
+        catch (Exception ex) { return "Live voice offer failed: " + ex.Message; }
+    }
+
+    /// <summary>Forget that the voice offer was made (tests).</summary>
+    internal static void ResetVoiceOffer() { lock (Gate) _voiceOfferedFor = null; }
 
     /// <summary><c>/puppet</c>: on (step mode) when off, otherwise off.</summary>
     internal static string Toggle(AppConfig config) => IsActive ? Stop("/puppet") : Start(config);
