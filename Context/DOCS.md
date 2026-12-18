@@ -285,7 +285,7 @@ Audio: Windows (NAudio) and Linux (`arecord`/`aplay` from alsa-utils); macOS is 
 Optional; absent = defaults.
 
 ```json
-"speech": { "backend": "realtime", "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "endpoint": "", "apiKeyEnvVar": "", "headers": {}, "duplex": true, "blockedCommands": [], "progressUpdates": true, "confirmBeforeSend": true }
+"speech": { "backend": "realtime", "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "endpoint": "", "apiKeyEnvVar": "", "headers": {}, "duplex": true, "blockedCommands": [], "progressUpdates": true, "confirmBeforeSend": true, "turnDetection": "semantic", "eagerness": "medium", "noiseReduction": "near_field", "transcribeModel": "gpt-4o-mini-transcribe", "maxReplyTokens": 400, "reasoning": "low" }
 ```
 
 | Key | Default | Meaning |
@@ -302,6 +302,17 @@ Optional; absent = defaults.
 | `blockedCommands` | `[]` | Slash commands the voice model may not run (e.g. `["/clear"]`). Empty = every command is allowed by voice; ones that end the session or drop its history (`/qc`, `/qm`, `/exit`, `/wipe`, `/undo`, `/detach`) still need the user's spoken yes, and the voice never answers `[security]`, `[consent]` or `[approve]` prompts (a share guest joining, trusting an extension): the user answers those on screen. `!` shell escapes are never run by voice. |
 | `progressUpdates` | `true` | Mux tells the voice model when a question appears on screen or a task finishes, so it can speak up unasked. False = it speaks only when spoken to. |
 | `confirmBeforeSend` | `true` | Before a spoken request goes to the agent, the voice asks "Ready to send, or anything to add?". False = requests are sent as soon as they are heard. Only agent requests are held. |
+| `turnDetection` | `"semantic"` | How the realtime model decides you finished. `semantic` judges your words, so a pause mid-sentence ("and then... uhm") does not end the turn; `server` = silence only. |
+| `eagerness` | `"medium"` | Semantic detection only: `low` waits longest for you to go on (up to about 8 s), `medium` about 4 s, `high` about 2 s, `auto` = medium. |
+| `noiseReduction` | `"near_field"` | Input noise reduction before turn detection: `near_field` (headset or laptop mic), `far_field` (a room mic), `off`. |
+| `transcribeModel` | `"gpt-4o-mini-transcribe"` | Transcribes what you said so it shows on screen as `[speech] You: ...`. Empty = no transcript. |
+| `maxReplyTokens` | `400` | Most tokens in one spoken reply (a hard stop for rambling). 0 = no cap. |
+| `reasoning` | `"low"` | Reasoning effort for realtime models that reason (`low`, `medium`, `high`); empty = the model's default. |
+
+The last six are optional realtime session settings. A provider that rejects one (an `error` naming it, before it
+accepted the session) gets the session again without it, and Mux shows one line, e.g. `[speech] the provider does not
+support noise_reduction; continuing without it.`; the setting stays off until voice restarts. A rejection that names no
+field drops all six at once (the plain session every provider takes).
 
 Any server that speaks the OpenAI Realtime protocol works; Mux is not tied to one vendor. Known to work or
 documented as compatible: OpenAI (`https://api.openai.com/v1`), Azure OpenAI (GA `/openai/v1`), xAI

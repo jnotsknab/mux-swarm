@@ -270,7 +270,7 @@ internal static class SpeechCommand
             throw new RealtimeConnectException($"speech.backend '{cfg.Backend}' is not known. Use \"realtime\" or \"local\".");
         var target = await ResolveReadyTargetAsync(cfg, ct).ConfigureAwait(false);
         var rt = await RealtimeSession.ConnectAsync(target, ct).ConfigureAwait(false);
-        return (new RealtimeBackend(rt), target.ProviderName);
+        return (new RealtimeBackend(rt, cfg), target.ProviderName);
     }
 
     /// <summary>Builds the narrator chat client for the local backend; tests replace it.</summary>

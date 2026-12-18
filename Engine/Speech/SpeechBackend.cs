@@ -19,6 +19,9 @@ internal enum SpeechEventKind
     ToolCall,
     /// <summary>A backend error (<see cref="SpeechEvent.Text"/> = message, <see cref="SpeechEvent.Code"/>).</summary>
     Error,
+    /// <summary>Something the user should know that is not an error (<see cref="SpeechEvent.Text"/>), e.g. a session
+    /// setting the provider does not support was dropped.</summary>
+    Notice,
 }
 
 /// <summary>One backend event. Only the fields of its <see cref="Kind"/> are set.</summary>
@@ -61,11 +64,31 @@ internal static class SpeechAudio
     public const int SampleRate = RealtimeProtocol.SampleRate;
 }
 
-/// <summary>The OpenAI Realtime protocol over one <see cref="RealtimeSession"/> socket, as an <see cref="ISpeechBackend"/>.</summary>
-internal sealed class RealtimeBackend(RealtimeSession rt) : ISpeechBackend
+/// <summary>
+/// The OpenAI Realtime protocol over one <see cref="RealtimeSession"/> socket, as an <see cref="ISpeechBackend"/>.
+/// With <paramref name="cfg"/> the session asks for the optional settings in it (semantic turn detection, noise reduction,
+/// input transcription, reply cap, reasoning). A provider that rejects one gets the session again without it, once per
+/// field, and the session remembers that for its lifetime.
+/// </summary>
+internal sealed class RealtimeBackend(RealtimeSession rt, SpeechConfig? cfg = null) : ISpeechBackend
 {
-    public Task StartAsync(string instructions, string? voice, CancellationToken ct) =>
-        rt.SendAsync(RealtimeProtocol.SessionUpdate(instructions, voice), ct);
+    private readonly HashSet<string> _dropped = new(StringComparer.Ordinal);
+    private string _instructions = "";
+    private string? _voice;
+    private bool _confirmed;   // the provider accepted a session.update (session.updated)
+
+    /// <summary>Optional session fields dropped because the provider rejected them.</summary>
+    internal IReadOnlyCollection<string> Dropped => _dropped;
+
+    public Task StartAsync(string instructions, string? voice, CancellationToken ct)
+    {
+        _instructions = instructions;
+        _voice = voice;
+        return SendSessionAsync(ct);
+    }
+
+    private Task SendSessionAsync(CancellationToken ct) =>
+        rt.SendAsync(RealtimeProtocol.SessionUpdate(_instructions, _voice, cfg, _dropped), ct);
 
     public Task SendAudioAsync(ReadOnlyMemory<byte> pcm, CancellationToken ct) =>
         rt.SendAsync(RealtimeProtocol.AppendAudio(pcm.Span), ct);
@@ -73,7 +96,37 @@ internal sealed class RealtimeBackend(RealtimeSession rt) : ISpeechBackend
     public async IAsyncEnumerable<SpeechEvent> ReadEventsAsync([EnumeratorCancellation] CancellationToken ct)
     {
         await foreach (var ev in rt.ReadEventsAsync(ct).ConfigureAwait(false))
+        {
+            if (ev.Type == "session.updated") { _confirmed = true; continue; }
+            if (ev.Type == "error" && await RetryWithoutAsync(ev, ct).ConfigureAwait(false) is { } note)
+            {
+                yield return new SpeechEvent(SpeechEventKind.Notice) { Text = note };
+                continue;
+            }
             if (Map(ev) is { } e) yield return e;
+        }
+    }
+
+    /// <summary>Error codes a provider uses when it rejects a request field.</summary>
+    internal static readonly string[] RejectionCodes = ["unknown_parameter", "invalid_value", "unsupported_value", "invalid_request_error", "invalid_type"];
+
+    /// <summary>
+    /// A rejected optional session field, while the provider has not accepted the session yet: send the session again
+    /// without it and return a one-line notice. A rejection that names no optional field drops every optional field at
+    /// once (the plain session every provider takes). Null for any other error, and for every error once the session
+    /// was accepted, so a later unrelated error never drops a setting.
+    /// </summary>
+    private async Task<string?> RetryWithoutAsync(RealtimeEvent ev, CancellationToken ct)
+    {
+        if (cfg is null || _confirmed || !RejectionCodes.Contains(ev.ErrorCode)) return null;
+        var field = RealtimeProtocol.RejectedField(ev.ErrorParam, ev.ErrorMessage);
+        List<string> drop = field != null
+            ? (_dropped.Contains(field) ? [] : [field])
+            : RealtimeProtocol.OptionalFields.Where(f => !_dropped.Contains(f)).ToList();
+        if (drop.Count == 0) return null;
+        foreach (var f in drop) _dropped.Add(f);
+        await SendSessionAsync(ct).ConfigureAwait(false);
+        return $"the provider does not support {string.Join(", ", drop)}; continuing without it.";
     }
 
     public async Task InterruptAsync(string? itemId, int heardMs, CancellationToken ct)
@@ -103,6 +156,8 @@ internal sealed class RealtimeBackend(RealtimeSession rt) : ISpeechBackend
         "input_audio_buffer.speech_stopped" => new SpeechEvent(SpeechEventKind.SpeechStopped) { ItemId = ev.ItemId },
         "response.output_audio_transcript.done" or "response.audio_transcript.done"
             => new SpeechEvent(SpeechEventKind.ReplyTranscript) { Text = ev.Text, ItemId = ev.ItemId },
+        "conversation.item.input_audio_transcription.completed" when !string.IsNullOrWhiteSpace(ev.Text)
+            => new SpeechEvent(SpeechEventKind.UserTranscript) { Text = ev.Text, ItemId = ev.ItemId },
         "response.function_call_arguments.done" when ev.CallId != null
             => new SpeechEvent(SpeechEventKind.ToolCall) { CallId = ev.CallId, Name = ev.Name, Arguments = ev.Arguments },
         // A cancel with nothing to cancel is routine during barge-in.

@@ -20,6 +20,8 @@ internal sealed record RealtimeEvent(string Type)
     /// <summary>Error message and code for <c>error</c> events.</summary>
     public string? ErrorMessage { get; init; }
     public string? ErrorCode { get; init; }
+    /// <summary>The request field an <c>error</c> is about, when the provider names it (<c>error.param</c>).</summary>
+    public string? ErrorParam { get; init; }
 }
 
 /// <summary>
@@ -75,39 +77,73 @@ internal static class RealtimeProtocol
         return b.Uri;
     }
 
+    /// <summary>Optional session fields (see <see cref="SessionUpdate"/>), named so a provider that rejects one can get
+    /// the session again without it: semantic turn detection (falls back to silence), input noise reduction, input
+    /// transcription, the reply token cap and reasoning effort.</summary>
+    public const string SemanticVadField = "semantic_vad", NoiseReductionField = "noise_reduction", TranscriptionField = "transcription",
+        MaxOutputTokensField = "max_output_tokens", ReasoningField = "reasoning";
+
+    /// <summary>Every optional field, in the order a rejection is matched against the error's <c>param</c>.</summary>
+    public static readonly string[] OptionalFields = [SemanticVadField, NoiseReductionField, TranscriptionField, MaxOutputTokensField, ReasoningField];
+
     /// <summary>
-    /// <c>session.update</c> for a voice front end: audio in/out (PCM16 24 kHz), server VAD that answers and lets the
-    /// user interrupt, the given instructions, optional voice, and the <see cref="AskAgentTool"/> function.
+    /// <c>session.update</c> for a voice front end: audio in/out (PCM16 24 kHz), turn detection that answers and lets the
+    /// user interrupt, the given instructions, optional voice, and the voice tools. With <paramref name="cfg"/> the
+    /// optional fields it asks for are added (semantic turn detection, noise reduction, input transcription, reply cap,
+    /// reasoning), except those in <paramref name="drop"/> (the provider rejected them). Without it: silence detection only.
     /// </summary>
-    public static string SessionUpdate(string instructions, string? voice)
+    public static string SessionUpdate(string instructions, string? voice, SpeechConfig? cfg = null, IReadOnlySet<string>? drop = null)
     {
+        bool Want(string field) => cfg != null && (drop == null || !drop.Contains(field));
         var output = new JsonObject { ["format"] = Pcm() };
         if (!string.IsNullOrWhiteSpace(voice)) output["voice"] = voice.Trim();
+        var turn = new JsonObject { ["type"] = "server_vad" };
+        if (Want(SemanticVadField) && !string.Equals(cfg!.TurnDetection?.Trim(), "server", StringComparison.OrdinalIgnoreCase))
+        {
+            turn["type"] = "semantic_vad";
+            turn["eagerness"] = string.IsNullOrWhiteSpace(cfg.Eagerness) ? "medium" : cfg.Eagerness.Trim().ToLowerInvariant();
+        }
+        turn["create_response"] = true;
+        turn["interrupt_response"] = true;
+        var input = new JsonObject { ["format"] = Pcm(), ["turn_detection"] = turn };
+        if (Want(NoiseReductionField) && cfg!.NoiseReduction?.Trim().ToLowerInvariant() is { Length: > 0 } nr && nr != "off")
+            input["noise_reduction"] = new JsonObject { ["type"] = nr };
+        if (Want(TranscriptionField) && !string.IsNullOrWhiteSpace(cfg!.TranscribeModel))
+            input["transcription"] = new JsonObject { ["model"] = cfg.TranscribeModel.Trim() };
         var session = new JsonObject
         {
             ["type"] = "realtime",
             ["instructions"] = instructions,
             ["output_modalities"] = new JsonArray("audio"),
-            ["audio"] = new JsonObject
-            {
-                ["input"] = new JsonObject
-                {
-                    ["format"] = Pcm(),
-                    ["turn_detection"] = new JsonObject
-                    {
-                        ["type"] = "server_vad",
-                        ["create_response"] = true,
-                        ["interrupt_response"] = true,
-                    },
-                },
-                ["output"] = output,
-            },
+            ["audio"] = new JsonObject { ["input"] = input, ["output"] = output },
             ["tools"] = Tools(),
             ["tool_choice"] = "auto",
         };
+        if (Want(MaxOutputTokensField) && cfg!.MaxReplyTokens > 0) session["max_output_tokens"] = cfg.MaxReplyTokens;
+        if (Want(ReasoningField) && !string.IsNullOrWhiteSpace(cfg!.Reasoning))
+            session["reasoning"] = new JsonObject { ["effort"] = cfg.Reasoning.Trim().ToLowerInvariant() };
         return Event("session.update", new JsonObject { ["session"] = session });
 
         static JsonObject Pcm() => new() { ["type"] = "audio/pcm", ["rate"] = SampleRate };
+    }
+
+    /// <summary>
+    /// The optional session field a provider error is about, from its <c>param</c> (e.g.
+    /// <c>session.audio.input.noise_reduction</c>) or, failing that, its message; null when neither names one.
+    /// </summary>
+    public static string? RejectedField(string? param, string? message)
+    {
+        foreach (var text in new[] { param, message })
+        {
+            if (string.IsNullOrWhiteSpace(text)) continue;
+            var t = text.ToLowerInvariant();
+            if (t.Contains("semantic_vad") || t.Contains("eagerness") || t.Contains("turn_detection")) return SemanticVadField;
+            if (t.Contains("noise_reduction")) return NoiseReductionField;
+            if (t.Contains("transcription")) return TranscriptionField;
+            if (t.Contains("max_output_tokens") || t.Contains("max_response_output_tokens")) return MaxOutputTokensField;
+            if (t.Contains("reasoning")) return ReasoningField;
+        }
+        return null;
     }
 
     /// <summary>Tool names besides <see cref="AskAgentTool"/>: the voice-control surface.</summary>
@@ -250,6 +286,7 @@ internal static class RealtimeProtocol
                 {
                     ErrorMessage = r.TryGetProperty("error", out var e) ? Str(e, "message") : Str(r, "message"),
                     ErrorCode = r.TryGetProperty("error", out var e2) ? Str(e2, "code") : null,
+                    ErrorParam = r.TryGetProperty("error", out var e3) ? Str(e3, "param") : null,
                 },
                 _ => new RealtimeEvent(type),
             };
