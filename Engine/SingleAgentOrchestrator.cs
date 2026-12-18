@@ -931,18 +931,22 @@ public static class SingleAgentOrchestrator
         bool daemonRun = false)
     {
         string outcome = "complete";
+        // The folder this session claims (or resumes). Released on every exit path below when it never got a
+        // saved session, so an early /qc, ACP session switch, cancellation or error leaves no empty claimed folder.
+        var sessionDirClaim = new System.Runtime.CompilerServices.StrongBox<string?>(resumedSessionDir);
         // The user's own lead (not a daemon/webhook run): known for the whole session, from before its first prompt.
         string? lead = agentDef is null ? (teamScope?.LeadDef ?? GetCurrSingleAgentDef())?.Name : null;
         if (lead != null) LeadName = lead;
         try
         {
-            await ChatAgentCoreAsync(client, cancellationToken, maxIterations: maxIterations, mcpTools: mcpTools, showToolResultCalls: showToolResultCalls, shouldPlan: shouldPlan, systemPromptOverride: systemPromptOverride, chatClientFactory: chatClientFactory, autoCompactTokenThreshold: autoCompactTokenThreshold, persistSession: persistSession, incomingGoal: incomingGoal, continuous: continuous, goalId: goalId, minDelaySeconds: minDelaySeconds, persistIntervalSeconds: persistIntervalSeconds, sessionRetention: sessionRetention, resumedSession: resumedSession, resumedSessionDir: resumedSessionDir, allowSubAgents: allowSubAgents, allowParallelSubAgents: allowParallelSubAgents, teamScope: teamScope, interactiveHandle: interactiveHandle, agentDef: agentDef, leadClientFactory: leadClientFactory, deferMcp: deferMcp, daemonRun: daemonRun);
+            await ChatAgentCoreAsync(client, cancellationToken, maxIterations: maxIterations, mcpTools: mcpTools, showToolResultCalls: showToolResultCalls, shouldPlan: shouldPlan, systemPromptOverride: systemPromptOverride, chatClientFactory: chatClientFactory, autoCompactTokenThreshold: autoCompactTokenThreshold, persistSession: persistSession, incomingGoal: incomingGoal, continuous: continuous, goalId: goalId, minDelaySeconds: minDelaySeconds, persistIntervalSeconds: persistIntervalSeconds, sessionRetention: sessionRetention, resumedSession: resumedSession, resumedSessionDir: resumedSessionDir, allowSubAgents: allowSubAgents, allowParallelSubAgents: allowParallelSubAgents, teamScope: teamScope, interactiveHandle: interactiveHandle, agentDef: agentDef, leadClientFactory: leadClientFactory, deferMcp: deferMcp, daemonRun: daemonRun, sessionDirClaim: sessionDirClaim);
             if (cancellationToken.IsCancellationRequested) outcome = "interrupted";
         }
         catch (OperationCanceledException) { outcome = "interrupted"; throw; }
         catch { outcome = "error"; throw; }
         finally
         {
+            Common.ReleaseUnusedSessionDir(sessionDirClaim.Value);
             var agentName = (teamScope?.LeadDef ?? agentDef ?? GetCurrSingleAgentDef())?.Name;
             if (lead != null) LeadName = null;
             HookWorker.Enqueue(new HookEvent { Event = "session_end", Agent = agentName, Summary = outcome, Timestamp = DateTimeOffset.UtcNow });
@@ -975,7 +979,8 @@ public static class SingleAgentOrchestrator
         Common.AgentDefinition? agentDef = null,
         Func<string, IChatClient>? leadClientFactory = null,
         bool deferMcp = false,
-        bool daemonRun = false)
+        bool daemonRun = false,
+        System.Runtime.CompilerServices.StrongBox<string?>? sessionDirClaim = null)
     {
         // Builds the lead's client for a model switch (/setmodel in the session); same kind as `client`.
         leadClientFactory ??= chatClientFactory ?? (m => App.CreateChatClient(m));
@@ -1870,6 +1875,8 @@ public static class SingleAgentOrchestrator
         var sessionTimestamp = resumedSessionDir != null
             ? Path.GetFileName(resumedSessionDir)
             : Common.NewSessionId(PlatformContext.SessionsDirectory, claim: persistSession);
+        if (sessionDirClaim is not null && resumedSessionDir is null && persistSession)
+            sessionDirClaim.Value = Path.Combine(PlatformContext.SessionsDirectory, sessionTimestamp);
 
         // Surface the active session id in the docked footer; the badge replaces the noisy
         // per-save "[AGENT SESSION] Saved to ..." confirmation (now suppressed under TUI).
@@ -3387,9 +3394,6 @@ public static class SingleAgentOrchestrator
         MuxConsole.SetTuiEffort(null);
         MuxConsole.SetTuiSessionId(null);
         MuxConsole.SetTuiModel(null);
-
-        // A session that ended before anything was saved leaves no empty claimed folder behind.
-        Common.ReleaseUnusedSessionDir(Common.FindSessionDirectory(sessionTimestamp));
 
         if (sessionRetention > 0)
             Common.PruneOldSessions(PlatformContext.SessionsDirectory, sessionRetention);

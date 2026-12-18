@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -88,6 +89,32 @@ public class SessionIdUniqueTests : IDisposable
     {
         string dir = Path.Combine(_root, Common.NewSessionId(_root, claim: true, now: Second));
         Common.ReleaseUnusedSessionDir(dir);
+        Assert.False(Directory.Exists(dir));
+    }
+
+    [Fact]
+    public async Task ClaimedFolder_IsReleased_WhenTheSessionQuitsBeforeItsFirstPrompt()
+    {
+        // ACP session/new claims a folder and hands it over as resumedSessionDir; the client then switches
+        // sessions (the loop reads /qc) before any prompt. The empty claimed folder must not be left behind.
+        string dir = Path.Combine(_root, Common.NewSessionId(_root, claim: true, now: Second));
+        var prev = (App.Config, App.McpTools, SingleAgentOrchestrator.AgentDef, MuxConsole.StdioMode, Console.Out, MuxConsole.InputOverride);
+        try
+        {
+            App.Config = new AppConfig();
+            App.McpTools = new List<ModelContextProtocol.Client.McpClientTool>();
+            SingleAgentOrchestrator.AgentDef = new Common.AgentDefinition("Lead", "test", "unused", false, tools => tools);
+            MuxConsole.StdioMode = true;
+            Console.SetOut(new StringWriter());
+            MuxConsole.InputOverride = new StringReader("/qc\n");
+            await SingleAgentOrchestrator.ChatAgentAsync(new NullChatClient(), System.Threading.CancellationToken.None,
+                maxIterations: 1, systemPromptOverride: "test", resumedSessionDir: dir).WaitAsync(TimeSpan.FromSeconds(30));
+        }
+        finally
+        {
+            (App.Config, App.McpTools, SingleAgentOrchestrator.AgentDef, MuxConsole.StdioMode, _, MuxConsole.InputOverride) = prev;
+            Console.SetOut(prev.Item5);
+        }
         Assert.False(Directory.Exists(dir));
     }
 
