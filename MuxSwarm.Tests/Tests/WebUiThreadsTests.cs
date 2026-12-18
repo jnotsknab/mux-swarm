@@ -66,12 +66,51 @@ public class WebUiThreadsTests
     }
 
     [Fact]
+    public void Rename_PatchesTheServer_EnterOrBlurSaves_EscapeCancels_AndTheServerNameWins()
+    {
+        var js = Block("<!-- ===== Threads:", "<!-- ===== /Threads ===== -->");
+        Assert.Contains("fetch(apiUrl('/api/threads/' + encodeURIComponent(id)), { method: 'PATCH'", js);
+        Assert.Contains("body: JSON.stringify({ name: v })", js);
+        Assert.Contains("if (e.key === 'Enter') { e.preventDefault(); finish(true, true); }", js);
+        Assert.Contains("else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false, true); }", js);
+        Assert.Contains("inp.addEventListener('blur'", js);
+        // The saved name (from GET /api/threads, so it survives a reload) beats the first-prompt default.
+        Assert.Contains("function title(t){ return t.name || labels.get(t.id) || 'New thread'; }", js);
+        Assert.Contains("listEl.addEventListener('dblclick'", js);           // double-click the name
+        Assert.Contains("p.className = 'mux-thr-ren';", js);                  // pencil on hover
+        Assert.Contains("inp.maxLength = 80;", js);
+        Assert.DoesNotContain("innerHTML = name", js);                        // the name is only ever text
+    }
+
+    [Fact]
+    public void WorkingRing_IdleWorkingAskError_AndReducedMotion()
+    {
+        var js = Block("<!-- ===== Threads:", "<!-- ===== /Threads ===== -->");
+        Assert.Contains("var RING = { busy: 'work', ask: 'ask', err: 'err', off: 'err' };", js);
+        Assert.Contains("'<span class=\"mux-ring\" data-ring=\"' + (RING[st] || 'idle') + '\" aria-hidden=\"true\"></span>'", js);
+        Assert.Contains("else if (t === 'error') s = 'err';", js);
+        Assert.Contains("watch('', window);", js);                            // Main gets a ring too
+        Assert.DoesNotContain("mux-thr-dot", Html);                           // the old square mark is gone
+
+        var css = Block("/* Working ring (thread rows + sub-agent rows)", "@media (prefers-reduced-motion: reduce) { :is(.mux-ring");
+        Assert.Contains("width: 10px; height: 10px; border-radius: 50%;", css);
+        Assert.Contains("border: 1.5px solid color-mix(in srgb, var(--muted) 55%, transparent);", css);   // idle: thin muted ring
+        Assert.Contains("border-top-color: var(--amber, #f59e0b); animation: muxRingSpin 1s linear infinite;", css);
+        Assert.Contains(".mux-ring[data-ring=\"ask\"] { border-color: var(--amber, #f59e0b); }", css);
+        Assert.Contains(".mux-ring[data-ring=\"err\"] { border-color: var(--red, #ef4444); }", css);
+        Assert.Contains(".sub-row .sub-dot.running::after", css);              // sub-agent rows share the ring
+        Assert.Contains("@media (prefers-reduced-motion: reduce) { :is(.mux-ring, .sub-row .sub-dot)::after { animation: none; } }", Html);
+        Assert.DoesNotContain("subPulse", Html);
+    }
+
+    [Fact]
     public void ThreadsList_HasNoPillShapes_AndKeyboardFocus()
     {
         var css = Block("<!-- ===== Threads:", "<script>");
         Assert.DoesNotContain("999px", css);
         Assert.DoesNotContain("border-radius: 50%", css);
         Assert.Contains(":focus-visible", css);
+        Assert.Contains(".mux-thr-ren:focus-visible", css);
         Assert.DoesNotContain("transition: all", css);
     }
 }

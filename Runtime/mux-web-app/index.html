@@ -1086,11 +1086,17 @@ body.hide-all-pills .event-group { display: none !important; }
   font-size: calc(12px * var(--ui-font-scale, 1));
 }
 .sub-row-head:hover { background: rgba(var(--mux-tint-rgb), .025); }
-.sub-row .sub-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; background: var(--muted, #71717a); }
-.sub-row .sub-dot.pending { background: var(--muted, #71717a); }
-.sub-row .sub-dot.running { background: var(--amber, #f59e0b); box-shadow: 0 0 0 0 rgba(var(--amber-rgb),.5); animation: subPulse 1.4s ease-out infinite; }
-.sub-row .sub-dot.done { background: var(--green, #10b981); }
-@keyframes subPulse { 0% { box-shadow: 0 0 0 0 rgba(var(--amber-rgb),.45);} 70% { box-shadow: 0 0 0 5px rgba(var(--amber-rgb),0);} 100% { box-shadow: 0 0 0 0 rgba(var(--amber-rgb),0);} }
+/* Working ring (thread rows + sub-agent rows): a thin circle in a muted border colour. Working = a short amber arc
+   turning once a second (static with reduced motion); needs input = solid amber; error = red; sub-agent done = green. */
+.mux-ring, .sub-row .sub-dot { position: relative; flex: 0 0 auto; box-sizing: border-box; width: 10px; height: 10px; border-radius: 50%;
+  background: none; border: 1.5px solid color-mix(in srgb, var(--muted) 55%, transparent); }
+.mux-ring[data-ring="work"]::after, .sub-row .sub-dot.running::after { content: ''; position: absolute; inset: -1.5px; border-radius: 50%;
+  border: 1.5px solid transparent; border-top-color: var(--amber, #f59e0b); animation: muxRingSpin 1s linear infinite; }
+.mux-ring[data-ring="ask"] { border-color: var(--amber, #f59e0b); }
+.mux-ring[data-ring="err"] { border-color: var(--red, #ef4444); }
+.sub-row .sub-dot.done { border-color: var(--green, #10b981); }
+@keyframes muxRingSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { :is(.mux-ring, .sub-row .sub-dot)::after { animation: none; } }
 .sub-row .sub-name { font-weight: 600; color: var(--agent, #a78bfa); white-space: nowrap; }
 .sub-row .sub-status { font-size: calc(10.5px * var(--ui-font-scale,1)); color: var(--muted); white-space: nowrap; }
 .sub-row .sub-row-spacer { flex: 1 1 auto; min-width: 8px; }
@@ -15728,14 +15734,18 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   .mux-thr-row.on { border-color: var(--border); background: rgba(var(--accent-rgb), .10); }
   .mux-thr-pick { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; min-height: 30px; border: 0; background: none; color: var(--text);
     font: inherit; font-size: calc(13px * var(--ui-font-scale, 1)); text-align: left; cursor: pointer; padding: 6px 8px; border-radius: inherit; }
-  .mux-thr-pick:focus-visible, .mux-thr-stop:focus-visible, .mux-thr-new:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .mux-thr-pick:focus-visible, .mux-thr-stop:focus-visible, .mux-thr-ren:focus-visible, .mux-thr-new:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .mux-thr-pick .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mux-thr-pick .ag { flex: 0 0 auto; color: var(--muted); font-size: calc(11px * var(--ui-font-scale, 1)); max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* Status mark: square (Gazette shapes), outlined when idle, filled when working, amber when it needs you. */
-  .mux-thr-dot { flex: 0 0 auto; width: 7px; height: 7px; border: 1px solid var(--muted); }
-  .mux-thr-row[data-state="busy"] .mux-thr-dot { background: var(--accent); border-color: var(--accent); }
-  .mux-thr-row[data-state="ask"] .mux-thr-dot { background: var(--amber); border-color: var(--amber); }
-  .mux-thr-row[data-state="off"] .mux-thr-dot { border-color: var(--red); }
+  /* Status: the shared working ring (.mux-ring). Rename: pencil on hover/focus (always on touch), inline input. */
+  .mux-thr-ren { flex: 0 0 auto; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 6px 4px; line-height: 0; border-radius: var(--radius, 6px); opacity: 0; }
+  .mux-thr-row:hover .mux-thr-ren, .mux-thr-row:focus-within .mux-thr-ren { opacity: 1; }
+  @media (hover: none) { .mux-thr-ren { opacity: 1; } }
+  .mux-thr-ren:hover { color: var(--text); }
+  .mux-thr-editing { cursor: default; padding-top: 3px; padding-bottom: 3px; }
+  .mux-thr-name { flex: 1; min-width: 0; border: 1px solid var(--border); background: var(--mux-inset-bg, transparent); color: var(--text);
+    font: inherit; padding: 3px 6px; border-radius: var(--radius, 6px); }
+  .mux-thr-name:focus { outline: none; border-color: var(--accent); }
   .mux-thr-stop { flex: 0 0 auto; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 6px 8px; margin-left: 2px; border-radius: var(--radius, 6px); line-height: 0; }
   .mux-thr-stop:hover { color: var(--red); }
   .mux-thr-new { display: flex; align-items: center; gap: 6px; width: 100%; margin-top: 6px; border: 1px solid var(--border); background: none; color: var(--muted);
@@ -15763,7 +15773,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   html[data-mux-thread] body.mux-rail-open .input-area { --composer-left-inset: 0px; }
 }
 /* The default (Gazette) layout: square, hairline chrome like the rest of the rail. Classic keeps its radius. */
-html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-new, .mux-thr-pop, .mux-thr-pop button, .mux-thr-stop) { border-radius: 0; }
+html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-new, .mux-thr-pop, .mux-thr-pop button, .mux-thr-stop, .mux-thr-ren, .mux-thr-name) { border-radius: 0; }
 </style>
 <script>
 (function(){
@@ -15793,6 +15803,8 @@ html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-
       pop = box.querySelector('.mux-thr-pop'), msg = box.querySelector('.mux-thr-msg'), countEl = box.querySelector('.n');
 
   var threads = [], max = 0, active = '', frames = new Map(), state = new Map(), labels = new Map(), starting = false;
+  var editing = null;   // { id, el }: the inline rename input, kept across re-renders
+  var PEN_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><line x1="13.5" y1="6.5" x2="17.5" y2="10.5"/></svg>';
   var STOP_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>';
 
   function say(text, warn){ msg.textContent = text || ''; msg.classList.toggle('warn', !!warn); }
@@ -15802,26 +15814,28 @@ html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-
     if (f) return f;
     f = document.createElement('iframe'); f.className = 'mux-thr-frame'; f.hidden = true; f.title = 'Thread ' + id;
     f.src = '/?thread=' + encodeURIComponent(id);
-    f.addEventListener('load', function(){ watch(id, f); });
+    f.addEventListener('load', function(){ try { watch(id, f.contentWindow); } catch(_) {} });
     document.body.appendChild(f); frames.set(id, f);
     return f;
   }
-  // Status from the thread's own event stream (its frame re-dispatches every event as mux:ws-event).
-  function watch(id, f){
-    try {
-      f.contentWindow.addEventListener('mux:ws-event', function(e){
-        var d = e.detail || {}, t = d.type, s = state.get(id), named = false;
-        if (t === 'user_input' && typeof d.text === 'string' && d.text.trim() && d.text.trim().charAt(0) !== '/') {
-          s = 'busy';
-          if (!labels.has(id)) { labels.set(id, d.text.replace(/\s+/g, ' ').trim().slice(0, 80)); named = true; }
-        }
-        else if (t === 'agent_turn_start') s = 'busy';
-        else if (t === 'agent_turn_end' || t === 'prompt') s = 'idle';
-        else if (t === 'input_request' || t === 'confirm_request' || t === 'select_request' || t === 'multiselect_request') s = 'ask';
-        if (s !== state.get(id) || named) { state.set(id, s); render(); }
-      });
-    } catch(_) { /* frames are same-origin (/?thread=), so this does not throw */ }
+  // Status from a session's own event stream (each page re-dispatches every event as mux:ws-event): a thread's
+  // frame, or this page for Main. An error stays red until the next prompt is sent or the next turn starts.
+  function watch(id, win){
+    win.addEventListener('mux:ws-event', function(e){
+      var d = e.detail || {}, t = d.type, s = state.get(id), named = false;
+      if (t === 'user_input' && typeof d.text === 'string' && d.text.trim() && d.text.trim().charAt(0) !== '/') {
+        s = 'busy';
+        if (id && !labels.has(id)) { labels.set(id, d.text.replace(/\s+/g, ' ').trim().slice(0, 80)); named = true; }
+      }
+      else if (t === 'agent_turn_start') s = 'busy';
+      else if (t === 'error') s = 'err';
+      else if ((t === 'agent_turn_end' || t === 'prompt') && s !== 'err') s = 'idle';
+      else if (t === 'input_request' || t === 'confirm_request' || t === 'select_request' || t === 'multiselect_request') s = 'ask';
+      if (s !== state.get(id) || named) { state.set(id, s); render(); }
+    });
   }
+  // Ring look per state: idle = plain ring, busy = turning amber arc, ask = solid amber, err/off = red.
+  var RING = { busy: 'work', ask: 'ask', err: 'err', off: 'err' };
 
   function show(id){
     active = id;
@@ -15834,17 +15848,27 @@ html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-
 
   function row(id, name, agent){
     var r = document.createElement('div'); r.className = 'mux-thr-row' + (id === active ? ' on' : ''); r.setAttribute('role', 'listitem');
-    r.dataset.thread = id; r.dataset.state = id ? (state.get(id) || 'idle') : 'idle';
+    r.dataset.thread = id; r.dataset.state = state.get(id) || 'idle';
+    var st = r.dataset.state, ring = '<span class="mux-ring" data-ring="' + (RING[st] || 'idle') + '" aria-hidden="true"></span>';
+    if (editing && editing.id === id) {
+      // Renaming: the input replaces the name; re-renders keep the same element (and so its text and focus).
+      var ed = document.createElement('div'); ed.className = 'mux-thr-pick mux-thr-editing'; ed.innerHTML = ring;
+      ed.appendChild(editing.el); r.appendChild(ed);
+      return r;
+    }
     var b = document.createElement('button'); b.type = 'button'; b.className = 'mux-thr-pick';
     b.setAttribute('aria-current', id === active ? 'true' : 'false');
-    b.innerHTML = '<span class="mux-thr-dot" aria-hidden="true"></span><span class="nm"></span><span class="ag"></span>';
+    b.innerHTML = ring + '<span class="nm"></span><span class="ag"></span>';
     b.children[1].textContent = name; b.children[2].textContent = agent || '';
     b.children[1].title = name;
-    var st = r.dataset.state;
-    b.title = name + (agent ? ' \u00b7 ' + agent : '') + (st === 'busy' ? ' \u00b7 working' : st === 'ask' ? ' \u00b7 waiting for you' : '');
+    b.title = name + (agent ? ' \u00b7 ' + agent : '') + (st === 'busy' ? ' \u00b7 working' : st === 'ask' ? ' \u00b7 waiting for you' : st === 'err' ? ' \u00b7 error' : '');
     b.addEventListener('click', function(){ show(id); });
     r.appendChild(b);
     if (id) {
+      var p = document.createElement('button'); p.type = 'button'; p.className = 'mux-thr-ren';
+      p.title = 'Rename this thread'; p.setAttribute('aria-label', 'Rename thread ' + name); p.innerHTML = PEN_ICON;
+      p.addEventListener('click', function(){ rename(id); });
+      r.appendChild(p);
       var x = document.createElement('button'); x.type = 'button'; x.className = 'mux-thr-stop';
       x.title = 'Stop this thread (its session is saved)'; x.setAttribute('aria-label', 'Stop thread ' + name); x.innerHTML = STOP_ICON;
       x.addEventListener('click', function(){ stop(id, name); });
@@ -15858,12 +15882,50 @@ html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-
     listEl.innerHTML = '';
     listEl.appendChild(row('', 'Main', ''));
     // Numbered so threads stay distinct even when their first prompts truncate alike.
-    threads.forEach(function(t, i){ listEl.appendChild(row(t.id, (i + 1) + '. ' + (labels.get(t.id) || 'New thread'), t.agent)); });
+    threads.forEach(function(t, i){ listEl.appendChild(row(t.id, (i + 1) + '. ' + title(t), t.agent)); });
+    if (editing && editing.el.isConnected && document.activeElement !== editing.el) editing.el.focus();
     countEl.textContent = max ? threads.length + ' / ' + max : '';
     countEl.title = threads.length + ' of ' + max + ' threads running (serve.threads.max)';
     newBtn.disabled = starting || threads.length >= max;
     newBtn.textContent = starting ? 'Starting thread\u2026' : '+ New thread';
     newBtn.title = threads.length >= max ? 'At the limit (serve.threads.max = ' + max + '). Stop a thread first.' : 'Start another agent session in its own process';
+  }
+
+  // A thread's name: the one it was given (kept by the server, so it survives a reload), else its first prompt.
+  function title(t){ return t.name || labels.get(t.id) || 'New thread'; }
+
+  // Inline rename: Enter or leaving the field saves, Escape cancels. An empty name goes back to the default.
+  function rename(id){
+    var t = threads.find(function(x){ return x.id === id; });
+    if (!t || editing) return;
+    var inp = document.createElement('input'); inp.type = 'text'; inp.className = 'mux-thr-name'; inp.maxLength = 80;
+    inp.value = title(t); inp.setAttribute('aria-label', 'Thread name'); inp.spellcheck = false;
+    var orig = inp.value, finished = false;
+    function finish(save, refocus){
+      if (finished) return; finished = true;
+      editing = null;
+      var v = inp.value.replace(/\s+/g, ' ').trim();
+      render();
+      var b = refocus && listEl.querySelector('[data-thread="' + CSS.escape(id) + '"] .mux-thr-pick'); if (b) b.focus();
+      if (!save || v === orig) return;
+      fetch(apiUrl('/api/threads/' + encodeURIComponent(id)), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: v }) })
+        .then(function(r){ return r.json().then(function(d){ return { ok: r.ok, d: d }; }); })
+        .then(function(res){
+          if (!res.ok) { say((res.d && res.d.error) || 'Could not rename the thread.', true); return; }
+          var cur = threads.find(function(x){ return x.id === id; }); if (cur) cur.name = res.d.thread.name;
+          say(''); render();
+        })
+        .catch(function(){ say('Could not rename the thread.', true); });
+    }
+    inp.addEventListener('keydown', function(e){
+      if (e.key === 'Enter') { e.preventDefault(); finish(true, true); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false, true); }
+    });
+    // A re-render detaches the field for a moment (blur in some engines): save only if focus really went elsewhere.
+    inp.addEventListener('blur', function(){ setTimeout(function(){ if (editing && editing.el === inp && document.activeElement !== inp) finish(true); }, 0); });
+    editing = { id: id, el: inp };
+    render();
+    inp.focus(); inp.select();
   }
 
   function load(){
@@ -15873,6 +15935,7 @@ html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-
       var live = new Set((d.items || []).map(function(t){ return t.id; }));
       threads = d.items || [];
       frames.forEach(function(f, id){ if (!live.has(id)) { f.remove(); frames.delete(id); state.delete(id); labels.delete(id); } });
+      if (editing && !live.has(editing.id)) editing = null;
       if (active && !live.has(active)) show('');
       render();
     }).catch(function(){});
@@ -15932,6 +15995,12 @@ html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-
   document.addEventListener('click', function(e){ if (!pop.hidden && !box.contains(e.target)) closePop(); });
   // Session rows and "+ New" in the rail act on the main session: switch back to it first.
   rail.addEventListener('click', function(e){ if (active && e.target.closest && e.target.closest('.mux-rail-item, #muxRailNew')) show(''); }, true);
+  // Double-click a thread's name to rename it (delegated: a click re-renders the row under the pointer).
+  listEl.addEventListener('dblclick', function(e){
+    var r = e.target.closest && e.target.closest('.mux-thr-row'), p = r && e.target.closest('.mux-thr-pick');
+    if (r && r.dataset.thread && p && !p.classList.contains('mux-thr-editing')) { e.preventDefault(); rename(r.dataset.thread); }
+  });
+  watch('', window);   // Main's ring follows this page's own session
   load();
   setInterval(function(){ if (!document.hidden) load(); }, 10000);
   window.MuxThreads = { list: function(){ return threads.slice(); }, show: show, active: function(){ return active; }, reload: load };
