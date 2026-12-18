@@ -27,9 +27,12 @@ internal static class PuppetTools
     [
         AIFunctionFactory.Create(
             ([Description("Optional zoom: a region of the last screenshot to return at full detail, as [x, y, width, height] in screenshot pixels.")]
-             int[]? region = null) => Screenshot(session(), region),
+             int[]? region = null,
+             [Description("Optional: which monitor to look at from now on: \"auto\" (the one with the window in front), a number (\"2\"), \"primary\" or \"all\" (every monitor in one smaller image).")]
+             string? monitor = null) => Screenshot(session(), region, monitor),
             name: "puppet_screenshot",
-            description: "Take a screenshot of the user's desktop (the area Puppet controls). Returns its size and the image. " + Guidance),
+            description: "Take a screenshot of the user's desktop (one monitor at a time: by default the one with the window in front). " +
+                         "Returns which monitor it is, its size and the image. " + Guidance),
         AIFunctionFactory.Create(
             ([Description("Ordered actions (at most 16). Each is an object with \"type\" and its fields: " +
                           "click / double_click / right_click / move {x, y} or {element: \"e3\"} (an id from the element list); type {text}; keypress {keys, e.g. \"ctrl+s\" or [\"ctrl\",\"s\"]; names: enter, tab, esc, arrows, f1-f24, plus, minus, " +
@@ -45,10 +48,11 @@ internal static class PuppetTools
                          "happened, what changed and a new screenshot. Coordinates are pixels of the latest screenshot."),
     ];
 
-    private static List<AIContent> Screenshot(PuppetSession? s, int[]? region)
+    private static List<AIContent> Screenshot(PuppetSession? s, int[]? region, string? monitor)
     {
         if (s is null) return Text(NotOn);
         if (s.Stopped.IsCancellationRequested) return Text($"Puppet is stopped ({s.StopReason}).");
+        if (!string.IsNullOrWhiteSpace(monitor) && s.SetMonitor(monitor) is { } bad) return Text($"Could not switch: {bad}.");
         try { return ScreenshotCore(s, region); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -58,10 +62,10 @@ internal static class PuppetTools
 
     private static List<AIContent> ScreenshotCore(PuppetSession s, int[]? region)
     {
-        var f = s.Frame;
         if (region is { Length: 4 })
         {
             var shot = s.Capture();
+            var f = shot.Frame;
             var crop = PuppetImage.Crop(shot.Pixels, region[0], region[1], region[2], region[3]);
             return new List<AIContent>
             {
@@ -71,9 +75,11 @@ internal static class PuppetTools
             };
         }
         var (full, elements) = s.CaptureWithElements();
+        var ff = full.Frame;
         return new List<AIContent>
         {
-            new TextContent($"Screenshot {f.FrameWidth}x{f.FrameHeight} px (scaled from {f.Width}x{f.Height}). Window in front: \"{Front(s)}\"." +
+            new TextContent((full.View.Length > 0 ? full.View + ". " : "") +
+                            $"Screenshot {ff.FrameWidth}x{ff.FrameHeight} px (scaled from {ff.Width}x{ff.Height}). Window in front: \"{Front(s)}\"." +
                             (elements.Length > 0 ? "\n" + elements : "")),
             PuppetImageClient.Screenshot(full.Image, full.MediaType),
         };
@@ -98,7 +104,7 @@ internal static class PuppetTools
         if (r.Shot is not { } shot) return Text(r.Text());
         return new List<AIContent>
         {
-            new TextContent(r.Text() + $"\nScreenshot {shot.Frame.FrameWidth}x{shot.Frame.FrameHeight} px follows."),
+            new TextContent(r.Text() + $"\n{(shot.View.Length > 0 ? shot.View + ". " : "")}Screenshot {shot.Frame.FrameWidth}x{shot.Frame.FrameHeight} px follows."),
             PuppetImageClient.Screenshot(shot.Image, shot.MediaType),
         };
     }

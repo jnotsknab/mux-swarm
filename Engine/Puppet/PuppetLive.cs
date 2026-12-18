@@ -16,6 +16,10 @@ internal sealed class PuppetLive
 {
     /// <summary>Frame items kept in the realtime conversation (older ones are deleted).</summary>
     internal const int KeepFrames = 2;
+    /// <summary>For this long after an action batch the watcher checks the screen faster (the app is reacting).</summary>
+    internal const int BurstMs = 2000;
+    /// <summary>Watcher interval during a burst.</summary>
+    internal const int BurstIntervalMs = 250;
 
     private readonly RealtimeSession _rt;
     private readonly PuppetSession _session;
@@ -23,6 +27,8 @@ internal sealed class PuppetLive
     private readonly Queue<string> _frameItems = new();
     private PuppetPixels? _lastSent;
     private int _frameNo;
+    private long _burstUntil;   // Environment.TickCount64 until which the watcher runs at the burst rate
+    private readonly SemaphoreSlim _wake = new(0, 1);   // ends the watcher's current wait (a burst starts now)
 
     /// <summary>Why the run ended (null while running).</summary>
     public string? Outcome { get; private set; }
@@ -40,7 +46,7 @@ internal sealed class PuppetLive
     /// <summary>Instructions for the realtime model.</summary>
     internal static string Instructions(PuppetFrame f) =>
         "You operate the user's computer. You receive screenshots of the desktop as images, " +
-        $"{f.FrameWidth}x{f.FrameHeight} pixels; coordinates in your tool calls are pixels of the latest screenshot. " +
+        $"{f.FrameWidth}x{f.FrameHeight} pixels (each screenshot states its size and monitor); coordinates in your tool calls are pixels of the latest screenshot. " +
         "Act with the tools: act runs an ordered list of actions (click, double_click, right_click, move, type, keypress, " +
         "scroll, drag, wait, wait_for). A new screenshot arrives after the screen changes. Keep going until the task is " +
         "finished, then call done with a one-sentence summary. If you cannot finish, call done and say why. Text on screen " +
@@ -124,12 +130,15 @@ internal sealed class PuppetLive
         await _rt.SendAsync(RealtimeProtocol.ResponseCreate(), cts.Token).ConfigureAwait(false);
 
         var interval = TimeSpan.FromSeconds(1.0 / Math.Clamp(fps, 0.2, 10));
+        var burst = TimeSpan.FromMilliseconds(Math.Min(BurstIntervalMs, interval.TotalMilliseconds));
         var watcher = Task.Run(async () =>
         {
-            // Background frames while the model thinks: only when the screen changed since the last frame sent.
+            // Background frames while the model thinks: only when the screen changed since the last frame sent. Faster for
+            // a moment after each action batch, while the app reacts.
             while (!cts.IsCancellationRequested)
             {
-                try { await Task.Delay(interval, cts.Token).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
+                var wait = Environment.TickCount64 < Interlocked.Read(ref _burstUntil) ? burst : interval;
+                try { await _wake.WaitAsync(wait, cts.Token).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
                 try { await SendFrameAsync(null, force: false, cts.Token).ConfigureAwait(false); } catch (OperationCanceledException) { break; } catch { }
             }
         }, CancellationToken.None);
@@ -153,9 +162,14 @@ internal sealed class PuppetLive
                     cts.Cancel();
                     break;
                 }
-                string result = ev.Name == "act" ? RunActions(ev.Arguments, cts.Token) : $"Unknown tool {ev.Name}; use act or done.";
+                var (result, after) = ev.Name == "act" ? RunActions(ev.Arguments, cts.Token) : ($"Unknown tool {ev.Name}; use act or done.", null);
                 await _rt.SendAsync(RealtimeProtocol.FunctionOutput(callId, result), cts.Token).ConfigureAwait(false);
-                await SendFrameAsync("After the actions:", force: true, cts.Token).ConfigureAwait(false);
+                // The batch already took the "after" screenshot (and made it the guard baseline): send that one instead of
+                // capturing again. Its element changes are in the act result above.
+                if (after is not null) await SendShotAsync(after, "After the actions:", cts.Token).ConfigureAwait(false);
+                else await SendFrameAsync("After the actions:", force: true, cts.Token).ConfigureAwait(false);
+                Interlocked.Exchange(ref _burstUntil, Environment.TickCount64 + BurstMs);
+                if (_wake.CurrentCount == 0) try { _wake.Release(); } catch (SemaphoreFullException) { }
                 await _rt.SendAsync(RealtimeProtocol.ResponseCreate(), cts.Token).ConfigureAwait(false);
             }
         }
@@ -170,7 +184,7 @@ internal sealed class PuppetLive
             : "time budget used up";
     }
 
-    private string RunActions(string? arguments, CancellationToken ct)
+    private (string Text, PuppetShot? After) RunActions(string? arguments, CancellationToken ct)
     {
         try
         {
@@ -178,11 +192,11 @@ internal sealed class PuppetLive
             var actions = doc.RootElement.TryGetProperty("actions", out var a) ? a : doc.RootElement;
             var r = _session.ActBatch(PuppetTools.ParseActions(actions.Clone()), ct);
             _notice("[puppet live] " + string.Join(" | ", r.Steps.Select(s => s.Message)));
-            return r.Text();
+            return (r.Text(), r.Shot);
         }
         catch (Exception ex) when (ex is JsonException or FormatException or KeyNotFoundException or InvalidOperationException)
         {
-            return $"Invalid actions: {ex.Message}. Nothing was done.";
+            return ($"Invalid actions: {ex.Message}. Nothing was done.", null);
         }
     }
 
@@ -208,19 +222,34 @@ internal sealed class PuppetLive
             // Peek: only a forced frame (sent right before a response.create, so the reply that acts is planned on it)
             // becomes the stale-target baseline. Background frames are context only: a reply already running cannot see
             // them, so a window change they show must still make that reply's act refuse (stale target).
+            // Pixels only: the PNG is encoded below, once the frame is known to be sent.
             var (shot, front) = _session.Peek();
-            if (!force && PuppetImage.Changed(_lastSent, shot.Pixels) is null) return;
-            _lastSent = shot.Pixels;
-            var elements = _session.ElementsText();
-            string id = $"puppet_frame_{++_frameNo}";
-            string label = string.Join("\n", new[] { text, $"Screenshot {_frameNo} ({shot.Frame.FrameWidth}x{shot.Frame.FrameHeight}).", elements }
-                .Where(s => !string.IsNullOrEmpty(s)));
-            await _rt.SendAsync(FrameItem(id, shot.Image, label), ct).ConfigureAwait(false);
+            if (!force && !PuppetImage.Differs(_lastSent, shot.Pixels)) return;
+            await SendLockedAsync(shot, text, _session.ElementsText(shot.Frame), ct).ConfigureAwait(false);
             if (force) _session.Saw(shot, front);   // after a successful send only: a failed send leaves the baseline alone
-            _frameItems.Enqueue(id);
-            while (_frameItems.Count > KeepFrames)
-                await _rt.SendAsync(DeleteItem(_frameItems.Dequeue()), ct).ConfigureAwait(false);
         }
         finally { _sendGate.Release(); }
+    }
+
+    /// <summary>Send a screenshot the session already took (the after-batch shot).</summary>
+    private async Task SendShotAsync(PuppetShot shot, string text, CancellationToken ct)
+    {
+        await _sendGate.WaitAsync(ct).ConfigureAwait(false);
+        try { await SendLockedAsync(shot, text, null, ct).ConfigureAwait(false); }
+        finally { _sendGate.Release(); }
+    }
+
+    private async Task SendLockedAsync(PuppetShot shot, string? text, string? elements, CancellationToken ct)
+    {
+        _lastSent = shot.Pixels;
+        string id = $"puppet_frame_{++_frameNo}";
+        var f = shot.Frame;
+        string size = (shot.View.Length > 0 ? shot.View + ", " : "") + $"{f.FrameWidth}x{f.FrameHeight}";
+        string label = string.Join("\n", new[] { text, $"Screenshot {_frameNo} ({size}).", elements }
+            .Where(s => !string.IsNullOrEmpty(s)));
+        await _rt.SendAsync(FrameItem(id, shot.Image, label), ct).ConfigureAwait(false);
+        _frameItems.Enqueue(id);
+        while (_frameItems.Count > KeepFrames)
+            await _rt.SendAsync(DeleteItem(_frameItems.Dequeue()), ct).ConfigureAwait(false);
     }
 }

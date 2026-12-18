@@ -312,7 +312,8 @@ public static class SingleAgentOrchestrator
         // sessions (/stateless) never touch the sessions directory: creating one here would
         // surface an empty session in the resume picker / panels, so the tag is refused below.
         string? sessionDir = Common.FindSessionDirectory(sessionTimestamp);
-        if (sessionDir == null && persistSession)
+        // A claimed-but-unsaved folder exists before the first save; persist so the tagged session is listable.
+        if ((sessionDir == null || !Common.HasSessionFile(sessionDir)) && persistSession)
         {
             try
             {
@@ -930,18 +931,22 @@ public static class SingleAgentOrchestrator
         bool daemonRun = false)
     {
         string outcome = "complete";
+        // The folder this session claims (or resumes). Released on every exit path below when it never got a
+        // saved session, so an early /qc, ACP session switch, cancellation or error leaves no empty claimed folder.
+        var sessionDirClaim = new System.Runtime.CompilerServices.StrongBox<string?>(resumedSessionDir);
         // The user's own lead (not a daemon/webhook run): known for the whole session, from before its first prompt.
         string? lead = agentDef is null ? (teamScope?.LeadDef ?? GetCurrSingleAgentDef())?.Name : null;
         if (lead != null) LeadName = lead;
         try
         {
-            await ChatAgentCoreAsync(client, cancellationToken, maxIterations: maxIterations, mcpTools: mcpTools, showToolResultCalls: showToolResultCalls, shouldPlan: shouldPlan, systemPromptOverride: systemPromptOverride, chatClientFactory: chatClientFactory, autoCompactTokenThreshold: autoCompactTokenThreshold, persistSession: persistSession, incomingGoal: incomingGoal, continuous: continuous, goalId: goalId, minDelaySeconds: minDelaySeconds, persistIntervalSeconds: persistIntervalSeconds, sessionRetention: sessionRetention, resumedSession: resumedSession, resumedSessionDir: resumedSessionDir, allowSubAgents: allowSubAgents, allowParallelSubAgents: allowParallelSubAgents, teamScope: teamScope, interactiveHandle: interactiveHandle, agentDef: agentDef, leadClientFactory: leadClientFactory, deferMcp: deferMcp, daemonRun: daemonRun);
+            await ChatAgentCoreAsync(client, cancellationToken, maxIterations: maxIterations, mcpTools: mcpTools, showToolResultCalls: showToolResultCalls, shouldPlan: shouldPlan, systemPromptOverride: systemPromptOverride, chatClientFactory: chatClientFactory, autoCompactTokenThreshold: autoCompactTokenThreshold, persistSession: persistSession, incomingGoal: incomingGoal, continuous: continuous, goalId: goalId, minDelaySeconds: minDelaySeconds, persistIntervalSeconds: persistIntervalSeconds, sessionRetention: sessionRetention, resumedSession: resumedSession, resumedSessionDir: resumedSessionDir, allowSubAgents: allowSubAgents, allowParallelSubAgents: allowParallelSubAgents, teamScope: teamScope, interactiveHandle: interactiveHandle, agentDef: agentDef, leadClientFactory: leadClientFactory, deferMcp: deferMcp, daemonRun: daemonRun, sessionDirClaim: sessionDirClaim);
             if (cancellationToken.IsCancellationRequested) outcome = "interrupted";
         }
         catch (OperationCanceledException) { outcome = "interrupted"; throw; }
         catch { outcome = "error"; throw; }
         finally
         {
+            Common.ReleaseUnusedSessionDir(sessionDirClaim.Value);
             var agentName = (teamScope?.LeadDef ?? agentDef ?? GetCurrSingleAgentDef())?.Name;
             if (lead != null) LeadName = null;
             HookWorker.Enqueue(new HookEvent { Event = "session_end", Agent = agentName, Summary = outcome, Timestamp = DateTimeOffset.UtcNow });
@@ -974,7 +979,8 @@ public static class SingleAgentOrchestrator
         Common.AgentDefinition? agentDef = null,
         Func<string, IChatClient>? leadClientFactory = null,
         bool deferMcp = false,
-        bool daemonRun = false)
+        bool daemonRun = false,
+        System.Runtime.CompilerServices.StrongBox<string?>? sessionDirClaim = null)
     {
         // Builds the lead's client for a model switch (/setmodel in the session); same kind as `client`.
         leadClientFactory ??= chatClientFactory ?? (m => App.CreateChatClient(m));
@@ -1870,9 +1876,14 @@ public static class SingleAgentOrchestrator
         string currentGoal = initialGoal;
         bool interactiveLead = agentDef is null;   // daemon/webhook runs (agentDef) are not the user's session
 
+        // A new persisted session claims a unique folder up front: several Mux processes sharing one
+        // Sessions directory (serve threads, ACP, parallel CLI runs) can start in the same second.
+        // Stateless sessions never touch the Sessions directory, so they only pick a free name.
         var sessionTimestamp = resumedSessionDir != null
             ? Path.GetFileName(resumedSessionDir)
-            : DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
+            : Common.NewSessionId(PlatformContext.SessionsDirectory, claim: persistSession);
+        if (sessionDirClaim is not null && resumedSessionDir is null && persistSession)
+            sessionDirClaim.Value = Path.Combine(PlatformContext.SessionsDirectory, sessionTimestamp);
 
         // Surface the active session id in the docked footer; the badge replaces the noisy
         // per-save "[AGENT SESSION] Saved to ..." confirmation (now suppressed under TUI).
@@ -2392,7 +2403,7 @@ public static class SingleAgentOrchestrator
                         thinking = MuxConsole.BeginThinking(singleAgentDef.Name);
 
                         var calledTools = new List<string>();
-                        string? lastToolName = null;
+                        var callNames = new ToolCallNames();
                         var pendingAskUser = new HashSet<string>();
 
                         if (_pendingCompaction)
@@ -2518,7 +2529,7 @@ public static class SingleAgentOrchestrator
 
                                 if (content is FunctionCallContent functionCall)
                                 {
-                                    lastToolName = functionCall.Name;
+                                    callNames.Remember(functionCall);
                                     turnToolNames.Add(functionCall.Name);
                                     // Every update already re-arms the watchdog (top of the loop); while ask_user
                                     // waits on the human, stop it entirely (a slow answer is not a stalled stream).
@@ -2589,7 +2600,7 @@ public static class SingleAgentOrchestrator
                                     HookWorker.Enqueue(HookWorker.ToolResultEvent(singleAgentDef.Name, functionResult));
 
                                     if (resultText != null || MuxConsole.AcpSink is not null)
-                                        MuxConsole.WriteToolResult(singleAgentDef.Name, lastToolName ?? "unknown", resultText ?? "",
+                                        MuxConsole.WriteToolResult(singleAgentDef.Name, callNames.NameFor(functionResult.CallId), resultText ?? "",
                                             callId: functionResult.CallId, isError: ContextPruner.ResultError(functionResult));
 
                                     // A tool result ALWAYS transitions back to thinking state. If a

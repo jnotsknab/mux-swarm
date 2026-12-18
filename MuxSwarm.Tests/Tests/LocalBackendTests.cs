@@ -249,7 +249,7 @@ public sealed class LocalBackendTests
     public void Narrator_GetsEveryVoiceTool()
     {
         var names = LocalBackend.ToolDeclarations().Select(t => t.Name).ToList();
-        Assert.Equal(["ask_agent", "mux_status", "answer_prompt", "steer", "stop", "run_command", "panel_keys"], names);
+        Assert.Equal(["ask_agent", "mux_status", "answer_prompt", "steer", "stop", "run_command", "panel_keys", "wait_for_user"], names);
     }
 
     [Fact]

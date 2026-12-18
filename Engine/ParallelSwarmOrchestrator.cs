@@ -804,7 +804,7 @@ public static class ParallelSwarmOrchestrator
             _swarmTokens = 0;
             MuxConsole.UpdateDockedFooter(0, 0, shouldPlan, App.UltraMode, false, giga: App.GigaMode);
 
-            currentIterationSessionDir = Path.Combine(PlatformContext.SessionsDirectory, DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss"));
+            currentIterationSessionDir = Path.Combine(PlatformContext.SessionsDirectory, Common.NewSessionId(PlatformContext.SessionsDirectory, claim: false));
 
             if (state != null)
             {
@@ -966,7 +966,7 @@ public static class ParallelSwarmOrchestrator
         _sessionDirty = true;
         var progressLog = new List<string>();
         List<string> toolCalls = [];
-        string? lastToolName = null;
+        var callNames = new ToolCallNames();
         bool goalComplete = false;
         int stuckCount = 0;
         bool isFirstIteration = true;
@@ -1123,7 +1123,7 @@ public static class ParallelSwarmOrchestrator
 
                         if (content is FunctionCallContent fc)
                         {
-                            lastToolName = fc.Name;
+                            callNames.Remember(fc);
                             Telemetry.TelemetrySink.RecordToolCall(_orchestratorModelId, "Orchestrator", fc.Name);
                             HookWorker.Enqueue(HookWorker.ToolCallEvent("Orchestrator", fc));
 
@@ -1147,10 +1147,11 @@ public static class ParallelSwarmOrchestrator
                         }
                         else if (content is FunctionResultContent fr)
                         {
+                            string resultTool = callNames.NameFor(fr.CallId);
                             var resultText = fr.Result?.ToString();
 
                             if (resultText != null)
-                                MuxConsole.WriteToolResult("Orchestrator", lastToolName ?? "unknown", resultText, true);
+                                MuxConsole.WriteToolResult("Orchestrator", resultTool, resultText, true, callId: fr.CallId);
 
                             Activity.Current?.SetTag("success", true);
                             if (resultText != null)
@@ -1159,7 +1160,7 @@ public static class ParallelSwarmOrchestrator
 
                             OtelMetrics.ToolCalls.Add(1,
                                 new KeyValuePair<string, object?>("agent", "Orchestrator"),
-                                new KeyValuePair<string, object?>("tool", lastToolName ?? "unknown"));
+                                new KeyValuePair<string, object?>("tool", resultTool));
 
                             HookWorker.Enqueue(HookWorker.ToolResultEvent("Orchestrator", fr));
 
@@ -1567,7 +1568,7 @@ public static class ParallelSwarmOrchestrator
 
             ThinkingIndicator? thinking = null;
             bool currentlyStreaming = false;
-            string? lastToolName = null;
+            var callNames = new ToolCallNames();
             var turnSw = Stopwatch.StartNew();
 
             try
@@ -1645,7 +1646,7 @@ public static class ParallelSwarmOrchestrator
                             // ask_user waits on a human and must not count against the watchdog.
                             if (fc.Name == "ask_user") { pendingAskUser.Add(fc.CallId); activityTimeout.Suspend(); }
 
-                            lastToolName = fc.Name;
+                            callNames.Remember(fc);
                             Telemetry.TelemetrySink.RecordToolCall(specialist.Agent.Id, specialist.Def.Name, fc.Name);
                             HookWorker.Enqueue(HookWorker.ToolCallEvent(label, fc));
 
@@ -1687,13 +1688,14 @@ public static class ParallelSwarmOrchestrator
                         }
                         else if (content is FunctionResultContent fr)
                         {
+                            string resultTool = callNames.NameFor(fr.CallId);
                             pendingAskUser.Remove(fr.CallId);
                             if (pendingAskUser.Count == 0) activityTimeout.Resume();
 
                             var resultText = fr.Result?.ToString();
 
                             if (resultText != null)
-                                MuxConsole.WriteToolResult(label, lastToolName ?? "unknown", resultText, true);
+                                MuxConsole.WriteToolResult(label, resultTool, resultText, true, callId: fr.CallId);
 
                             Activity.Current?.SetTag("success", true);
                             if (resultText != null)
@@ -1702,7 +1704,7 @@ public static class ParallelSwarmOrchestrator
 
                             OtelMetrics.ToolCalls.Add(1,
                                 new KeyValuePair<string, object?>("agent", specialist.Def.Name),
-                                new KeyValuePair<string, object?>("tool", lastToolName ?? "unknown"));
+                                new KeyValuePair<string, object?>("tool", resultTool));
 
                             HookWorker.Enqueue(HookWorker.ToolResultEvent(label, fr));
 

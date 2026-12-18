@@ -111,15 +111,15 @@ public class LiveSpeechSessionTests
 
         r.Agent.Answer("some other typed goal", "not this one");   // a different turn does not answer the call...
         Assert.True(r.Live.AwaitingAgent);
-        var note = r.Server.Expect("conversation.item.create");     // ...but the voice model hears it finished
+        var note = r.Server.Expect("conversation.item.create");     // ...but the voice model learns it finished
         Assert.Contains("[Mux update", note);
         Assert.DoesNotContain("call_id", note);
-        r.Server.Expect("response.create");
+        Assert.Throws<TimeoutException>(() => r.Server.Expect("response.create", 300));   // without being made to speak
 
         r.Agent.Answer("list the files", "There are 3 files.");
         var output = r.Server.Expect("conversation.item.create");
         Assert.Contains("\"call_id\":\"c1\"", output);
-        Assert.Contains("There are 3 files.", output);
+        Assert.Contains("There are 3 files.", output);   // the gist of the shaped result
         r.Server.Expect("response.create");
         Assert.False(r.Live.AwaitingAgent);
     }
@@ -259,10 +259,10 @@ public class LiveSpeechSessionTests
     }
 
     [Fact]
-    public async Task Default_IsDuplex_SoMicReachesTheProviderWhileMuxSpeaks()
+    public async Task Default_WithEchoCancellation_IsDuplex_SoMicReachesTheProviderWhileMuxSpeaks()
     {
-        // Barge-in needs the provider to hear the user while playback runs; the default config must allow it.
-        await using var r = await Rig.StartAsync(duplex: new SpeechConfig().Duplex);
+        // Barge-in needs the provider to hear the user while playback runs; with echo cancellation the default allows it.
+        await using var r = await Rig.StartAsync(duplex: new SpeechConfig().DuplexFor(echoCancelled: true));
         r.Speaker.Playing = true;
         r.Live.OnMicPcm(new byte[480], 480);
         r.Server.Expect("input_audio_buffer.append");
@@ -300,8 +300,8 @@ public class LiveSpeechSessionTests
     public void AnswerForVoice_CapsLongAnswers()
     {
         var text = LiveSpeechSession.AnswerForVoice(new string('a', 10_000), "ok");
-        Assert.True(text.Length < LiveSpeechSession.MaxAnswerChars + 100);
-        Assert.Contains("full answer is on screen", text);
+        Assert.True(text.Length <= LiveSpeechSession.MaxAnswerChars);
+        Assert.Contains("\"more_on_screen\":true", text);
     }
 
     [Theory]

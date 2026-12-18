@@ -48,10 +48,15 @@ public sealed class SpeechConfig
     [JsonPropertyName("headers")]
     public Dictionary<string, string>? Headers { get; set; }
 
-    /// <summary>True (default): the mic stays open while Mux speaks, so talking interrupts it (barge-in); best with
-    /// headphones, since speakers can echo Mux back into the mic. False: the mic is muted while Mux speaks (no barge-in).</summary>
+    /// <summary>Whether the mic stays open while Mux speaks, so talking interrupts it (barge-in). Absent (default) = only
+    /// where echo cancellation is on: the web UI's mic (the browser cancels echo) is duplex, the terminal's raw mic is
+    /// half-duplex (muted while Mux speaks), so speakers can never make Mux interrupt itself. True = always duplex (use
+    /// headphones on the terminal). False = always half-duplex.</summary>
     [JsonPropertyName("duplex")]
-    public bool Duplex { get; set; } = true;
+    public bool? Duplex { get; set; }
+
+    /// <summary>The duplex mode for a mic with (<paramref name="echoCancelled"/>) or without echo cancellation.</summary>
+    internal bool DuplexFor(bool echoCancelled) => Duplex ?? echoCancelled;
 
     /// <summary>Slash commands the voice model may NOT run (e.g. <c>["/clear", "/qc"]</c>). Empty (default) = every command
     /// is allowed; ones that end or clear the session still need the user's spoken yes. <c>!</c> shell is never allowed by voice.</summary>
@@ -63,11 +68,50 @@ public sealed class SpeechConfig
     [JsonPropertyName("progressUpdates")]
     public bool ProgressUpdates { get; set; } = true;
 
-    /// <summary>True (default): before a spoken request goes to the agent, the voice asks "Ready to send, or anything to
-    /// add?" so a pause mid-thought never sends half a request. Only requests for the agent (ask_agent) are held; small talk,
-    /// status, stop and answers to on-screen questions are not. False: requests are sent as soon as they are heard.</summary>
+    /// <summary>True: before a spoken request goes to the agent, the voice asks "Ready to send, or anything to add?" so a
+    /// pause mid-thought never sends half a request. Only requests for the agent (ask_agent) are held; small talk, status,
+    /// stop and answers to on-screen questions are not. False (default): requests are sent as soon as they are heard;
+    /// semantic turn detection (<see cref="TurnDetection"/>) already waits through pauses, and anything added later steers
+    /// the running task.</summary>
     [JsonPropertyName("confirmBeforeSend")]
-    public bool ConfirmBeforeSend { get; set; } = true;
+    public bool ConfirmBeforeSend { get; set; }
+
+    /// <summary>How the realtime model decides the user finished: <c>semantic</c> (default; judges the words, so a pause
+    /// mid-sentence does not end the turn) or <c>server</c> (silence only). Providers without semantic detection get silence.</summary>
+    [JsonPropertyName("turnDetection")]
+    public string TurnDetection { get; set; } = "semantic";
+
+    /// <summary>Semantic turn detection only: how soon the model answers, <c>low</c> (waits longest), <c>medium</c>
+    /// (default), <c>high</c> or <c>auto</c>.</summary>
+    [JsonPropertyName("eagerness")]
+    public string Eagerness { get; set; } = "medium";
+
+    /// <summary>Input noise reduction before turn detection: <c>near_field</c> (default; headset or laptop mic),
+    /// <c>far_field</c> (a room mic) or <c>off</c>.</summary>
+    [JsonPropertyName("noiseReduction")]
+    public string NoiseReduction { get; set; } = "near_field";
+
+    /// <summary>Model that transcribes what the user said, so their words show on screen (e.g. <c>gpt-4o-mini-transcribe</c>,
+    /// the default). Empty = no transcript.</summary>
+    [JsonPropertyName("transcribeModel")]
+    public string TranscribeModel { get; set; } = "gpt-4o-mini-transcribe";
+
+    /// <summary>Most tokens in one spoken reply, a hard stop for rambling. The provider counts audio, transcript and
+    /// reasoning tokens together: about 25-30 tokens per second of speech, so the default 1500 is roughly a minute. A reply
+    /// cut by the cap is reported. 0 = no cap.</summary>
+    [JsonPropertyName("maxReplyTokens")]
+    public int MaxReplyTokens { get; set; } = 1500;
+
+    /// <summary>Reasoning effort for realtime models that reason: <c>low</c> (default; fastest replies), <c>medium</c>,
+    /// <c>high</c>, or empty (send nothing, the model's own default).</summary>
+    [JsonPropertyName("reasoning")]
+    public string Reasoning { get; set; } = "low";
+
+    /// <summary>Barge-in: when the user talks over Mux, the reply is turned down at once and stopped only after this many
+    /// ms of speech (or two transcribed words), so "mm-hm" or a cough does not cut it off. Default 500. 0 = stop at the first
+    /// sound. A stop word ("stop", "cancel", "never mind", "Mux, stop") always stops speech at once.</summary>
+    [JsonPropertyName("bargeInMs")]
+    public int BargeInMs { get; set; } = 500;
 }
 
 /// <summary>

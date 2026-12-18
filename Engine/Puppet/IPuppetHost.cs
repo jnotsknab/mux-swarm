@@ -1,7 +1,43 @@
-﻿namespace MuxSwarm.Engine.Puppet;
+﻿using System.Diagnostics;
 
-/// <summary>A screenshot for the model: encoded image bytes (frame size) plus its media type, frame and raw pixels.</summary>
-internal sealed record PuppetShot(byte[] Image, string MediaType, PuppetFrame Frame, PuppetPixels Pixels);
+namespace MuxSwarm.Engine.Puppet;
+
+/// <summary>
+/// A screenshot for the model: the raw pixels, the frame they show (every action planned on this shot maps with this
+/// frame, never with a session-wide one), which monitor that is, and the PNG, encoded on first use (so a live frame
+/// that turns out unchanged is never encoded). Capture/encode timings go to the action log.
+/// </summary>
+internal sealed class PuppetShot(PuppetPixels pixels, PuppetFrame frame, string view = "")
+{
+    private byte[]? _image;
+
+    public PuppetPixels Pixels { get; } = pixels;
+    public PuppetFrame Frame { get; } = frame;
+    /// <summary>Which screen area this is, for the model: <c>Monitor 2 of 3 (2560x1440)</c> (empty when unknown).</summary>
+    public string View { get; } = view;
+    public string MediaType => "image/png";
+    /// <summary>Session clock (ms) when it was captured: the frame age of an action planned on it.</summary>
+    public long CapturedAtMs { get; init; }
+    /// <summary>How long the capture took.</summary>
+    public double CaptureMs { get; init; }
+    /// <summary>How long the PNG took, once encoded.</summary>
+    public double? EncodeMs { get; private set; }
+    /// <summary>True once <see cref="Image"/> was built.</summary>
+    public bool IsEncoded => _image is not null;
+
+    /// <summary>The PNG of <see cref="Pixels"/> (encoded on first use).</summary>
+    public byte[] Image
+    {
+        get
+        {
+            if (_image is { } done) return done;
+            long t = Stopwatch.GetTimestamp();
+            var png = PuppetImage.Png(Pixels);
+            EncodeMs = Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+            return _image = png;
+        }
+    }
+}
 
 /// <summary>The foreground (focused) top-level window: an opaque handle, its owning process and title.</summary>
 internal readonly record struct PuppetWindow(long Handle, int Pid, string Title);
@@ -38,6 +74,13 @@ internal interface IPuppetHost : IDisposable
 
     /// <summary>Show or hide the "Puppet is in control" screen-edge border on the given monitors (excluded from capture).</summary>
     void ShowBorder(IReadOnlyList<ScreenRect> monitors, bool on);
+
+    /// <summary>Bounds of a top-level window in virtual-screen pixels (null when unknown or minimized). Picks the monitor
+    /// Puppet looks at by default.</summary>
+    ScreenRect? WindowBounds(long handle) => null;
+
+    /// <summary>The mouse cursor in virtual-screen pixels (null when unknown): the fallback for picking the monitor.</summary>
+    (int X, int Y)? Cursor() => null;
 }
 
 /// <summary>The host for this OS, or null with a reason.</summary>

@@ -444,6 +444,20 @@ internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
 
     public bool IsMuxProcess(int pid) => pid != 0 && _muxPids.Contains(pid);
 
+    public ScreenRect? WindowBounds(long handle)
+    {
+        using var _ = PhysicalPixels.Enter();   // same pixels as Monitors
+        var h = new IntPtr(handle);
+        if (h == IntPtr.Zero || Win32.IsIconic(h) || !Win32.GetWindowRect(h, out var r) || r.Right <= r.Left || r.Bottom <= r.Top) return null;
+        return new ScreenRect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+    }
+
+    public (int X, int Y)? Cursor()
+    {
+        using var _ = PhysicalPixels.Enter();
+        return Win32.GetCursorPos(out var p) ? (p.X, p.Y) : null;
+    }
+
     private readonly WindowsUiTree _tree = new();
     private readonly object _treeLock = new();
 
@@ -745,6 +759,8 @@ internal static class Win32
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc cb, IntPtr data);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int max);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
 

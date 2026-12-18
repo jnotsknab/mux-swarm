@@ -151,19 +151,23 @@ Controls background trigger loops. Requires `--daemon` flag to activate.
 
 ### puppet
 
-Puppet is Mux's computer use: the agent sees the whole desktop (or one monitor) and operates the real mouse and
+Puppet is Mux's computer use: the agent sees one monitor at a time (or the whole desktop) and operates the real mouse and
 keyboard. It is a toggle like `/ultra`: `/puppet` turns it on or off, and while it is on the agent is in control and
 decides itself when to use the desktop (just tell it what you want in the chat). There are no per-action prompts.
 The very first time ever, Mux asks once for consent (saved as `puppet.consented`). Puppet only turns on from the
 terminal on this computer: `/puppet` sent from the web UI, a chat bridge, ACP or the daemon is refused, because its
 safety (your input pauses it, the stop hotkey, Esc) needs someone at the desk.
 
-While Puppet is on, the lead agent has two tools: `puppet_screenshot` (optionally zoomed into a region) and
+While Puppet is on, the lead agent has two tools: `puppet_screenshot` (optionally zoomed into a region, or switched to
+another monitor with `monitor`: a number, `auto`, `primary` or `all`) and
 `puppet_act`, an ordered batch of up to 16 actions in the OpenAI/Anthropic computer-use vocabulary (`click`,
 `double_click`, `right_click`, `move`, `type`, `keypress`, `scroll`, `drag`, `wait`, `wait_for` change|stable). A batch
 stops at the first action that fails or is refused, or when the window in front is no longer the one in the last
 screenshot (stale target); it returns per-action status, what changed (window in front, changed region) and a new
-screenshot. The tools appear on the agent's next model call after the toggle (also mid-turn) and go away when it is
+screenshot. After an input that can change the screen, Puppet waits up to `puppet.settleMs` for the app to react before
+that screenshot, and says "No visible change after ..." when a click or Enter changed nothing. Each screenshot says
+which monitor it shows ("Monitor 2 of 3 (2560x1440)"); actions always map with the screenshot they were planned on.
+The tools appear on the agent's next model call after the toggle (also mid-turn) and go away when it is
 off. Only the latest 3 screenshots are sent to the model.
 
 On Windows, each screenshot also lists the interactable elements of the window in front, read with UI Automation
@@ -176,7 +180,7 @@ Mux clicks its centre). The list is read-only (nothing is invoked through UI Aut
 mode on). In live mode the agent also gets `puppet_live(task)`: a realtime model (`puppet.liveModel`, default
 `gpt-realtime-2.1`, via `puppet.liveProvider`, same provider rules as `speech.provider`) watches the screen and does the
 task with the same actions and safety rules, then the tool returns its outcome. Skydive-style, not Skydive: frames are
-images sent when the screen changes (at most `puppet.fps` per second), not native video; only the latest 2 frames stay
+images sent when the screen changes (at most `puppet.fps` per second, faster for 2 s after each action), not native video; only the latest 2 frames stay
 in the realtime conversation, and the element changes go along as text. A run ends when the model calls `done`, you
 stop it (Esc, the stop hotkey, `/puppet off`), or after 10 minutes; using the mouse or keyboard pauses it. If the provider has no realtime
 image input or the run fails, the agent continues with the step tools. The realtime model's accuracy on real apps is
@@ -186,27 +190,29 @@ unmeasured.
 task: anything typed after them is ignored with a hint.
 
 ```json
-"puppet": { "monitor": "all", "liveModel": "gpt-realtime-2.1", "liveProvider": "", "fps": 2, "maxEdge": 1280,
-            "maxActionsPerMinute": 120, "stopHotkey": "ctrl+alt+end" }
+"puppet": { "monitor": "auto", "liveModel": "gpt-realtime-2.1", "liveProvider": "", "fps": 2, "maxEdge": 1280,
+            "settleMs": 500, "maxActionsPerMinute": 120, "stopHotkey": "ctrl+alt+end" }
 ```
 
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `consented` | `false` | Set by Mux once you accept the first-use notice; never asked again. |
-| `monitor` | `"all"` | What Puppet sees and controls: `all` (the whole virtual desktop), `primary`, or a monitor number (`"2"`). |
+| `monitor` | `"auto"` | What Puppet sees and controls: `auto` (the monitor holding most of the window in front, else the cursor's; a window straddling two monitors does not flip it), `primary`, a monitor number (`"2"`), or `all` (every monitor in one scaled image). |
 | `liveModel` | `"gpt-realtime-2.1"` | Realtime model for live mode (it must accept image input on the OpenAI Realtime API). |
 | `liveProvider` | `""` | `llmProviders[].name` for live mode; empty = the active provider (same rules as `speech.provider`). |
 | `fps` | `2` | Most screen frames per second in live mode (a frame is sent only when the screen changed). |
 | `maxEdge` | `1280` | Long edge of the screenshots the model sees; larger desktops are scaled down and the model's coordinates are mapped back. |
+| `settleMs` | `500` | After an input, wait up to this long for the screen to change before the "after" screenshot (`0` = off). |
 | `maxActionsPerMinute` | `120` | More actions than this in a minute are refused. |
 | `stopHotkey` | `"ctrl+alt+end"` | Global hotkey that stops Puppet at once, whichever window has focus. |
 
-Safety, always on: a coloured border on the edges of every controlled monitor and a `PUPPET` (or `PUPPET LIVE`) footer
+Safety, always on: a coloured border on the edges of the monitor in view and a `PUPPET` (or `PUPPET LIVE`) footer
 chip while it runs; the stop hotkey, Esc in Mux (it cancels the turn and turns Puppet off) and `/puppet off` stop it;
 any physical mouse or keyboard input pauses it (you always win); points outside the screenshot are refused; input into
 Mux's own window (or the terminal it runs in) is refused with a tool error; it never types a secret from Mux's configuration (provider keys, the serve token);
 every action is written to `puppet-actions.jsonl` in the session folder (typed text by length only; screenshots are
-not stored). Windows only for now; Linux and macOS report "not supported yet" (and never ask for consent).
+not stored), with timings in ms: `captureMs`, `encodeMs` and `frameAgeMs` of the screenshot it was planned on,
+`dispatchMs` for the input, and a `settle` line with `appResponseMs` (input to the first changed frame). Windows only for now; Linux and macOS report "not supported yet" (and never ask for consent).
 
 Limits to know: the own-window guard covers this Mux process and the terminal/multiplexer it runs in. Other windows
 that control Mux are ordinary windows to Puppet: the web UI in a browser, another Mux, other terminal panes. Keep them
@@ -228,7 +234,8 @@ runtime **zero-auth-by-design** behind an nginx perimeter.
   "fileEventsIgnore": ["*.log", "*.lock"],
   "browser": { "enabled": true, "engine": "auto", "playwright": true, "headless": true, "homePage": "https://duckduckgo.com", "profileDir": "" },
   "auth": { "enabled": false, "token": "", "scheme": "bearer" },
-  "editor": { "autoFetch": true, "version": "" }
+  "editor": { "autoFetch": true, "version": "" },
+  "threads": { "max": 4 }
 }
 ```
 
@@ -245,6 +252,7 @@ runtime **zero-auth-by-design** behind an nginx perimeter.
 | *(identity)* | automatic | The browser presents the User-Agent and client hints of a Chromium browser installed on this machine (the one `browser.engine` runs, else the first found), else of the managed version, instead of `HeadlessChrome`. `GET /api/browser` reports the identity in use. |
 | `browser.homePage` | `"https://duckduckgo.com"` | Address new tabs (and the Home button) open. A bare host such as `example.com` becomes https; empty = blank page. |
 | `browser.profileDir` | `""` | Profile directory (cookies, logins). Empty = `BrowserProfiles/<engine>` in the install folder (`managed` for the downloaded build). Keep profiles out of `Sessions`. |
+| `threads.max` | `4` | Most [threads](#threads) (extra agent sessions, each its own Mux process) running at once; `0` turns threads off and hides the web UI's Threads list. Starting one more returns `409`. |
 | `auth.enabled` | `false` | Master switch for app-level bearer auth. When false, behaves exactly as before (open). |
 | `auth.token` | `""` | Literal token, or an env-var reference: `{VAR}`, `${VAR}`, or `$VAR` (resolved at startup). |
 | `auth.scheme` | `"bearer"` | Auth scheme. |
@@ -266,10 +274,11 @@ replay (used by messaging bridges, which would otherwise resend old output after
 Realtime voice for `/speech live` (TUI, inside or outside an agent session). A realtime voice model takes the spoken
 conversation; real work goes to the lead agent through one `ask_agent` function: an idle agent gets the request as a
 typed line (marked "spoken"), a busy one gets it as a mid-turn steer, and the agent's answer goes back to the voice
-model, which says the gist (answers over 4000 characters are cut for speech; the full text stays on screen). A spoken
+model as a short summary, and the voice says the gist (the full text stays on screen). A spoken
 request is always plain text for the agent: one that starts with `!` or `/` is passed as "Spoken: ..." and never runs
-as a shell escape or a command. Talking while Mux speaks interrupts it (default `duplex: true`; use headphones, since
-speakers can echo Mux into the mic, or set `duplex: false`). `/speech live` and `/speech dictate` share the microphone, so
+as a shell escape or a command. Talking while Mux speaks interrupts it only where the mic cancels echo: the web UI's
+mic (the browser's echo cancellation) is duplex, the terminal's raw mic is muted while Mux speaks so speakers can never
+make Mux interrupt itself; set `duplex: true` to talk over it in the terminal (use headphones). `/speech live` and `/speech dictate` share the microphone, so
 starting one stops the other.
 
 Voice control (so Mux can be used without a keyboard): besides `ask_agent` the voice model has `mux_status` (agent,
@@ -279,10 +288,16 @@ running task), `stop` (like Esc), `run_command` (any slash command, e.g. "start 
 session-ending commands need a spoken yes, `blockedCommands` removes commands, `!` shell never) and `panel_keys` (presses
 keys in an open full-screen panel such as the `/resume` or `/history` list, `/setmodel`, `/settings` or `/theme`: arrows,
 enter, escape, `down x3`, `type:words` for a search box, ended by a comma: `type:notes, enter`; keys go one at a time and a call stops as soon as the panel closes or changes, so no keys outlive it; the extensions panels are read-only to the voice), so "open the third session" works by voice. With
-`progressUpdates` on, Mux tells the voice model when a question opens or a task finishes. The voice keeps replies to one
-or two short sentences unless you ask for detail, and knows the common Mux commands. With `confirmBeforeSend` on
-(default), a request for the agent is held while the voice asks "Ready to send, or anything to add?", so a pause
-mid-thought never sends half a request; say "send" (or add more first). Small talk, status, stop and answers to
+`progressUpdates` on, Mux tells the voice model when a question opens or a task finishes. The voice answers only speech
+meant for it: for side talk, a call, thinking aloud or background audio it calls `wait_for_user` and stays silent (no
+reply is requested), and when unsure it stays silent; saying "Mux, ..." always counts as addressed. The local narrator
+gets the same tool and rule. The voice keeps replies to one
+or two short sentences unless you ask for detail, and knows the common Mux commands. The agent's answer reaches the voice
+as a short summary (status, the gist, up to three facts, whether there is more on screen; at most 600 characters), so it
+says the outcome in a sentence and the full answer stays on screen. A spoken request goes to the agent as soon as it is
+heard (default `confirmBeforeSend: false`; semantic turn detection waits through pauses mid-sentence, and anything you add
+while the agent works steers it). With `confirmBeforeSend` on, a request for the agent is held while the voice asks
+"Ready to send, or anything to add?"; say "send" (or add more first). Small talk, status, stop and answers to
 on-screen questions are never held. At the main menu (no session) the voice model can start one with `/agent`.
 
 Commands: `/speech local` (local voice), `/speech realtime` (a realtime voice model), `/speech live` (the `backend` in
@@ -344,13 +359,13 @@ a whisper server, Kokoro-FastAPI, a Piper server, llama.cpp, Ollama) and hosted 
 
 Measured on a desktop GPU with CPU-only speaches (faster-distil-whisper small + Kokoro) and a local 35B MoE narrator,
 with `endOfTurnMs` 600 (the default 1200 adds about 0.6 s): about 2.3 s from the end of speech to the request reaching the agent, about 1.9 s from the agent's answer to the
-first spoken audio. With the terminal on speakers there is no echo cancellation: use headphones or `duplex: false`.
+first spoken audio. The terminal mic has no echo cancellation, so it is half-duplex by default; with headphones set `duplex: true`.
 
 Audio: Windows (NAudio) and Linux (`arecord`/`aplay` from alsa-utils); macOS is not supported in the terminal yet.
 Optional; absent = defaults.
 
 ```json
-"speech": { "backend": "realtime", "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "endpoint": "", "apiKeyEnvVar": "", "headers": {}, "duplex": true, "blockedCommands": [], "progressUpdates": true, "confirmBeforeSend": true }
+"speech": { "backend": "realtime", "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "endpoint": "", "apiKeyEnvVar": "", "headers": {}, "blockedCommands": [], "progressUpdates": true, "confirmBeforeSend": false, "turnDetection": "semantic", "eagerness": "medium", "noiseReduction": "near_field", "transcribeModel": "gpt-4o-mini-transcribe", "maxReplyTokens": 1500, "reasoning": "low" }
 ```
 
 | Key | Default | Meaning |
@@ -363,10 +378,22 @@ Optional; absent = defaults.
 | `endpoint` | `""` | Direct realtime endpoint; wins over `provider`, so voice needs no chat provider (e.g. `https://api.openai.com/v1`, or `http://127.0.0.1:8080/v1` for a local `llama-server` or speaches). Becomes `ws(s)://<endpoint>/realtime?model=<model>`. |
 | `apiKeyEnvVar` | `""` | Environment variable with the bearer key for `endpoint`. Empty = no key (local servers). |
 | `headers` | `{}` | Extra headers for `endpoint` (`${ENV}` expanded), e.g. `{"api-key": "${AZURE_KEY}"}`. |
-| `duplex` | `true` | True = the mic stays open while Mux speaks, so talking interrupts it (best with headphones; speakers can echo Mux back into the mic). False = the mic is muted while Mux speaks (no echo, no interrupting). |
+| `duplex` | absent (auto) | Whether the mic stays open while Mux speaks, so talking interrupts it. Absent = only where echo cancellation is on: the web UI (when the browser applies it to the mic) is duplex, the terminal's raw mic is half-duplex. `true` = always duplex (use headphones on the terminal; speakers echo Mux back into the mic). `false` = always muted while Mux speaks. |
 | `blockedCommands` | `[]` | Slash commands the voice model may not run (e.g. `["/clear"]`). Empty = every command is allowed by voice; ones that end the session or drop its history (`/qc`, `/qm`, `/exit`, `/wipe`, `/undo`, `/detach`) still need the user's spoken yes, and the voice never answers `[security]`, `[consent]` or `[approve]` prompts (a share guest joining, trusting an extension): the user answers those on screen. `!` shell escapes are never run by voice. |
-| `progressUpdates` | `true` | Mux tells the voice model when a question appears on screen or a task finishes, so it can speak up unasked. False = it speaks only when spoken to. |
-| `confirmBeforeSend` | `true` | Before a spoken request goes to the agent, the voice asks "Ready to send, or anything to add?". False = requests are sent as soon as they are heard. Only agent requests are held. |
+| `progressUpdates` | `true` | Mux tells the voice model about milestones (a question on screen, a failed task) so it speaks up unasked, after you and it have finished talking. Work in progress and typed tasks that finish fine only update what it knows (no forced reply): ask "how did that go?". False = it speaks only when spoken to. |
+| `confirmBeforeSend` | `false` | True = before a spoken request goes to the agent, the voice asks "Ready to send, or anything to add?". False (default since v0.16.0) = requests are sent as soon as they are heard. Only agent requests are held. |
+| `turnDetection` | `"semantic"` | How the realtime model decides you finished. `semantic` judges your words, so a pause mid-sentence ("and then... uhm") does not end the turn; `server` = silence only. |
+| `eagerness` | `"medium"` | Semantic detection only: `low` waits longest for you to go on (up to about 8 s), `medium` about 4 s, `high` about 2 s, `auto` = medium. |
+| `noiseReduction` | `"near_field"` | Input noise reduction before turn detection: `near_field` (headset or laptop mic), `far_field` (a room mic), `off`. |
+| `transcribeModel` | `"gpt-4o-mini-transcribe"` | Transcribes what you said so it shows on screen as `[speech] You: ...`. Empty = no transcript. |
+| `maxReplyTokens` | `1500` | Most tokens in one spoken reply (a hard stop for rambling). The provider counts audio, transcript and reasoning tokens together, about 25-30 per second of speech, so 1500 is roughly a minute; a reply cut by it shows `[speech] the reply hit speech.maxReplyTokens ...`. 0 = no cap. |
+| `reasoning` | `"low"` | Reasoning effort for realtime models that reason (`low`, `medium`, `high`); empty = the model's default. |
+| `bargeInMs` | `500` | Talking over Mux turns its reply down at once and stops it only after this much speech (or two words), so "mm-hm" or a cough does not cut it off. `0` = stop at the first sound (the server cancels). A stop word ("stop", "cancel", "never mind", "be quiet", "Mux, stop") always stops speech at once, locally, and also stops what Mux is doing on screen with Puppet. |
+
+The last six are optional realtime session settings. A provider that rejects one (an `error` naming it, before it
+accepted the session) gets the session again without it, and Mux shows one line, e.g. `[speech] the provider does not
+support noise_reduction; continuing without it.`; the setting stays off until voice restarts. A rejection that names no
+field drops all six at once (the plain session every provider takes).
 
 Any server that speaks the OpenAI Realtime protocol works; Mux is not tied to one vendor. Known to work or
 documented as compatible: OpenAI (`https://api.openai.com/v1`), Azure OpenAI (GA `/openai/v1`), xAI
@@ -375,6 +402,15 @@ documented as compatible: OpenAI (`https://api.openai.com/v1`), Azure OpenAI (GA
 A provider without a realtime endpoint fails with a message naming these options. The back-end agent can use any
 model. Internally the voice front end sits behind one backend interface, so further backends plug in without
 changing the session, the tools or the web relay.
+
+Voice + Puppet: when `/puppet` (or `/puppet live`) turns Puppet on and voice is off, Mux asks once per session "Turn on
+live voice?". Yes starts `/speech live`; when no realtime voice model is set up it recommends `/speech local` instead
+(the guided setup runs the first time). While both run, you talk to the agent and the agent works the desktop. Puppet
+does not narrate: the voice stays silent while it works and speaks only when the task is done (one sentence), when
+Puppet is stuck (three failed attempts in a row), when it needs you, or when you ask what it is doing. Before a send,
+delete or pay type action (a Send / Delete / Place order button, the Delete key, Ctrl+Enter) the voice says "Sending in 3
+seconds. Say stop to cancel." and Puppet waits 3 seconds; saying "stop" (or Esc, the stop hotkey) stops Puppet before
+it acts. Voice can only cancel: on-screen approvals stay with you.
 
 ## Self-Update & Lifecycle
 
@@ -1009,6 +1045,7 @@ Pass-through for provider-specific parameters not covered by standard fields:
 --session-retention <n>    Keep only the newest N sessions (default 0 = keep all)
 --stdio                    Machine-readable NDJSON output
 --serve [port]             Start web UI (default 6723)
+--bind <addr>              Listen address for --serve/--telemetry this run (overrides serveAddress; not saved)
 --telemetry [port]         Standalone telemetry dashboard (default 6725)
 --selftest [checks]        Run built-in end-to-end checks against this binary, exit 0/1 (CI harness)
 --daemon                   Enable daemon triggers
@@ -2033,6 +2070,8 @@ remembers your choice (toggle next to the wordmark). With no session yet the lan
 run a turn, a **context gauge** (tokens until auto-compact, from `/api/status`) with a **Compact now** action, and an
 **Actions** menu (Compact, Undo, Retry, Copy last reply, Wipe with a confirm). The chevron at the left of the controls
 collapses the composer to a slim bar (`/` or Ctrl+Shift+Space reopens it; it also reopens when the agent asks a question).
+Typing `@` and a few letters in the composer lists sandbox files (the Files panel's index); picking one attaches it like an
+upload, so the message carries a `[file: <path>]` reference.
 
 **Default theme: Gazette.** New installs (and Settings > Reset) open in Gazette: a 760px centered reading column,
 the bundled Newsreader serif for all text (`--font-serif`; change it under Settings > Typography > Reading font; code,
@@ -2044,7 +2083,14 @@ original layout (`data-mux-style="classic"`). A theme already picked in the brow
 earlier name of Gazette) still loads as Gazette.
 
 **Hide status updates** (Settings, on by default) hides background status chatter (success, info, debug and step rows).
-Errors and warnings always show, and every reply to a `/command` you type shows until the next prompt.
+Errors always show, and every reply to a `/command` you type shows until the next prompt.
+**Status lines** are centred in the transcript column (readable width about 72ch; long lines wrap centred): a small-caps
+level word (DONE / INFO / WARN / ERROR / DEBUG) in the level colour, then the message. No capsule and no side rule.
+**DEBUG and WARN lines are hidden by default** in the web UI and desktop app; turn on **Show debug and warning lines**
+(Settings > Status lines & Cards) to see them. A warning that answers a `/command` you just typed still shows. Errors
+always show, even with the hide settings on. Working indicators (the thinking ring, thread and sub-agent rings, the live
+session dot) keep a slower motion when the system asks for reduced motion; decorative motion stops. The earlier "Status line style"
+setting is gone: a saved `line`, `compact` or `pill` value is ignored.
 
 **Hooks** (stable contract; class names are not): `data-mux="header | header-actions | transcript |
 msg-user | msg-agent | prose | tool | event | thinking | composer | composer-input | composer-actions |
@@ -2395,6 +2441,30 @@ Combine with `--daemon` for background triggers alongside the web UI. Combine wi
   connection from the `speech` config (no key reaches the browser) and hands requests to the lead agent exactly like
   `/speech live`. One Live socket at a time (`409` otherwise); same `serve.auth` gate as `/api`.
 - `POST /api/voice/transcribe`: raw audio body (`audio/wav`; `webm`/`ogg`/`mpeg` need ffmpeg on PATH, max 25 MB / 5 min) -> `{ text, ms, model }` via the local whisper.cpp assets from `/speech dictate`. Non-speech annotations are filtered and silence returns `""`; `429` when a transcription is already running, `503` when the assets are not installed. Same `serve.auth` gate as `/api`.
+
+### Threads
+
+Several agent sessions at once, like running several TUIs side by side. The sessions rail's **Threads** list shows
+**Main** (this serve's own session) and every thread; **+ New thread** picks an agent and starts one; selecting a row
+switches instantly (each open thread keeps its own transcript); the stop button ends the thread's session the normal
+way (it is saved and shows under Sessions) and stops its process. Double-click a thread's name (or its pencil) to
+rename it: Enter or leaving the field saves, Escape cancels; the name is kept by the serve, so it survives a reload.
+Each row's ring shows its state: plain = idle, a turning amber arc = working, solid amber = waiting for your answer,
+red = error. The desktop app works the same way.
+
+- **A thread is its own Mux process**: a child `MuxSwarm --serve <port> --bind 127.0.0.1` on the same config files and
+  workspace, booted into an agent session. It starts its own MCP servers, so each thread costs about as much memory as
+  another Mux instance (a lean config: tens of MB; a config with many MCP servers: a few GB). Starting a thread returns
+  a `warning` when another one may not fit in free memory; it never refuses for memory.
+- **One origin, one token**: children listen on loopback only and are reached through this serve:
+  `/ws?thread=<id>` and `/api/...?thread=<id>` are forwarded to the child after this serve's own `serve.auth` check.
+  With auth on, each child gets its own random token in a one-shot user-only file; the main token never reaches a child.
+- Children never run the daemon (triggers and bridges stay in the main process), the watchdog or the telemetry
+  dashboard. They are stopped by their own PID (never by name) when stopped from the list or when the serve exits.
+- **Shared state** is the same as several TUIs on one install: `/set` and `/setmodel` write the shared config files
+  (last write wins), memory files and the knowledge graph have several writers, and all threads share the provider proxy.
+- Cap: `serve.threads.max` (default 4, `0` = off). API: `GET/POST /api/threads`, `PATCH/DELETE /api/threads/<id>`
+  (see `docs/serve-api.md`).
 
 ### In-app editor & auth
 
