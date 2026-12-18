@@ -59,6 +59,15 @@ internal static class VoiceBridge
         try { Context?.Invoke(text); } catch { /* listeners never break the caller */ }
     }
 
+    /// <summary>Raised when the user said a stop word ("stop", "cancel", ...): speech already stopped; listeners stop their
+    /// own work (e.g. Puppet). Never blocks.</summary>
+    internal static event Action? StopWord;
+
+    internal static void RaiseStopWord()
+    {
+        try { StopWord?.Invoke(); } catch { /* listeners never break the caller */ }
+    }
+
     /// <summary>A milestone the voice should say out loud (done, stuck, failed, needs the user).</summary>
     internal static void Milestone(string text) => Raise(text);
 

@@ -46,6 +46,8 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
 {
     /// <summary>Longest agent-answer summary handed back to the voice model; the full text stays on screen.</summary>
     internal const int MaxAnswerChars = 600;
+    /// <summary>After a stop word, replies that start within this many ms (the model answering "stop") stay silent.</summary>
+    internal const int StopMuteMs = 2000;
     /// <summary>Mic stays muted this long after Mux stops speaking (half-duplex echo tail, <c>duplex: false</c>).</summary>
     internal const int EchoTailMs = 300;
 
@@ -59,7 +61,14 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
     private readonly object _gate = new();
     private string? _pendingCallId;   // the ask_agent call waiting for the agent's answer
     private string? _pendingRequest;  // its request text, matched against the turn's goal
-    private bool _userSpeaking;
+    private volatile bool _userSpeaking;
+    private volatile bool _cut;     // the reply was cut during this user utterance: drop its remaining audio
+    private volatile bool _responseActive;   // the voice is producing a reply (audible or not yet)
+    private volatile bool _interrupting;     // the user's current utterance began over a reply (in flight or playing)
+    private volatile bool _responseMuted;    // the current reply was cut by a stop word: drop its audio
+    private long _muteUntil;                 // replies that start before this (Environment.TickCount64) are muted too
+    private int _bargeGen;          // bumped per user utterance; a stale barge-in timer does nothing
+    private readonly int _bargeInMs;
     private volatile LiveState _state = LiveState.Connecting;
     private readonly IReadOnlyCollection<string> _blocked;
     private readonly bool _progress;
@@ -78,6 +87,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
         _blocked = options?.BlockedCommands ?? [];
         _progress = options?.ProgressUpdates ?? true;
         _confirmBeforeSend = options?.ConfirmBeforeSend ?? false;
+        _bargeInMs = Math.Max(0, options?.BargeInMs ?? 0);
         _agent.Answered += OnAnswered;
         VoiceBridge.ProgressChecked += OnProgress;
         VoiceBridge.Context += OnContext;
@@ -229,24 +239,49 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
         switch (ev.Kind)
         {
             case SpeechEventKind.AudioDelta:
-                if (ev.Audio is { Length: > 0 } && !_userSpeaking) _audio.Write(ev.ItemId, ev.Audio);
+                // Audio of a reply the user cut off (or said "stop" to) is dropped; while the user talks over a reply that
+                // is not cut (yet) it keeps playing, ducked.
+                if (ev.Audio is { Length: > 0 } && !_responseMuted && !(_userSpeaking && _cut)) _audio.Write(ev.ItemId, ev.Audio);
+                break;
+
+            case SpeechEventKind.ResponseStarted:
+                _responseActive = true;
+                // A new reply (e.g. the answer to what the user just said) is never the one their utterance interrupted.
+                _interrupting = false;
+                // The reply to the "stop" itself (and anything else started right then) stays silent; later replies, such
+                // as the agent's answer, are heard.
+                _responseMuted = Environment.TickCount64 < Interlocked.Read(ref _muteUntil);
+                break;
+
+            case SpeechEventKind.ResponseDone:
+                _responseActive = false;
                 break;
 
             case SpeechEventKind.SpeechStarted:
                 _userSpeaking = true;
+                Interlocked.Exchange(ref _muteUntil, 0);   // talking again: nothing stays muted
+                _responseMuted = false;
                 SetState(LiveState.Hearing);
-                if (_audio.IsPlaying())
+                // A reply playing, or one still being produced (not audible yet): the user may be interrupting it.
+                _interrupting = _audio.IsPlaying() || _responseActive;
+                if (_interrupting)
                 {
-                    // Barge-in: stop playback now and tell the backend how much the user actually heard.
-                    string? item = _audio.CurrentItemId;
-                    int heard = _audio.PlayedMs;
-                    _audio.Clear();
-                    await _rt.InterruptAsync(item, heard, ct).ConfigureAwait(false);
+                    if (_bargeInMs <= 0) await CutAsync(ct, force: true).ConfigureAwait(false);
+                    else
+                    {
+                        // Maybe a barge-in, maybe "mm-hm" or a cough: turn the reply down now, stop it only if the user keeps talking.
+                        Duck(true);
+                        int gen = Interlocked.Increment(ref _bargeGen);
+                        _ = BargeInAfterAsync(gen, ct);
+                    }
                 }
                 break;
 
             case SpeechEventKind.SpeechStopped:
                 _userSpeaking = false;
+                Interlocked.Increment(ref _bargeGen);   // too short to be an interruption: keep playing
+                if (!_cut) Duck(false);
+                _cut = false;
                 SetState(AwaitingAgent ? LiveState.Working : LiveState.Listening);
                 break;
 
@@ -255,7 +290,21 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
                 break;
 
             case SpeechEventKind.UserTranscript:
-                if (!string.IsNullOrWhiteSpace(ev.Text)) _notice($"[speech] You: {ev.Text.Trim()}");
+                if (string.IsNullOrWhiteSpace(ev.Text)) break;
+                _notice($"[speech] You: {ev.Text.Trim()}");
+                if (IsStopWord(ev.Text))
+                {
+                    // "stop" always stops speech at once, locally, without waiting for the model.
+                    Interlocked.Exchange(ref _muteUntil, Environment.TickCount64 + StopMuteMs);
+                    _responseMuted = true;
+                    VoiceBridge.RaiseStopWord();   // listeners (Puppet) stop their work first
+                    await CutAsync(ct, force: true).ConfigureAwait(false);
+                    _notice("[speech] stopped.");
+                }
+                // Real words over a reply that was already going when the user started: cut it. A reply that started after
+                // (the answer to this very utterance; transcripts can arrive after response.created) is left alone.
+                else if (WordCount(ev.Text) >= 2 && _interrupting)
+                    await CutAsync(ct, force: true).ConfigureAwait(false);
                 break;
 
             case SpeechEventKind.ToolCall when ev.Name == RealtimeProtocol.AskAgentTool && ev.CallId is { } callId:
@@ -292,6 +341,55 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
                 break;
         }
     }
+
+    /// <summary>After <see cref="_bargeInMs"/> of the user still talking over the reply, stop it (unless they stopped first).</summary>
+    private async Task BargeInAfterAsync(int gen, CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(_bargeInMs, ct).ConfigureAwait(false);
+            if (gen == Volatile.Read(ref _bargeGen) && _userSpeaking && _interrupting) await CutAsync(ct, force: true).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { _notice($"[speech] interrupt failed: {ex.Message}"); }
+    }
+
+    /// <summary>Barge-in: stop playback now and tell the backend how much the user actually heard. With
+    /// <paramref name="force"/> the backend is told to cancel even when nothing is playing (a reply may be on its way).</summary>
+    private async Task CutAsync(CancellationToken ct, bool force = false)
+    {
+        bool playing = _audio.IsPlaying();
+        if (!playing && !force) return;
+        string? item = playing ? _audio.CurrentItemId : null;
+        int heard = playing ? _audio.PlayedMs : 0;
+        _cut = _userSpeaking;
+        _audio.Clear();
+        Duck(false);
+        await _rt.InterruptAsync(item, heard, ct).ConfigureAwait(false);
+    }
+
+    private volatile bool _ducked;
+
+    private void Duck(bool on)
+    {
+        if (_ducked == on) return;
+        _ducked = on;
+        _audio.Duck(on);
+    }
+
+    /// <summary>Whole utterances that stop speech at once (and Puppet, when it runs): "stop", "cancel", "never mind",
+    /// "be quiet", "shut up", "hold on", optionally with "Mux" before or after and "please".</summary>
+    internal static bool IsStopWord(string? text)
+    {
+        var t = System.Text.RegularExpressions.Regex.Replace((text ?? "").ToLowerInvariant(), @"[^a-z' ]", " ");
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"\s+", " ").Trim();
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"^(hey |ok |okay )?(mux )?|( mux)?( please)?( now)?$", "").Trim();
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"^(please )", "").Trim();
+        return t is "stop" or "stop it" or "stop stop" or "stop talking" or "cancel" or "cancel that" or "never mind" or "nevermind"
+            or "be quiet" or "quiet" or "shut up" or "hold on" or "wait stop" or "stop that";
+    }
+
+    private static int WordCount(string text) => text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Count(w => w.Any(char.IsLetterOrDigit));
 
     /// <summary>The voice-control tools (everything but ask_agent). Returns the tool result for the voice model.</summary>
     internal string Control(string? name, string? args)

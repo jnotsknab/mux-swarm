@@ -22,6 +22,10 @@ internal enum SpeechEventKind
     /// <summary>Something the user should know that is not an error (<see cref="SpeechEvent.Text"/>), e.g. a session
     /// setting the provider does not support was dropped.</summary>
     Notice,
+    /// <summary>The voice started a reply (it may not be audible yet).</summary>
+    ResponseStarted,
+    /// <summary>The reply ended (finished, cancelled or cut).</summary>
+    ResponseDone,
 }
 
 /// <summary>One backend event. Only the fields of its <see cref="Kind"/> are set.</summary>
@@ -104,6 +108,8 @@ internal sealed class RealtimeBackend(RealtimeSession rt, SpeechConfig? cfg = nu
         await foreach (var ev in rt.ReadEventsAsync(ct).ConfigureAwait(false))
         {
             if (ev.Type == "session.updated") { _confirmed = true; continue; }
+            if (ev.Type == "response.created") yield return new SpeechEvent(SpeechEventKind.ResponseStarted);
+            if (ev.Type == "response.done") yield return new SpeechEvent(SpeechEventKind.ResponseDone);
             if (ev.Type == "error" && await RetryWithoutAsync(ev, ct).ConfigureAwait(false) is { } note)
             {
                 yield return new SpeechEvent(SpeechEventKind.Notice) { Text = note };
