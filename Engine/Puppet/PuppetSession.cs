@@ -224,6 +224,14 @@ internal sealed class PuppetSession : IDisposable
         lock (_lock) return CaptureLocked();
     }
 
+    /// <summary>A fresh capture of the area the model last saw (its frame and monitor, not the one in view now), for a
+    /// zoom: the region is in that screenshot's coordinates. Does not become what the model saw, so the plan frame and the
+    /// stale-target baseline stay as they were.</summary>
+    public PuppetShot CaptureForZoom()
+    {
+        lock (_lock) return _last is { } last ? Shoot(last.Frame, last.View) : CaptureLocked();
+    }
+
     /// <summary>A fresh screenshot plus the element view of the window in front (empty when the host has no UI tree).</summary>
     public (PuppetShot Shot, string Elements) CaptureWithElements()
     {

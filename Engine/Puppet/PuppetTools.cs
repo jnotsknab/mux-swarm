@@ -64,12 +64,13 @@ internal static class PuppetTools
     {
         if (region is { Length: 4 })
         {
-            var shot = s.Capture();
+            var shot = s.CaptureForZoom();
             var f = shot.Frame;
             var crop = PuppetImage.Crop(shot.Pixels, region[0], region[1], region[2], region[3]);
             return new List<AIContent>
             {
-                new TextContent($"Zoomed region x={region[0]} y={region[1]} ({crop.Width}x{crop.Height} px of the {f.FrameWidth}x{f.FrameHeight} screenshot; " +
+                new TextContent((shot.View.Length > 0 ? shot.View + ". " : "") +
+                                $"Zoomed region x={region[0]} y={region[1]} ({crop.Width}x{crop.Height} px of the {f.FrameWidth}x{f.FrameHeight} screenshot; " +
                                 "coordinates for actions stay in full-screenshot pixels)."),
                 PuppetImageClient.Screenshot(PuppetImage.Png(crop), "image/png"),
             };
