@@ -23,10 +23,11 @@ public class WebFileViewerTests
     }
 
     [Fact]
-    public void Rows_AreMonoHairlines_FoldersAccentIcon_AndABreadcrumb()
+    public void Rows_AreMonoHairlines_OneInkIcons_AndABreadcrumb()
     {
         var html = Html();
-        Assert.Contains(".file-item.dir .icon { color: var(--accent); }", html);
+        Assert.DoesNotContain(".file-item.dir .icon { color: var(--accent); }", html);   // one ink: folders are not tinted
+        Assert.Contains(".file-item:hover .icon { color: var(--accent); }", html);
         Assert.DoesNotContain(".file-item.dir { color: var(--blue); }", html);
         Assert.Contains("border-bottom: 1px solid rgba(127,127,127,0.10);", html);
         Assert.Contains("<span class=\"go\">${icons.chevronRight}</span>", html);
