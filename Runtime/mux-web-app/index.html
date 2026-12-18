@@ -166,6 +166,19 @@
   --ui-font-scale: 1;
   --ui-line-height: 1.6;
   --ui-spacing-scale: 1;
+  /* Sidebar list rhythm (4px scale): every one-line list row (files, sessions) shares these. */
+  --mux-row-py: 8px;
+  --mux-row-px: 12px;
+  --mux-row-gap: 8px;
+  --mux-row-min-h: 40px;
+  --mux-row-text: calc(13px * var(--ui-font-scale, 1));
+  /* Optical centering for small marks (status dots, carets, rings) beside text: flexbox centers them on the
+     line box, but the glyphs' ink sits higher. Measured in the browser per layout (see the Gazette block). */
+  --mux-mark-dy: -0.5px;
+}
+/* One rule for every dot/caret/ring that sits next to a label in pills, chips and the header status. */
+:is(.session-btn-dot, .session-btn > svg, .model-btn > svg, .header-status .status-dot, .mux-cchip > svg, .mux-gauge-ring) {
+  transform: translateY(var(--mux-mark-dy));
 }
 :root {
   /* Semantic skin tokens (stable contract, see DOCS.md "Customizing the web UI").
@@ -308,7 +321,7 @@ body:has(.theme-panel.open) .mux-preview-fab { opacity: 0; pointer-events: none;
 /* ── Per-preset icon treatment (option B: icon style varies with preset) ── */
 /* Default: keep what's there. Catppuccin = softer/rounder strokes; Nord = thinner;
    Tokyo Night = sharper accent tint; Matrix = bold mono; Latte adjusts for light bg. */
-:root { --icon-stroke: 2; --icon-linecap: round; --icon-linejoin: round; --icon-tint: var(--text); }
+:root { --icon-stroke: 1.5; --icon-linecap: round; --icon-linejoin: round; --icon-tint: var(--text); }
 
 svg[stroke="currentColor"] { stroke-width: var(--icon-stroke); stroke-linecap: var(--icon-linecap); stroke-linejoin: var(--icon-linejoin); }
 .icon-btn svg, .send-btn svg, .mic-btn svg, .upload-btn svg,
@@ -358,15 +371,15 @@ body[data-theme-preset="latte"] svg { stroke: currentColor; }
    The per-theme --icon-stroke variation looks "cheap" in the top-right
    toolbar because each icon's intrinsic geometry reacts differently to
    stroke changes (palette dots, gear teeth, node circles). Force one
-   shared, clean Lucide-style treatment for every .icon-btn svg across
-   all themes. !important is needed to defeat each SVG's inline
+   shared hairline treatment for every .icon-btn svg across all themes.
+   !important is needed to defeat each SVG's inline
    stroke-width/linecap/linejoin attributes. */
 .icon-btn > svg,
 #muxSettingsBtn > svg {
   width: 17px !important;
   height: 17px !important;
   stroke: currentColor !important;
-  stroke-width: 2 !important;
+  stroke-width: 1.5 !important;
   stroke-linecap: round !important;
   stroke-linejoin: round !important;
   fill: none !important;
@@ -574,7 +587,7 @@ body.header-collapsed .header-toggle svg { transform: rotate(180deg); }
 .sidebar.open { transform: translateX(0); }
 
 .sidebar-header {
-  padding: 16px; border-bottom: 1px solid var(--border);
+  padding: 12px; border-bottom: 1px solid var(--border);
   display: flex; gap: 6px; align-items: center;
   /* Tabs scroll rather than wrap: a wrapped tab row clipped 'Tool Output'
      at narrow widths and hid the tab entirely. */
@@ -612,11 +625,13 @@ body.header-collapsed .header-toggle svg { transform: rotate(180deg); }
 .sidebar-content::-webkit-scrollbar-thumb { background: rgba(var(--muted-rgb), 0.2); border-radius: 3px; }
 .sidebar-content:hover::-webkit-scrollbar-thumb { background: rgba(var(--muted-rgb), 0.4); }
 
-.file-list { font-size: calc(12px * var(--ui-font-scale, 1)); }
+.file-list { font-size: var(--mux-row-text); }
 /* Sandbox file viewer: same look as the Skills / Tools catalog (shared search head, mono names,
    hairline rows, square hover); icons and colors come from theme tokens. */
 .file-item {
-  display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+  /* One rhythm for every sidebar list (--mux-row-*): 40px rows, 12px sides, 8px icon-to-text, icons on one left edge. */
+  display: flex; align-items: center; gap: var(--mux-row-gap); min-height: var(--mux-row-min-h);
+  padding: var(--mux-row-py) var(--mux-row-px); box-sizing: border-box; line-height: 1.35;
   border-bottom: 1px solid rgba(127,127,127,0.10);
   cursor: pointer; transition: background 0.1s;
   font-family: var(--font-mono, monospace); color: var(--text);
@@ -624,14 +639,19 @@ body.header-collapsed .header-toggle svg { transform: rotate(180deg); }
 .file-item:hover { background: rgba(var(--mux-tint-rgb), 0.025); }
 .file-item.dir .name { font-weight: 600; }
 .file-item .icon { flex: 0 0 auto; width: 14px; display: flex; align-items: center; justify-content: center; color: var(--muted); }
-.file-item.dir .icon { color: var(--accent); }
-.file-item .icon svg { width: 14px; height: 14px; }
-.file-item .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-item .size { flex: 0 0 auto; color: var(--muted); font-family: var(--font-mono, monospace); font-size: calc(10.5px * var(--ui-font-scale, 1)); }
+/* One ink: row icons stay muted; the accent marks hover/selection only. Stroke 1.75 at 14px ~ the text's stem. */
+.file-item .icon svg { width: 14px; height: 14px; stroke-width: 1.75; transform: translateY(-0.5px); }
+.file-item:hover .icon { color: var(--accent); }
+.file-item .name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; }
+/* Middle truncation: the head shrinks with an ellipsis, the tail (extension / date stamp) stays. */
+.file-item .nm { display: flex; min-width: 0; }
+.file-item .nm-a { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-item .nm-b { flex: 0 0 auto; white-space: nowrap; }
+.file-item .size { flex: 0 0 auto; min-width: 8ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-family: var(--font-mono, monospace); font-size: calc(10.5px * var(--ui-font-scale, 1)); }
 /* Trailing slot (folder chevron / file download) has one width so sizes line up on every row. */
 .file-item .go, .file-item .dl-btn { flex: 0 0 22px; width: 22px; justify-content: center; }
-.file-item .go { display: flex; color: var(--muted); opacity: 0.6; }
-.file-item .go svg { width: 12px; height: 12px; }
+.file-item .go { display: flex; color: var(--muted); opacity: 0.45; }
+.file-item .go svg { width: 14px; height: 14px; stroke-width: 1.5; }
 .file-item:hover .go { opacity: 1; color: var(--accent); }
 
 .file-item .dl-btn {
@@ -643,18 +663,18 @@ body.header-collapsed .header-toggle svg { transform: rotate(180deg); }
 
 /* Breadcrumb: back button styled like the panel close button, then clickable path segments. */
 .file-path {
-  padding: 6px 10px; color: var(--muted); font-family: var(--font-mono, monospace);
-  font-size: calc(11px * var(--ui-font-scale, 1));
+  padding: var(--mux-row-py) var(--mux-row-px); color: var(--muted); font-family: var(--font-mono, monospace);
+  font-size: calc(12px * var(--ui-font-scale, 1)); min-height: var(--mux-row-min-h); box-sizing: border-box;
   border-bottom: 1px solid var(--border);
-  display: flex; align-items: center; gap: 6px; min-width: 0;
+  display: flex; align-items: center; gap: var(--mux-row-gap); min-width: 0;
 }
 .file-path .back-btn {
-  flex: 0 0 auto; background: var(--bg-input); border: 1px solid var(--border); border-radius: 6px;
-  color: var(--muted); cursor: pointer; padding: 2px 7px; line-height: 1; font: inherit;
+  flex: 0 0 auto; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius, 6px);
+  color: var(--muted); cursor: pointer; padding: 4px 8px; line-height: 1; font: inherit;
 }
 .file-path .back-btn:hover { color: var(--text); border-color: var(--accent); }
-.file-path .crumbs { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; white-space: nowrap; }
-.file-path .crumb { background: none; border: 0; padding: 0; font: inherit; color: var(--muted); cursor: pointer; }
+.file-path .crumbs { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.file-path .crumb { background: none; border: 0; padding: 2px 0; font: inherit; color: var(--muted); cursor: pointer; }
 .file-path .crumb:hover { color: var(--accent); }
 .file-path .crumb.cur { color: var(--text); cursor: default; }
 .file-path .sep { opacity: 0.5; }
@@ -664,7 +684,7 @@ body.header-collapsed .header-toggle svg { transform: rotate(180deg); }
 .loading { padding: 20px; text-align: center; color: var(--muted); }
 .error-msg { padding: 10px; color: var(--red); font-size: calc(12px * var(--ui-font-scale, 1)); }
 
-.sidebar-content.drag-over { background: rgba(var(--accent-rgb),0.05); outline: 2px dashed var(--accent); outline-offset: -4px; }
+.sidebar-content.drag-over { background: rgba(var(--accent-rgb),0.05); box-shadow: inset 0 0 0 1px var(--accent); }
 
 /* ── Output ── */
 .output { flex: 1; overflow-y: auto; padding: 16px 0; scroll-behavior: smooth;
@@ -1579,6 +1599,13 @@ body.hide-all-pills .event-group { display: none !important; }
 .mux-splash-meta .mi { white-space: nowrap; }
 .mux-splash-meta .mi .v { color: var(--text); }
 .mux-splash-meta .sep { opacity: 0.4; }
+.mux-splash-cta { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 12px; }
+.mux-splash-new {
+  background: var(--accent); color: var(--accent-fg, var(--bg)); border: 1px solid transparent; border-radius: var(--radius, 6px);
+  min-height: 40px; padding: 0 20px; font: inherit; font-size: calc(14px * var(--ui-font-scale, 1)); font-weight: 600; cursor: pointer;
+}
+.mux-splash-new:hover { background: color-mix(in srgb, var(--accent) 85%, var(--text)); }
+.mux-splash-new:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 @media (max-width: 640px) {
   .mux-splash-mark { font-size: calc(30px * var(--ui-font-scale, 1)); letter-spacing: 0.07em; }
@@ -2091,7 +2118,7 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
 .btn-group { display: flex; gap: 6px; flex-shrink: 0; align-items: center; }
 
 .send-btn {
-  background: var(--accent); color: var(--bg); border: 1px solid transparent; border-radius: 999px;
+  background: var(--accent); color: var(--bg); border: 1px solid transparent; border-radius: var(--radius, 6px);
   height: 40px; padding: 0 18px; font-family: var(--font-mono); font-size: calc(12px * var(--ui-font-scale, 1)); font-weight: 600;
   cursor: pointer; transition: background 0.15s, transform 0.1s, box-shadow 0.15s; white-space: nowrap;
   display: inline-flex; align-items: center; justify-content: center;
@@ -2103,7 +2130,7 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
 
 .upload-btn {
   background: transparent; color: var(--muted); border: 1px solid var(--border);
-  border-radius: 999px; width: 40px; height: 40px; padding: 0;
+  border-radius: 50%; width: 40px; height: 40px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
   cursor: pointer; transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.1s;
 }
@@ -2113,7 +2140,7 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
 
 .mic-btn {
   background: transparent; color: var(--muted); border: 1px solid var(--border);
-  border-radius: 999px; width: 40px; height: 40px; padding: 0;
+  border-radius: 50%; width: 40px; height: 40px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
   cursor: pointer; transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.1s;
 }
@@ -2293,7 +2320,7 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--bg);
   position: sticky;
@@ -2310,26 +2337,19 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
 .diffs-count {
   display: inline-flex;
   align-items: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 7px;
-  border-radius: 999px;
-  background: rgba(var(--muted-rgb), 0.16);
+  flex: 0 0 auto;
+  white-space: nowrap;
   color: var(--muted);
+  font-family: var(--font-mono);
   font-size: calc(11px * var(--ui-font-scale, 1));
-  font-weight: 700;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
-  justify-content: center;
-}
-.diffs-bar.has-items .diffs-count {
-  background: color-mix(in srgb, var(--accent, #8b9cff) 18%, transparent);
-  color: var(--accent, #b8a3ff);
 }
 .diffs-bar-spacer { flex: 1 1 auto; }
 .diffs-clear {
   height: 26px;
   padding: 0 11px;
-  border-radius: 6px;
+  border-radius: var(--radius, 6px);
   border: 1px solid var(--border);
   background: transparent;
   color: var(--muted);
@@ -2346,7 +2366,7 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 10px;
+  padding: 0;
   display: block;
 }
 
@@ -2361,7 +2381,7 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
   width: 34px; height: 34px;
   margin: 0 auto 10px;
   display: flex; align-items: center; justify-content: center;
-  border-radius: 999px;
+  border-radius: 50%;
   background: rgba(var(--muted-rgb), 0.10);
   color: var(--muted);
   font-size: 16px;
@@ -2370,20 +2390,23 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
 .diffs-empty-sub  { font-size: calc(12px * var(--ui-font-scale, 1)); color: var(--muted); margin-top: 4px; }
 
 /* Change card */
+/* Cards are rows on the panel's hairline grid (no floating rounded tiles). */
 .diff-card {
   border: none;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--text) 3%, transparent);
+  border-bottom: 1px solid rgba(127,127,127,0.10);
+  border-radius: 0;
+  background: none;
   overflow: hidden;
   flex: none;
-  margin-bottom: 8px;
+  margin: 0;
 }
-.diff-card:last-child { margin-bottom: 0; }
 .diff-card-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
+  min-height: 32px;
+  box-sizing: border-box;
+  padding: 0 12px;
   border-bottom: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
 }
 
@@ -2395,13 +2418,15 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
 .diff-chevron {
   flex: 0 0 auto;
   display: inline-flex; align-items: center; justify-content: center;
-  width: 14px;
+  width: 14px; height: 14px;
   color: var(--muted);
-  font-size: calc(13px * var(--ui-font-scale, 1));
+  opacity: 0.6;
   transform: rotate(90deg);
   transition: transform 0.22s ease;
 }
 .diff-card.mux-coll-collapsed .diff-chevron { transform: rotate(0deg); }
+.diff-chevron svg { width: 14px; height: 14px; stroke-width: 1.5; }
+.diff-card-head:hover .diff-chevron { opacity: 1; color: var(--accent); }
 /* The wrapped body animates open/closed via the generic mux-coll rules. */
 .diff-card > .mux-coll-body {
   max-height: 100000px;
@@ -2413,21 +2438,20 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
   max-height: 0 !important;
   opacity: 0;
 }
+/* Kind tag: one ink, a hairline box (the +/- stats keep the only colour). */
 .diff-tag {
   flex: 0 0 auto;
   display: inline-flex; align-items: center;
-  height: 18px;
-  padding: 0 7px;
-  border-radius: 5px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 2px;
+  border: 1px solid var(--border);
+  color: var(--muted);
   font-family: var(--font-mono);
-  font-size: calc(10px * var(--ui-font-scale, 1));
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  font-size: calc(9.5px * var(--ui-font-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0.08em;
 }
-.tag-diff  { background: rgba(var(--green-rgb),0.14);  color: var(--green); }
-.tag-json  { background: rgba(139,156,255,0.16); color: var(--accent, #b8a3ff); }
-.tag-shell { background: rgba(var(--amber-rgb),0.16);  color: var(--amber, #f59e0b); }
-.tag-text  { background: rgba(var(--muted-rgb), 0.16); color: var(--muted); }
 .diff-tool {
   flex: 0 1 auto;
   min-width: 0;
@@ -2621,19 +2645,19 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
 .event-debug::before { content: ''; }
 
 .event-success { padding-left: 32px; position: relative; }
-.event-success::after { content: ''; position: absolute; left: 10px; top: 10px; width: 14px; height: 14px; background: currentColor; -webkit-mask: url('data:image/svg+xml;utf8,<svg data-icon="check" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>') no-repeat center; mask: url('data:image/svg+xml;utf8,<svg data-icon="check" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>') no-repeat center; }
+.event-success::after { content: ''; position: absolute; left: 10px; top: 10px; width: 14px; height: 14px; background: currentColor; -webkit-mask: url('data:image/svg+xml;utf8,<svg data-icon="check" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 9.5 17 19 7.5"/></svg>') no-repeat center; mask: url('data:image/svg+xml;utf8,<svg data-icon="check" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 9.5 17 19 7.5"/></svg>') no-repeat center; }
 
 .event-warning { padding-left: 32px; position: relative; }
-.event-warning::after { content: ''; position: absolute; left: 10px; top: 10px; width: 14px; height: 14px; background: currentColor; -webkit-mask: url('data:image/svg+xml;utf8,<svg data-icon="alert" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>') no-repeat center; mask: url('data:image/svg+xml;utf8,<svg data-icon="alert" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>') no-repeat center; }
+.event-warning::after { content: ''; position: absolute; left: 10px; top: 10px; width: 14px; height: 14px; background: currentColor; -webkit-mask: url('data:image/svg+xml;utf8,<svg data-icon="alert" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 21 19.5H3z"/><path d="M12 10v4.5"/><path d="M12 17.2v.1"/></svg>') no-repeat center; mask: url('data:image/svg+xml;utf8,<svg data-icon="alert" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 21 19.5H3z"/><path d="M12 10v4.5"/><path d="M12 17.2v.1"/></svg>') no-repeat center; }
 
 .event-error { padding-left: 32px; position: relative; }
-.event-error::after { content: ''; position: absolute; left: 10px; top: 10px; width: 14px; height: 14px; background: currentColor; -webkit-mask: url('data:image/svg+xml;utf8,<svg data-icon="x" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>') no-repeat center; mask: url('data:image/svg+xml;utf8,<svg data-icon="x" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>') no-repeat center; }
+.event-error::after { content: ''; position: absolute; left: 10px; top: 10px; width: 14px; height: 14px; background: currentColor; -webkit-mask: url('data:image/svg+xml;utf8,<svg data-icon="x" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>') no-repeat center; mask: url('data:image/svg+xml;utf8,<svg data-icon="x" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>') no-repeat center; }
 
 .event-info { padding-left: 32px; position: relative; }
-.event-info::after { content: ''; position: absolute; left: 10px; top: 10px; width: 14px; height: 14px; background: currentColor; -webkit-mask: url('data:image/svg+xml;utf8,<svg data-icon="circle" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>') no-repeat center; mask: url('data:image/svg+xml;utf8,<svg data-icon="circle" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>') no-repeat center; }
+.event-info::after { content: ''; position: absolute; left: 10px; top: 10px; width: 14px; height: 14px; background: currentColor; -webkit-mask: url('data:image/svg+xml;utf8,<svg data-icon="circle" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><path d="M12 7.9v.1"/></svg>') no-repeat center; mask: url('data:image/svg+xml;utf8,<svg data-icon="circle" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><path d="M12 7.9v.1"/></svg>') no-repeat center; }
 
 .event-debug { padding-left: 32px; position: relative; }
-.event-debug::after { content: ''; position: absolute; left: 10px; top: 10px; width: 14px; height: 14px; background: currentColor; -webkit-mask: url('data:image/svg+xml;utf8,<svg data-icon="settings" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>') no-repeat center; mask: url('data:image/svg+xml;utf8,<svg data-icon="settings" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>') no-repeat center; }
+.event-debug::after { content: ''; position: absolute; left: 10px; top: 10px; width: 14px; height: 14px; background: currentColor; -webkit-mask: url('data:image/svg+xml;utf8,<svg data-icon="settings" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.9 10.7 4.1 13.3 4.1 13.4 5.9 15.3 6.7 16.7 5.5 18.5 7.3 17.3 8.7 18.1 10.6 19.9 10.7 19.9 13.3 18.1 13.4 17.3 15.3 18.5 16.7 16.7 18.5 15.3 17.3 13.4 18.1 13.3 19.9 10.7 19.9 10.6 18.1 8.7 17.3 7.3 18.5 5.5 16.7 6.7 15.3 5.9 13.4 4.1 13.3 4.1 10.7 5.9 10.6 6.7 8.7 5.5 7.3 7.3 5.5 8.7 6.7z"/><circle cx="12" cy="12" r="2.6"/></svg>') no-repeat center; mask: url('data:image/svg+xml;utf8,<svg data-icon="settings" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.9 10.7 4.1 13.3 4.1 13.4 5.9 15.3 6.7 16.7 5.5 18.5 7.3 17.3 8.7 18.1 10.6 19.9 10.7 19.9 13.3 18.1 13.4 17.3 15.3 18.5 16.7 16.7 18.5 15.3 17.3 13.4 18.1 13.3 19.9 10.7 19.9 10.6 18.1 8.7 17.3 7.3 18.5 5.5 16.7 6.7 15.3 5.9 13.4 4.1 13.3 4.1 10.7 5.9 10.6 6.7 8.7 5.5 7.3 7.3 5.5 8.7 6.7z"/><circle cx="12" cy="12" r="2.6"/></svg>') no-repeat center; }
 
 /* Reset body events so they don't get the icon padding */
 .event-body { padding-left: 0; }
@@ -2717,13 +2741,13 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
 }
 </style>
 <style>
-/* ── Broadsheet layout: the default theme's look, shared by every built-in preset except Classic
+/* ── Gazette layout: the default theme's look, shared by every built-in preset except Classic
    (applyThemeState sets data-mux-style; Classic and extension themes keep the original layout). Centered
    reading column, the reading serif for all text (code stays mono), square-cornered chrome with hairline
    rules, a stacked composer. Each preset only brings its palette. Tokens first, then rules tokens cannot
    express. ── */
 @layer mux.theme {
-  html[data-mux-style="broadsheet"] {
+  html[data-mux-style="gazette"] {
     --font-sans: var(--font-serif);
     --mux-font-ui: var(--font-serif);
     --mux-font-prose: var(--font-serif);
@@ -2745,16 +2769,16 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
     --mux-header-border: var(--border);
     --composer-opacity: 1;
   }
-  html[data-mux-style="broadsheet"][data-mux-scheme="light"] {
+  html[data-mux-style="gazette"][data-mux-scheme="light"] {
     --mux-composer-shadow: 0 1px 0 var(--border), 0 8px 24px rgba(20, 24, 32, 0.07);
   }
   /* Matrix keeps its terminal type. */
-  html[data-mux-style="broadsheet"][data-mux-theme="matrix"] {
+  html[data-mux-style="gazette"][data-mux-theme="matrix"] {
     --font-sans: var(--font-mono); --mux-font-ui: var(--font-mono); --mux-font-prose: var(--font-mono);
   }
 }
 @layer mux.base {
-  html[data-mux-style="broadsheet"] [data-mux="composer"] {
+  html[data-mux-style="gazette"] [data-mux="composer"] {
     left: 50%; right: auto; transform: translateX(-50%);
     width: min(calc(var(--mux-content-max) + 160px), calc(100% - 48px - var(--composer-left-inset, 0px) - var(--composer-right-inset, 0px)));
     /* The side rail and docked panel can squeeze the column to nothing; keep a usable composer. */
@@ -2766,50 +2790,82 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
   }
   /* Controls stay inside the box: they wrap to a second line instead of spilling past the edge,
      and the pickers give up width first (their labels truncate). */
-  html[data-mux-style="broadsheet"] .input-area .btn-group { align-self: stretch; flex-wrap: wrap; min-width: 0; row-gap: 6px; }
-  html[data-mux-style="broadsheet"] .input-area :is(.session-btn, .model-btn) { flex: 0 1 auto; min-width: 72px; }
-  html[data-mux-style="broadsheet"] .input-area .btn-group > * { flex-shrink: 0; }
-  html[data-mux-style="broadsheet"] .input-area .btn-group > :is(.session-btn, .model-btn) { flex-shrink: 1; }
-  html[data-mux-style="broadsheet"] .input-area .send-btn { margin-left: auto; }
-  html[data-mux-style="broadsheet"] .output { padding-bottom: 140px; }
+  html[data-mux-style="gazette"] .input-area .btn-group { align-self: stretch; flex-wrap: wrap; min-width: 0; row-gap: 6px; }
+  html[data-mux-style="gazette"] .input-area :is(.session-btn, .model-btn) { flex: 0 1 auto; min-width: 72px; }
+  html[data-mux-style="gazette"] .input-area .btn-group > * { flex-shrink: 0; }
+  html[data-mux-style="gazette"] .input-area .btn-group > :is(.session-btn, .model-btn) { flex-shrink: 1; }
+  html[data-mux-style="gazette"] .input-area .send-btn { margin-left: auto; }
+  html[data-mux-style="gazette"] .output { padding-bottom: 140px; }
   /* Chrome that hard-codes the mono stack reads in the UI font too; code, diffs and tool output stay mono. */
-  html[data-mux-style="broadsheet"] :is(.input-area textarea, .send-btn, .session-btn, .model-btn, .cmd-palette, .agent-badge, .msg-time) {
+  html[data-mux-style="gazette"] :is(.input-area textarea, .send-btn, .session-btn, .model-btn, .cmd-palette, .agent-badge, .msg-time) {
     font-family: var(--mux-font-ui);
   }
-  html[data-mux-style="broadsheet"] .stream-block { padding: 6px 4px; }
-  html[data-mux-style="broadsheet"] .stream-block :is(h1, h2, h3, h4) {
+  html[data-mux-style="gazette"] .stream-block { padding: 6px 4px; }
+  html[data-mux-style="gazette"] .stream-block :is(h1, h2, h3, h4) {
     font-family: var(--font-serif); font-weight: 600; color: var(--text); letter-spacing: -0.005em;
   }
-  html[data-mux-style="broadsheet"] .stream-block :is(h1, h2) { border-bottom: 1px solid var(--border); }
-  html[data-mux-style="broadsheet"] .stream-block code {
+  html[data-mux-style="gazette"] .stream-block :is(h1, h2) { border-bottom: 1px solid var(--border); }
+  html[data-mux-style="gazette"] .stream-block code {
     font-weight: 400; color: var(--text); background: var(--bg-card); border: 1px solid var(--border); border-radius: 2px;
   }
-  html[data-mux-style="broadsheet"] .stream-block pre { border: 1px solid var(--border); border-radius: 2px; }
-  html[data-mux-style="broadsheet"] .stream-block blockquote { border-left-width: 2px; background: transparent; }
-  html[data-mux-style="broadsheet"] .stream-block a { color: var(--accent); border-bottom: 1px solid rgba(var(--accent-rgb), 0.35); }
+  html[data-mux-style="gazette"] .stream-block pre { border: 1px solid var(--border); border-radius: 2px; }
+  html[data-mux-style="gazette"] .stream-block blockquote { border-left-width: 2px; background: transparent; }
+  html[data-mux-style="gazette"] .stream-block a { color: var(--accent); border-bottom: 1px solid rgba(var(--accent-rgb), 0.35); }
   /* Dateline: agent name and time in tracked caps, ruled off from the previous turn. */
-  html[data-mux-style="broadsheet"] .agent-turn {
+  html[data-mux-style="gazette"] .agent-turn {
     margin-top: 22px; padding-top: 10px; border-top: 1px solid var(--border);
   }
-  html[data-mux-style="broadsheet"] .agent-badge { letter-spacing: 0.12em; color: var(--muted); font-weight: 600; }
-  html[data-mux-style="broadsheet"] .agent-turn .msg-time { opacity: 0.7; font-variant-numeric: tabular-nums; }
+  html[data-mux-style="gazette"] .agent-badge { letter-spacing: 0.12em; color: var(--muted); font-weight: 600; }
+  html[data-mux-style="gazette"] .agent-turn .msg-time { opacity: 0.7; font-variant-numeric: tabular-nums; }
   /* Tool calls and events read as margin notes: mono, small, quiet. */
-  html[data-mux-style="broadsheet"] :is(.tool-call, .tool-result) { font-family: var(--font-mono); }
-  html[data-mux-style="broadsheet"] .user-msg .bubble { border-color: var(--border); }
+  html[data-mux-style="gazette"] :is(.tool-call, .tool-result) { font-family: var(--font-mono); }
+  html[data-mux-style="gazette"] .user-msg .bubble { border-color: var(--border); }
   /* Square controls: buttons, pills and chips share the 3px corner of the frame. */
-  html[data-mux-style="broadsheet"] :is(.send-btn, .stop-btn, .mic-btn, .upload-btn, .session-btn, .model-btn, .pill-tag, .mux-token-badge, .icon-btn, .mux-preview-fab) { border-radius: 3px; }
-  html[data-mux-style="broadsheet"] .send-btn { color: var(--mux-on-accent); }
-  html[data-mux-style="broadsheet"] :is(.model-menu, .session-menu, .theme-panel, .mux-settings) { border-radius: 4px; }
-  html[data-mux-style="broadsheet"] { --mux-cmd-radius: 4px; }
-  html[data-mux-style="broadsheet"] [data-mux="header"] { backdrop-filter: none; -webkit-backdrop-filter: none; }
-  html[data-mux-style="broadsheet"] .header-logo { font-family: var(--font-serif); font-weight: 600; letter-spacing: 0.04em; }
-  html[data-mux-style="broadsheet"] [data-mux="splash-title"] {
+  html[data-mux-style="gazette"] :is(.send-btn, .stop-btn, .mic-btn, .upload-btn, .session-btn, .model-btn, .pill-tag, .mux-token-badge, .icon-btn, .mux-preview-fab) { border-radius: 3px; }
+  html[data-mux-style="gazette"] .send-btn { color: var(--mux-on-accent); }
+  html[data-mux-style="gazette"] :is(.model-menu, .session-menu, .theme-panel, .mux-settings) { border-radius: 4px; }
+  html[data-mux-style="gazette"] { --mux-cmd-radius: 4px; --mux-mark-dy: -1px; }
+  html[data-mux-style="gazette"] [data-mux="header"] { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  /* Masthead: tracked serif wordmark, small-caps status set off by a hairline, a quiet icon row, and a
+     double rule under the bar. Padding stays as is (desktop shells size the titlebar slot from it). */
+  html[data-mux-style="gazette"] [data-mux="header"] { border-bottom: 3px double color-mix(in srgb, var(--text) 32%, transparent); box-shadow: none; }
+  html[data-mux-style="gazette"] .header-logo { font-family: var(--font-serif); font-weight: 600; letter-spacing: 0.04em; }
+  html[data-mux-style="gazette"] .header-actions { gap: 2px; }
+  html[data-mux-style="gazette"] .header-actions .icon-btn,
+  html[data-mux-style="gazette"] .mux-rail-toggle { color: var(--muted); border-color: transparent; }
+  html[data-mux-style="gazette"] :is(.header-actions .icon-btn, .mux-rail-toggle):is(:hover, .active, [aria-pressed="true"]) {
+    color: var(--text); background: transparent; border-color: transparent; box-shadow: inset 0 -1px 0 currentColor;
+  }
+  html[data-mux-style="gazette"] :is(.header-actions .icon-btn, .mux-rail-toggle):active { transform: none; }
+  html[data-mux-style="gazette"] .header-toggle { background: transparent; border-radius: 0; }
+  /* Side panel tabs: ink on paper, the active tab ruled underneath (no filled pill). */
+  html[data-mux-style="gazette"] .sidebar-tab { border-radius: 0; padding: 6px 8px; letter-spacing: 0.02em; }
+  html[data-mux-style="gazette"] .sidebar-tab:hover { background: transparent; color: var(--text); }
+  html[data-mux-style="gazette"] .sidebar-tab.active { background: transparent; color: var(--text); box-shadow: inset 0 -1px 0 currentColor; }
+  html[data-mux-style="gazette"] .sidebar-close { background: transparent; border-color: transparent; border-radius: 0; }
+  html[data-mux-style="gazette"] .sidebar-close:hover { background: transparent; border-color: transparent; color: var(--text); }
+  html[data-mux-style="gazette"] .header-toggle:hover { background: transparent; border-color: transparent; color: var(--text); }
+  @media (min-width: 641px) {
+    html[data-mux-style="gazette"] .header-logo { font-weight: 500; font-size: calc(18px * var(--ui-font-scale, 1)); letter-spacing: 0.2em; }
+    /* Sized to its word: the spare width goes to the gap before the icon row, not into the status cell. */
+    html[data-mux-style="gazette"] .header-status {
+      flex: 0 1 auto; margin-left: 2px; padding: 2px 16px; border-left: 1px solid var(--border); border-radius: 0; background: transparent;
+    }
+    html[data-mux-style="gazette"] .header-status:hover { background: transparent; }
+    html[data-mux-style="gazette"] .header-status:hover #statusText { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+    html[data-mux-style="gazette"] #statusText {
+      font-family: var(--font-serif); text-transform: lowercase; font-variant-caps: all-small-caps;
+      font-size: calc(14px * var(--ui-font-scale, 1)); font-weight: 500; letter-spacing: 0.16em;
+    }
+    html[data-mux-style="gazette"] .header-actions { margin-left: auto; padding-left: 10px; border-left: 1px solid var(--border); }
+  }
+  html[data-mux-style="gazette"] [data-mux="splash-title"] {
     font-family: var(--font-serif); font-weight: 500; letter-spacing: 0.06em;
     background: none; -webkit-text-fill-color: currentColor; color: var(--text);
   }
-  html[data-mux-style="broadsheet"] [data-mux="splash-tip"] { font-family: var(--font-serif); font-size: calc(15px * var(--ui-font-scale, 1)); }
+  html[data-mux-style="gazette"] [data-mux="splash-tip"] { font-family: var(--font-serif); font-size: calc(15px * var(--ui-font-scale, 1)); }
   @media (max-width: 640px) {
-    html[data-mux-style="broadsheet"] [data-mux="composer"] { width: calc(100% - 16px); }
+    html[data-mux-style="gazette"] [data-mux="composer"] { width: calc(100% - 16px); }
   }
 }
 </style>
@@ -2857,14 +2913,14 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
         <span id="statusText">connecting...</span>
       </span>
       <div class="header-actions" data-mux="header-actions">
-        <button class="icon-btn" id="reconnectBtn" title="Force reconnect"><svg data-icon="reconnect" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 12a9 9 0 1 1-3.5-7.1"/><polyline points="21 4 21 9 16 9"/></svg></button>
-        <button class="icon-btn" id="clearScreenBtn" title="Clear screen (Ctrl+L)" aria-label="Clear screen"><svg data-icon="eraser" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M20 20H9l-6-6a1.5 1.5 0 0 1 0-2.1l8.4-8.4a1.5 1.5 0 0 1 2.1 0l7 7a1.5 1.5 0 0 1 0 2.1L13.5 20"/><line x1="9" y1="20" x2="5.5" y2="16.5"/></svg></button>
-        <button class="icon-btn" id="themeBtn" title="Theme Settings"><svg data-icon="palette" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c1 0 1.7-.8 1.7-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1a1.7 1.7 0 0 1 1.7-1.7H17c2.8 0 5-2.2 5-5C22 6 17.5 2 12 2z"/><circle cx="6.5" cy="12.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/></svg></button>
-        <button class="icon-btn" id="sidebarToggle" title="Toggle file browser"><svg data-icon="sidebar" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="10" y1="4" x2="10" y2="20"/><line x1="6" y1="8" x2="7.5" y2="8"/><line x1="6" y1="12" x2="7.5" y2="12"/><line x1="6" y1="16" x2="7.5" y2="16"/></svg></button>
+        <button class="icon-btn" id="reconnectBtn" title="Force reconnect"><svg data-icon="reconnect" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M10.6 13.4a3.2 3.2 0 0 0 4.5 0l3.4-3.4a3.2 3.2 0 0 0-4.5-4.5l-1.3 1.3"/><path d="M13.4 10.6a3.2 3.2 0 0 0-4.5 0L5.5 14a3.2 3.2 0 0 0 4.5 4.5l1.3-1.3"/></svg></button>
+        <button class="icon-btn" id="clearScreenBtn" title="Clear screen (Ctrl+L)" aria-label="Clear screen"><svg data-icon="eraser" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4.8 15.2 13.3 6.7a1 1 0 0 1 1.4 0l3.6 3.6a1 1 0 0 1 0 1.4l-8 8H8.9z"/><path d="M8.8 11.2l5 5"/><path d="M10.3 19.7h9.2"/></svg></button>
+        <button class="icon-btn" id="themeBtn" title="Theme Settings"><svg data-icon="palette" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.2 0 1.8-.8 1.8-1.7 0-1.3-1.1-1.6-1.1-2.7 0-1 .8-1.6 1.8-1.6h2.2c2.1 0 3.8-1.6 3.8-3.8 0-4-3.8-7.2-8.5-7.2z"/><circle cx="7.5" cy="12" r="1"/><circle cx="9.5" cy="7.8" r="1"/><circle cx="14.2" cy="7.3" r="1"/></svg></button>
+        <button class="icon-btn" id="sidebarToggle" title="Toggle file browser"><svg data-icon="sidebar" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3.5" y="5" width="17" height="14"/><path d="M14.5 5v14"/><path d="M16.5 9h2M16.5 12h2M16.5 15h2"/></svg></button>
       </div>
     </div>
     <button class="header-toggle" id="headerToggle" type="button" title="Collapse top bar" aria-label="Collapse top bar" aria-expanded="true">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 14 12 8.5l5.5 5.5"/></svg>
     </button>
 
     <div class="output" id="output" data-mux="transcript">
@@ -2892,9 +2948,9 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
           <span class="model-btn-name" id="modelBtnName">model</span>
           <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
-        <button class="mic-btn" id="micBtn" title="Voice Input"><svg data-icon="mic" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg></button>
-        <button class="mic-btn live-btn" id="liveBtn" type="button" title="Live: talk with Mux (realtime voice)" aria-pressed="false"><svg data-icon="audio-lines" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/></svg></button>
-        <button class="upload-btn" id="uploadBtn" title="Upload file"><svg data-icon="paperclip" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
+        <button class="mic-btn" id="micBtn" title="Voice Input"><svg data-icon="mic" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3.5" width="6" height="10" rx="3"/><path d="M9 7h6M9 10h6"/><path d="M6 11.5a6 6 0 0 0 12 0"/><path d="M12 17.5v3M9 20.5h6"/></svg></button>
+        <button class="mic-btn live-btn" id="liveBtn" type="button" title="Live: talk with Mux (realtime voice)" aria-pressed="false"><svg data-icon="audio-lines" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10.5v3M8 7.5v9M12 4v16M16 8.5v7M20 10.5v3"/></svg></button>
+        <button class="upload-btn" id="uploadBtn" title="Upload file"><svg data-icon="paperclip" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 8v8a3.5 3.5 0 0 1-7 0V6.5a2.5 2.5 0 0 1 5 0V15a1 1 0 0 1-2 0V8"/></svg></button>
         <input type="file" id="fileInput" />
         <button class="send-btn" id="actionBtn">Send</button>
       </div>
@@ -3255,27 +3311,27 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
   const sidebarContent = $('sidebarContent');
   const attachmentsStrip = $('attachments');
 
-// ─── SVG Icons (Lucide Style) ───
+// ─── SVG Icons: one hairline line set on a 24 grid (currentColor; stroke weight comes from --icon-stroke) ───
 const icons = {
-  refresh: `<svg data-icon="refresh" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`,
-  palette: `<svg data-icon="palette" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5"/><circle cx="17.5" cy="10.5" r=".5"/><circle cx="8.5" cy="7.5" r=".5"/><circle cx="6.5" cy="12.5" r=".5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>`,
-  folder: `<svg data-icon="folder" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-1.22-1.8A2 2 0 0 0 7.53 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>`,
-  file: `<svg data-icon="file" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>`,
-  download: `<svg data-icon="download" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>`,
-  paperclip: `<svg data-icon="paperclip" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>`,
-  pin: `<svg data-icon="pin" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>`,
-  zap: `<svg data-icon="zap" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`,
-  arrowUpRight: `<svg data-icon="arrow-up-right" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"></line><polyline points="7 7 17 7 17 17"></polyline></svg>`,
-  check: `<svg data-icon="check" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`,
-  x: `<svg data-icon="x" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`,
-  alertTriangle: `<svg data-icon="alert" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>`,
-  info: `<svg data-icon="circle" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>`,
-  settings: `<svg data-icon="settings" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>`,
-  hourglass: `<svg data-icon="hourglass" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>`,
-  stop: `<svg data-icon="square" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><rect x="9" y="9" width="6" height="6"/></svg>`,
-  copy: `<svg data-icon="copy" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
-  chevronDown: `<svg data-icon="chevron-down" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`,
-  chevronRight: `<svg data-icon="chevron-right" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>`
+  refresh: `<svg data-icon="refresh" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12A7.5 7.5 0 1 1 16.8 6.3"/><path d="M16.5 3.1 16.8 6.3 13.6 6.5"/></svg>`,
+  palette: `<svg data-icon="palette" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.2 0 1.8-.8 1.8-1.7 0-1.3-1.1-1.6-1.1-2.7 0-1 .8-1.6 1.8-1.6h2.2c2.1 0 3.8-1.6 3.8-3.8 0-4-3.8-7.2-8.5-7.2z"/><circle cx="7.5" cy="12" r="1"/><circle cx="9.5" cy="7.8" r="1"/><circle cx="14.2" cy="7.3" r="1"/></svg>`,
+  folder: `<svg data-icon="folder" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 18.5v-13h5.6l2 2.5h9.4v10.5z"/></svg>`,
+  file: `<svg data-icon="file" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5h7.5l3.5 3.5v13.5h-11z"/><path d="M14 3.5V7h3.5"/><path d="M9 12h6M9 15h6M9 18h3.5"/></svg>`,
+  download: `<svg data-icon="download" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19.5h14"/></svg>`,
+  paperclip: `<svg data-icon="paperclip" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 8v8a3.5 3.5 0 0 1-7 0V6.5a2.5 2.5 0 0 1 5 0V15a1 1 0 0 1-2 0V8"/></svg>`,
+  pin: `<svg data-icon="pin" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 3.5h7"/><path d="M10 3.5v6l-3.5 4h11l-3.5-4v-6"/><path d="M12 13.5v7"/></svg>`,
+  zap: `<svg data-icon="zap" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 3 6 13.5h5.5L10.5 21 18 10.5h-5.5z"/></svg>`,
+  arrowUpRight: `<svg data-icon="arrow-up-right" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M9 7h8v8"/></svg>`,
+  check: `<svg data-icon="check" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 9.5 17 19 7.5"/></svg>`,
+  x: `<svg data-icon="x" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>`,
+  alertTriangle: `<svg data-icon="alert" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 21 19.5H3z"/><path d="M12 10v4.5"/><path d="M12 17.2v.1"/></svg>`,
+  info: `<svg data-icon="circle" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><path d="M12 7.9v.1"/></svg>`,
+  settings: `<svg data-icon="settings" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.9 10.7 4.1 13.3 4.1 13.4 5.9 15.3 6.7 16.7 5.5 18.5 7.3 17.3 8.7 18.1 10.6 19.9 10.7 19.9 13.3 18.1 13.4 17.3 15.3 18.5 16.7 16.7 18.5 15.3 17.3 13.4 18.1 13.3 19.9 10.7 19.9 10.6 18.1 8.7 17.3 7.3 18.5 5.5 16.7 6.7 15.3 5.9 13.4 4.1 13.3 4.1 10.7 5.9 10.6 6.7 8.7 5.5 7.3 7.3 5.5 8.7 6.7z"/><circle cx="12" cy="12" r="2.6"/></svg>`,
+  hourglass: `<svg data-icon="hourglass" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5h11M6.5 20.5h11"/><path d="M8 3.5c0 4.5 4 5 4 8.5s-4 4-4 8.5M16 3.5c0 4.5-4 5-4 8.5s4 4 4 8.5"/></svg>`,
+  stop: `<svg data-icon="square" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14"/><rect x="9.5" y="9.5" width="5" height="5"/></svg>`,
+  copy: `<svg data-icon="copy" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="11" height="11"/><path d="M15.5 8.5v-4h-11v11h4"/></svg>`,
+  chevronDown: `<svg data-icon="chevron-down" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 10 12 15.5 17.5 10"/></svg>`,
+  chevronRight: `<svg data-icon="chevron-right" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6.5 15.5 12 10 17.5"/></svg>`
 };
 
 
@@ -3283,8 +3339,8 @@ const icons = {
   
   const themes = [
     // Default look: Mux's own newsprint/ink palette (Paper light, Ink dark; follows the system).
-    // Its layout (shared by every built-in except Classic) lives in the `html[data-mux-style="broadsheet"]` block.
-    { id: 'broadsheet', name: 'Broadsheet', dot: '#1f3a5f', defaultVariant: 'system',
+    // Its layout (shared by every built-in except Classic) lives in the `html[data-mux-style="gazette"]` block.
+    { id: 'gazette', name: 'Gazette', dot: '#1f3a5f', defaultVariant: 'system',
       vars: { '--bg': '#141820', '--bg-card': '#1b2029', '--bg-input': '#20262f', '--border': 'rgba(196, 204, 216, 0.14)', '--text': '#e8e6e1', '--muted': '#9aa1ab', '--blue': '#86a8d8', '--green': '#7fb592', '--amber': '#d6aa5b', '--red': '#e07b72', '--agent': '#a99ad6', '--accent': '#8fb0e0', '--accent-rgb': '143, 176, 224', '--green-rgb': '127, 181, 146', '--blue-rgb': '134, 168, 216', '--amber-rgb': '214, 170, 91', '--red-rgb': '224, 123, 114', '--agent-rgb': '169, 154, 214' },
       variants: {
         light: { vars: { '--bg': '#f4f2ed', '--bg-card': '#fbfaf7', '--bg-input': '#ffffff', '--border': 'rgba(28, 32, 40, 0.14)', '--text': '#1b1e24', '--muted': '#5f6570', '--blue': '#2a4f86', '--green': '#2f7a4b', '--amber': '#9a6510', '--red': '#b23a32', '--agent': '#5b4a9c', '--accent': '#1f3a5f', '--accent-rgb': '31, 58, 95', '--accent-fg': '#ffffff', '--green-rgb': '47, 122, 75', '--blue-rgb': '42, 79, 134', '--amber-rgb': '154, 101, 16', '--red-rgb': '178, 58, 50', '--agent-rgb': '91, 74, 156', '--muted-rgb': '95, 101, 112' } },
@@ -3309,7 +3365,7 @@ const icons = {
     { id: 'synthwave', name: 'SynthWave', dot: '#262335', vars: { '--bg': '#262335', '--bg-card': 'rgba(36, 27, 47, 0.7)', '--bg-input': 'rgba(42, 33, 57, 0.6)', '--border': 'rgba(73, 84, 149, 0.45)', '--text': '#ffffff', '--muted': '#848bbd', '--blue': '#36f9f6', '--green': '#72f1b8', '--amber': '#fede5d', '--red': '#fe4450', '--agent': '#f97e72', '--accent': '#ff7edb', '--accent-rgb': '255, 126, 219', '--green-rgb': '114, 241, 184', '--blue-rgb': '54, 249, 246', '--amber-rgb': '254, 222, 93', '--red-rgb': '254, 68, 80', '--agent-rgb': '249, 126, 114' } }
   ];
 
-  let currentThemeId = 'broadsheet';
+  let currentThemeId = 'gazette';
   let customOverrides = {}; // { '--bg': '#...', ... }
 
   function hexToRgbA(hex, alpha) {
@@ -3333,6 +3389,7 @@ const icons = {
   }
 
   function applyThemeState() {
+    if (currentThemeId === 'broadsheet') currentThemeId = 'gazette';   // pre-rename id (saved state, extensions, hosts)
     const baseTheme = themes.find(t => t.id === currentThemeId) || themes[0];
     document.body.dataset.themePreset = baseTheme.id;
     
@@ -3356,8 +3413,8 @@ const icons = {
     const _changed = _root.dataset.muxTheme !== baseTheme.id || _root.dataset.muxScheme !== _scheme;
     _root.dataset.muxTheme = baseTheme.id;
     _root.dataset.muxScheme = _scheme;
-    // Layout family: built-ins share the Broadsheet layout; Classic and extension themes keep the original one.
-    _root.dataset.muxStyle = (baseTheme.ext || baseTheme.id === 'zinc') ? 'classic' : 'broadsheet';
+    // Layout family: built-ins share the Gazette layout; Classic and extension themes keep the original one.
+    _root.dataset.muxStyle = (baseTheme.ext || baseTheme.id === 'zinc') ? 'classic' : 'gazette';
     if (typeof applyExtensionAssets === 'function') { applyExtensionAssets(baseTheme, _extAssetStamp); renderVariantControl(baseTheme); }
     // Fires on every apply (custom color edits included); `changed` says whether id/scheme moved.
     {
@@ -3531,7 +3588,8 @@ const icons = {
   try {
     const saved = JSON.parse(localStorage.getItem('mux-theme-state'));
     if (saved && saved.id) {
-      currentThemeId = saved.id;
+      // 'broadsheet' was the default theme's id before it was renamed Gazette: keep that choice.
+      currentThemeId = saved.id === 'broadsheet' ? 'gazette' : saved.id;
       customOverrides = saved.overrides || {};
       applyThemeState();
     } else {
@@ -3736,8 +3794,13 @@ const icons = {
         '<div class="mux-splash-mark" data-mux="splash-title">MUX&#8202;SWARM</div>' +
         '<div class="mux-splash-tip" id="muxSplashTip" data-mux="splash-tip">' + esc(fallbackTagline) + '</div>' +
         '<div class="mux-splash-meta" id="muxSplashMeta"></div>' +
+        // Empty state = onboarding: one primary action (same as the Sessions rail's "+ New") and the alternatives.
+        '<div class="mux-splash-cta" data-mux="splash-cta">' +
+          '<button type="button" class="mux-splash-new" id="muxSplashNew" title="Start a new agent session (/agent)">New session</button>' +
+        '</div>' +
       '</div>';
     output.appendChild(el);
+    el.querySelector('#muxSplashNew').addEventListener('click', () => send('/agent'));
 
     // Dynamic tip + minimal status line. Everything is read from the runtime at render
     // time (best-effort): a failed fetch just leaves the fallback tagline and an empty
@@ -4364,6 +4427,7 @@ const icons = {
         // main column, finalize the lead stream, or flip global busy off/on;
         // its lifecycle lives entirely in the roster row.
         if (isSubAgent(ev.agent)) { setSubStatus(ev.agent, 'running', 'working'); break; }
+        _cmdReplyWindow = false;
         finalizeStream(ev.agent);
         breakToolGroup(); try { breakPillGroup(); } catch(_){}
         try { breakReasoningBlock(); } catch(_){}
@@ -4644,7 +4708,7 @@ const icons = {
           const cardHtml =
             '<div class="diff-card mux-collapsible' + (startCollapsed ? ' mux-coll-collapsed' : '') + '">' +
               '<div class="diff-card-head" role="button" tabindex="0">' +
-                '<span class="diff-chevron" aria-hidden="true">\u203A</span>' +
+                '<span class="diff-chevron" aria-hidden="true">' + icons.chevronRight + '</span>' +
                 '<span class="diff-tag ' + kindCls + '">' + kind + '</span>' +
                 '<span class="diff-tool" title="' + esc(toolRaw) + '">' + esc(toolName) + '</span>' +
                 headExtra +
@@ -4768,6 +4832,7 @@ const icons = {
       }
 
       case 'prompt':
+        _cmdReplyWindow = false;
         setBusy(false);
         input.focus();
         break;
@@ -4969,8 +5034,24 @@ const icons = {
     );
   }
   // Route a status pill: standalone when important, else into the cluster.
+  // Replies to a /command the user just sent from the composer: shown in full (never dropped by
+  // 'Hide status updates') until the next prompt, turn start or 'Ready for next input'.
+  let _cmdReplyWindow = false;
   function routePill(node) {
-    if (isImportantPill(node.textContent || '')) {
+    const _txt = node.textContent || '';
+    // Errors and warnings always show; so does everything answering the user's own /command.
+    const _keep = _cmdReplyWindow || (node.classList && (node.classList.contains('event-error') || node.classList.contains('event-warning')));
+    if (/Ready for next input/i.test(_txt)) _cmdReplyWindow = false;
+    // DEBUG lines are hidden unless 'Show debug lines' is on. A reply to the user's own /command
+    // and the important rows (token usage etc.) still show; the CSS rule keeps a mid-session toggle in step.
+    let _debugOptIn = false;
+    if (node.classList && node.classList.contains('event-debug')) {
+      if (_cmdReplyWindow || isImportantPill(_txt)) node.classList.add('mux-debug-keep');
+      else if (!document.body.classList.contains('show-debug-lines')) return;
+      // Opted in: show them even while 'Hide status updates' drops the other chatter.
+      else _debugOptIn = document.body.classList.contains('hide-status-updates');
+    }
+    if (_keep || _debugOptIn || isImportantPill(_txt)) {
       breakPillGroup();
       output.appendChild(node);
       decorateCollapsibles(node);
@@ -4984,7 +5065,8 @@ const icons = {
     // 'Hide status updates' drops noisy status pills before they are rendered, so
     // the transcript stays clean and the DOM does not grow with hidden nodes.
     // Important pills (token/context usage, 'Ready for next input', compaction
-    // results) never reach here - routePill() renders those standalone.
+    // results), errors, warnings and /command replies never reach here - routePill()
+    // renders those standalone.
     if (document.body.classList.contains('hide-status-updates')) return;
     // Skip pills with no visible text (e.g. empty rules) — they add blank rows and
     // inflate the cluster count without conveying anything.
@@ -6456,6 +6538,7 @@ const icons = {
 
     ws.send(fullMsg);
     _scrollPinned = true; // sending = follow the new turn
+    _cmdReplyWindow = text.trim().startsWith('/');
     lastLocalSend = text;
     try { pushHistory(text); } catch(_) {}
     cmdHistoryIdx = -1; cmdHistoryDraft = '';
@@ -6955,6 +7038,19 @@ const icons = {
 
   function getExt(name) { const d = name.lastIndexOf('.'); return d >= 0 ? name.substring(d).toLowerCase() : ''; }
 
+  /** File name split for middle truncation: the head shrinks with an ellipsis, the tail (extension, or the
+   *  last 8 chars of an extensionless name) always shows. The full name stays in the row's title. */
+  function midName(n) {
+    n = String(n || '');
+    const dot = n.lastIndexOf('.');
+    const end = dot > 0 && n.length - dot <= 10 ? dot : n.length;
+    // Keep the last word before the extension whole when it is short (`-v3.csv`, `-073737.png`).
+    const sep = Math.max(n.lastIndexOf('-', end - 1), n.lastIndexOf('_', end - 1), n.lastIndexOf(' ', end - 1));
+    const cut = sep >= 0 && end - sep <= 9 ? sep + 1 : Math.max(0, end - (end === n.length ? 8 : 4));
+    if (n.length <= 18 || cut <= 0) return `<span class="nm"><span class="nm-a">${esc(n)}</span></span>`;
+    return `<span class="nm"><span class="nm-a">${esc(n.slice(0, cut))}</span><span class="nm-b">${esc(n.slice(cut))}</span></span>`;
+  }
+
   function formatSize(b) {
     if (b < 1024) return b + ' B';
     if (b < 1048576) return (b/1024).toFixed(1) + ' KB';
@@ -7365,9 +7461,9 @@ const icons = {
         html += '<div class="file-list">';
         for (const item of data.items) {
           html += `<div class="file-item-container" data-path="${esc(item.path)}" data-isdir="${item.isDir}" data-name="${esc(item.name)}">
-            <div class="file-item ${item.isDir ? 'dir' : 'file'}" title="${esc(item.name)}">
-              <span class="icon" style="display:flex;align-items:center">${item.isDir ? icons.folder : icons.file}</span>
-              <span class="name">${esc(item.name)}</span>
+            <div class="file-item ${item.isDir ? 'dir' : 'file'}" ${item.isDir ? 'title' : 'data-full'}="${esc(item.name)}" aria-label="${esc(item.name)}">
+              <span class="icon">${item.isDir ? icons.folder : icons.file}</span>
+              <span class="name">${midName(item.name)}</span>
               ${item.size ? `<span class="size">${formatSize(item.size)}</span>` : ''}
               ${!item.isDir ? `<button class="dl-btn" data-dl="${esc(item.path)}" title="Download" style="display:flex;align-items:center;pointer-events:auto"><span style="pointer-events:none;display:flex">${icons.download}</span></button>` : `<span class="go">${icons.chevronRight}</span>`}
             </div>
@@ -7480,9 +7576,9 @@ const icons = {
     for (const [, e] of top) {
       const dir = e.path.split(/[\\/]/).slice(0, -1).join('/');
       h += `<div class="file-item-container" data-path="${esc(e.path)}" data-isdir="${e.isDir}" data-name="${esc(e.name)}">
-        <div class="file-item ${e.isDir ? 'dir' : 'file'} mux-find-hit" title="${esc(e.path)}">
-          <span class="icon" style="display:flex;align-items:center">${e.isDir ? icons.folder : icons.file}</span>
-          <span class="name">${esc(e.name)}${dir ? `<span class="mux-find-path">${esc(dir)}</span>` : ''}</span>
+        <div class="file-item ${e.isDir ? 'dir' : 'file'} mux-find-hit" ${e.isDir ? 'title' : 'data-full'}="${esc(e.path)}" aria-label="${esc(e.path)}">
+          <span class="icon">${e.isDir ? icons.folder : icons.file}</span>
+          <span class="name">${midName(e.name)}${dir ? `<span class="mux-find-path">${esc(dir)}</span>` : ''}</span>
           ${e.size ? `<span class="size">${formatSize(e.size)}</span>` : ''}
           ${!e.isDir ? `<button class="dl-btn" data-dl="${esc(e.path)}" title="Download" style="display:flex;align-items:center;pointer-events:auto"><span style="pointer-events:none;display:flex">${icons.download}</span></button>` : `<span class="go">${icons.chevronRight}</span>`}
         </div>
@@ -7682,7 +7778,7 @@ const icons = {
       .mux-cat-root { display: flex; flex-direction: column; height: 100%; min-height: 0; }
       .mux-cat-head {
         display: flex; align-items: center; gap: 8px;
-        padding: 8px 10px;
+        padding: 8px 12px;
         border-bottom: 1px solid var(--border, #27272a);
         flex: 0 0 auto;
       }
@@ -7690,19 +7786,22 @@ const icons = {
         flex: 1; min-width: 0;
         background: var(--bg-input, rgba(255,255,255,0.03));
         border: 1px solid var(--border, #27272a);
-        border-radius: 6px;
+        border-radius: var(--radius, 6px);
         padding: 5px 9px;
         color: var(--text);
-        font-family: var(--font-sans, system-ui);
-        font-size: calc(12px * var(--ui-font-scale, 1));
+        font-family: var(--mux-font-ui, var(--font-sans, system-ui));
+        font-size: calc(12.5px * var(--ui-font-scale, 1));
         outline: none;
       }
-      .mux-cat-search:focus { border-color: var(--accent, #64b4dc); }
+      .mux-cat-search::placeholder { color: var(--muted, #71717a); font-style: italic; }
+      .mux-cat-search:focus { border-color: var(--accent, #64b4dc); box-shadow: inset 0 -1px 0 var(--accent, #64b4dc); }
+      /* Count: a fixed tabular slot that never shrinks, so it cannot clip at the panel edge. */
       .mux-cat-count {
         color: var(--muted, #71717a);
         font-family: var(--font-mono, monospace);
         font-size: calc(11px * var(--ui-font-scale, 1));
-        flex: 0 0 auto;
+        font-variant-numeric: tabular-nums;
+        flex: 0 0 auto; min-width: 4ch; text-align: right; white-space: nowrap;
       }
       .mux-cat-body {
         flex: 1 1 auto; overflow-y: auto; min-height: 0; padding: 4px 0 12px;
@@ -7716,24 +7815,25 @@ const icons = {
       .mux-cat-group-head {
         display: flex; align-items: center; justify-content: space-between; gap: 8px;
         position: sticky; top: 0; z-index: 1;
-        background: var(--bg, #0a0a0a);
-        padding: 7px 10px 5px;
-        color: var(--accent, #64b4dc);
+        background: var(--mux-surface-solid, var(--bg, #0a0a0a));
+        padding: 10px 12px 5px;
+        border-bottom: 1px solid var(--border, #27272a);
+        color: var(--muted, #71717a);
         font-size: calc(10.5px * var(--ui-font-scale, 1));
-        font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em;
+        font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em;
       }
       .mux-cat-group-n {
         color: var(--muted, #71717a); font-weight: 500;
         letter-spacing: 0; text-transform: none;
-        font-family: var(--font-mono, monospace);
+        font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums;
       }
       .mux-cat-item {
-        padding: 6px 10px 7px;
+        padding: 7px 12px 8px;
         border-bottom: 1px solid rgba(127,127,127,0.10);
       }
       .mux-cat-item:hover { background: rgba(var(--mux-tint-rgb), 0.025); }
       .mux-cat-name {
-        display: flex; align-items: center; gap: 6px;
+        display: flex; align-items: center; gap: 8px;
         color: var(--text);
         font-family: var(--font-mono, monospace);
         font-size: calc(12px * var(--ui-font-scale, 1));
@@ -7742,11 +7842,11 @@ const icons = {
       }
       .mux-cat-tag {
         flex: 0 0 auto;
-        padding: 1px 5px; border-radius: 4px;
-        background: rgba(var(--accent-rgb, 100,180,220), 0.15);
-        color: var(--accent, #64b4dc);
-        font-size: calc(9px * var(--ui-font-scale, 1));
-        font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+        padding: 0 5px; border-radius: 2px;
+        border: 1px solid var(--border, #27272a); background: none;
+        color: var(--muted, #71717a);
+        font-size: calc(9px * var(--ui-font-scale, 1)); line-height: 1.5;
+        font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
       }
       .mux-cat-desc {
         margin-top: 2px;
@@ -8184,6 +8284,9 @@ const icons = {
   .mux-preview-fab:not(.placed):hover { transform: translateY(-50%) scale(1.08); }
   .mux-preview-fab.placed:hover { transform: scale(1.08); }
   .mux-preview-fab svg { width: 16px; height: 16px; }
+  /* The file sidebar opens over the button's default spot: step it out to the sidebar's edge (phones get
+     a full-width sidebar, so it hides there instead of floating over the rows). */
+  body:has(.sidebar.open) .mux-preview-fab:not(.placed) { right: calc(var(--sidebar-width) + 10px); }
 
   .mux-preview-panel {
     position: fixed; z-index: 9999;
@@ -8336,23 +8439,25 @@ const icons = {
   /* Cursor-following hint pill (single global element) */
   #mux-cursor-hint {
     position: fixed; z-index: 10001; pointer-events: none;
-    background: var(--bg-card, #1a1a1f);
-    color: var(--text, #e4e4e7);
+    background: var(--mux-surface-solid, var(--bg-card, #1a1a1f));
+    color: var(--muted, #a1a1aa);
     border: 1px solid var(--border, #2a2a30);
-    border-radius: 999px;
-    padding: 3px 8px;
-    font-size: calc(10px * var(--ui-font-scale, 1)); line-height: 1; letter-spacing: 0.02em;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.4);
-    opacity: 0; transform: translateY(-50%);
+    border-radius: var(--radius, 4px);
+    padding: 3px 7px;
+    font-family: var(--mux-font-ui, inherit);
+    font-size: calc(10.5px * var(--ui-font-scale, 1)); line-height: 1.2; letter-spacing: 0.02em;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+    opacity: 0;
     transition: opacity 0.1s;
-    white-space: nowrap;
   }
-  #mux-cursor-hint.show { opacity: 0.95; }
+  #mux-cursor-hint.show { opacity: 1; }
+  #mux-cursor-hint .nm { color: var(--text, #e4e4e7); font-family: var(--font-mono, monospace); margin-bottom: 2px; overflow-wrap: anywhere; }
 
   @media (max-width: 640px) {
     .mux-preview-fab { right: 6px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; }
     .mux-preview-fab:not(.placed):hover { transform: translateY(-50%) scale(1.08); }
     .mux-preview-fab.placed:hover { transform: scale(1.08); }
+    body:has(.sidebar.open) .mux-preview-fab { opacity: 0; pointer-events: none; }
     .mux-preview-panel {
       top: 0 !important; left: 0 !important;
       width: 100vw !important; height: 100vh !important;
@@ -8366,33 +8471,30 @@ const icons = {
 </style>
 
 <button class="mux-preview-fab" id="muxPreviewFab" title="Drag to move • Resize from corner • Click to open" aria-label="Preview panel">
-  <svg data-icon="monitor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="3" y="4" width="18" height="14" rx="2"/>
-    <path d="M8 21h8M12 18v3"/>
-  </svg>
+  <svg data-icon="monitor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="11.5"/><path d="M12 16v4M8.5 20h7"/></svg>
   <span class="mux-fab-resize" id="muxPreviewFabResize" aria-hidden="true"></span>
 </button>
 
 <div class="mux-preview-panel" id="muxPreviewPanel" role="dialog" aria-label="Preview">
   <div class="mux-preview-header" id="muxPreviewHeader">
     <span class="grip" aria-hidden="true">
-      <svg data-icon="grip" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/></svg>
+      <svg data-icon="grip" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6v.1M9 12v.1M9 18v.1M15 6v.1M15 12v.1M15 18v.1"/></svg>
     </span>
     <input type="text" class="mux-preview-url" id="muxPreviewUrl" placeholder="URL or /api/download/sandbox/path  •  Press Enter" spellcheck="false"/>
     <button class="mux-preview-btn" id="muxPreviewGo" title="Load">
-      <svg data-icon="chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+      <svg data-icon="chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6.5 15.5 12 10 17.5"/></svg>
     </button>
     <button class="mux-preview-btn" id="muxPreviewReload" title="Reload">
-      <svg data-icon="refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 9 15 9"/></svg>
+      <svg data-icon="refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12A7.5 7.5 0 1 1 16.8 6.3"/><path d="M16.5 3.1 16.8 6.3 13.6 6.5"/></svg>
     </button>
     <button class="mux-preview-btn" id="muxPreviewExternal" title="Open in new tab">
-      <svg data-icon="external-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14L21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+      <svg data-icon="external-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 4.5h6v6"/><path d="M19.5 4.5 11 13"/><path d="M17 14v5.5H4.5V7H10"/></svg>
     </button>
     <button class="mux-preview-btn" id="muxPreviewMax" title="Maximize / restore">
-      <svg data-icon="square" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>
+      <svg data-icon="square" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="4.5" width="15" height="15"/><path d="M4.5 8h15"/></svg>
     </button>
     <button class="mux-preview-btn" id="muxPreviewClose" title="Close">
-      <svg data-icon="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      <svg data-icon="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>
     </button>
   </div>
   <div class="mux-preview-body" id="muxPreviewBody">
@@ -8868,26 +8970,33 @@ const icons = {
     const isCoarse = window.matchMedia('(hover: none), (pointer: coarse)').matches;
     if (isCoarse) return; // mobile/touch: hover hint isn't useful
 
+    // File rows carry their full name here instead of a native title, so one styled tip shows (not two).
     const pill = document.createElement('div');
     pill.id = 'mux-cursor-hint';
-    pill.textContent = 'click: download · right-click: menu';
+    const pillName = document.createElement('div'); pillName.className = 'nm';
+    const pillAct = document.createElement('div'); pillAct.textContent = 'click: download \u00b7 right-click: menu';
+    pill.append(pillName, pillAct);
     document.body.appendChild(pill);
 
     let activeRow = null;
     function position(e){
-      // Place pill to the right of the cursor, vertically centered on it.
-      const x = e.clientX + 14;
-      const y = e.clientY;
-      // Keep within viewport
-      const maxX = window.innerWidth - pill.offsetWidth - 6;
-      pill.style.left = Math.min(x, maxX) + 'px';
-      pill.style.top  = y + 'px';
+      // Beside the file list, level with the hovered row: it covers no row (neither neighbour, nor the row itself).
+      const r = activeRow && activeRow.getBoundingClientRect();
+      const list = activeRow && (activeRow.closest('.sidebar') || activeRow).getBoundingClientRect();
+      if (!r || !list) return;
+      const room = list.left - 14;
+      pill.style.maxWidth = Math.max(160, Math.min(360, room)) + 'px';
+      const w = pill.offsetWidth, h = pill.offsetHeight;
+      pill.style.left = Math.max(6, list.left - 8 - w) + 'px';
+      pill.style.top  = Math.max(6, Math.min(r.top, window.innerHeight - h - 6)) + 'px';
     }
     document.addEventListener('pointermove', (e) => {
       const row = e.target.closest && e.target.closest('.file-item-container');
       if (row && row.dataset.isdir !== 'true') {
         if (activeRow !== row) {
           activeRow = row;
+          const it = row.querySelector('.file-item');
+          pillName.textContent = (it && it.dataset.full) || row.dataset.name || '';
           pill.classList.add('show');
         }
         position(e);
@@ -9077,10 +9186,10 @@ const icons = {
   .mux-settings-search { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--border); border-radius: var(--radius, 8px);
     background: var(--mux-inset-bg); color: var(--text); font: inherit; font-size: calc(13px * var(--ui-font-scale, 1)); }
   .mux-settings-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
-  .mux-settings-chip { border: 1px solid var(--border); background: none; color: var(--muted); border-radius: 999px; padding: 2px 9px;
+  .mux-settings-chip { border: 1px solid var(--border); background: none; color: var(--muted); border-radius: 3px; padding: 2px 9px;
     font: inherit; font-size: calc(11.5px * var(--ui-font-scale, 1)); cursor: pointer; }
   .mux-settings-chip:hover { color: var(--text); border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
-  html[data-mux-style="broadsheet"] .mux-settings-chip { border-radius: 3px; }
+  html[data-mux-style="gazette"] .mux-settings-chip { border-radius: 3px; }
   .mux-settings details {
     border: 1px solid var(--border, #2a2a30);
     background: var(--bg-card, #14141a);
@@ -9283,7 +9392,8 @@ const icons = {
   /* The old standalone .delegation card no longer exists; sub-agent delegations now
      render in the roster. Point this toggle at the live roster so it does something. */
   body.hide-sub-roster .sub-roster { display: none !important; }
-  body.hide-task-status-pills .event.no-default-icon { display: none !important; }
+  body.hide-task-status-pills .event.no-default-icon:not(.event-warning):not(.event-error) { display: none !important; }
+  body:not(.show-debug-lines) .event-debug:not(.mux-debug-keep) { display: none !important; }
   /* Master suppression for the coalesced status-update clusters. Covers rows
      already in the DOM when the setting is toggled on mid-session; new pills
      are dropped at the source in appendPill(). */
@@ -9293,7 +9403,7 @@ const icons = {
   body.hide-all-pills .mux-compact-row,
   body.hide-all-pills .task-complete,
   body.hide-all-pills .delegation,
-  body.hide-all-pills .event.no-default-icon,
+  body.hide-all-pills .event.no-default-icon:not(.event-warning):not(.event-error),
   body.hide-all-pills .sub-roster { display: none !important; }
   body.hide-timestamps .msg-time { display: none !important; }
   body.hide-agent-badge .agent-badge { display: none !important; }
@@ -9325,7 +9435,7 @@ const icons = {
     line-height: 1.2;
     padding: 3px 8px;
     margin: 8px 0;
-    border-radius: 999px;
+    border-radius: 3px;
     background: var(--bg-input);
     border: 1px solid var(--border);
     color: var(--muted, #9ca0aa);
@@ -9493,8 +9603,7 @@ const icons = {
      summary to stack vertically like the session/token pills, regardless
      of any inline-flow parent (e.g. markdown <p> wrappers). */
   .mux-compacting-status,
-  .mux-compacting-status + .event,
-  .event-success:has(> .pill-tag) {
+  .mux-compacting-status + .event {
     display: flex !important;
   }
   .mux-compacting-status {
@@ -9649,19 +9758,32 @@ const icons = {
 /* Former !important overrides: precedence now comes from the mux.strong layer. */
 @layer mux.strong {
 .mux-token-badge::before, .mux-token-badge::after, .mux-compact-row::before, .mux-compact-row::after, .mux-save-banner::before, .mux-save-banner::after { content: none; display: none; }
-.event-success, .event-warning, .event-error, .event-info, .event-debug { border-radius: 999px; padding: 3px 10px 3px 8px; display: inline-flex; align-items: center; gap: 6px; font-size: calc(11px * var(--ui-font-scale, 1)); line-height: 1.2; width: fit-content; max-width: 90%; }
+.event-success, .event-warning, .event-error, .event-info, .event-debug { border-radius: 0; padding: 3px 10px 3px 8px; display: inline-flex; align-items: center; gap: 6px; font-size: calc(11px * var(--ui-font-scale, 1)); line-height: 1.2; width: fit-content; max-width: 90%; }
+/* Status lines: centred in the transcript column; no capsule, no side rule. The small-caps level word in the
+   level's color, then the plain message; long lines wrap centred. The word stays, so level never relies on color. */
+:is(.event-success, .event-warning, .event-error, .event-info, .event-debug) {
+  display: block; width: auto; max-width: min(72ch, 100%); margin-inline: auto; text-align: center; justify-content: center;
+  background: transparent; border: 0; border-radius: 0; padding: 2px 0; color: var(--text); line-height: 1.45; overflow-wrap: anywhere;
+}
+.event-success { --mux-status-ink: var(--green); }
+.event-warning { --mux-status-ink: var(--amber); }
+.event-error   { --mux-status-ink: var(--red); }
+.event-info, .event-debug { --mux-status-ink: var(--muted); }
+:is(.event-success, .event-warning, .event-error, .event-info, .event-debug) > .pill-tag {
+  display: inline; margin-right: 0.6em; vertical-align: baseline;
+  background: transparent; padding: 0; border-radius: 0; color: var(--mux-status-ink, var(--muted)); opacity: 1;
+  text-transform: lowercase; font-variant-caps: all-small-caps; font-size: calc(12px * var(--ui-font-scale, 1)); letter-spacing: 0.08em;
+}
+:is(.event-success, .event-warning, .event-error, .event-info, .event-debug) svg { vertical-align: -2px; }
+.event-debug { color: var(--muted); }
 .event-success::after, .event-warning::after, .event-error::after, .event-info::after, .event-debug::after { content: none; display: none; }
-.event-success, .event-warning, .event-error, .event-info, .event-debug { padding-left: 8px; }
 .agent-badge { background: transparent; border: none; color: var(--accent, #a78bfa); font-size: calc(10px * var(--ui-font-scale, 1)); font-weight: 700; padding: 0; letter-spacing: 0.08em; box-shadow: none; text-transform: uppercase; line-height: 1.2; }
 .mux-token-badge, .mux-compact-row { padding: 3px 10px 3px 8px; gap: 6px; }
 }
 </style>
 
 <button class="icon-btn" id="muxSettingsBtn" title="Settings" aria-label="Settings" style="display:none">
-  <svg data-icon="settings" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-    <circle cx="12" cy="12" r="3"/>
-    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-  </svg>
+  <svg data-icon="settings" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M10.6 5.9 10.7 4.1 13.3 4.1 13.4 5.9 15.3 6.7 16.7 5.5 18.5 7.3 17.3 8.7 18.1 10.6 19.9 10.7 19.9 13.3 18.1 13.4 17.3 15.3 18.5 16.7 16.7 18.5 15.3 17.3 13.4 18.1 13.3 19.9 10.7 19.9 10.6 18.1 8.7 17.3 7.3 18.5 5.5 16.7 6.7 15.3 5.9 13.4 4.1 13.3 4.1 10.7 5.9 10.6 6.7 8.7 5.5 7.3 7.3 5.5 8.7 6.7z"/><circle cx="12" cy="12" r="2.6"/></svg>
 </button>
 
 <div class="mux-settings-backdrop" id="muxSettingsBackdrop" role="dialog" aria-label="Settings">
@@ -9704,6 +9826,7 @@ const icons = {
     composerOpacity: 0.62,
     collapseCardsByDefault: true,
     collapseThreshold: 200,
+    showDebugLines: false,
     hideAllPills: false,
     hideCompactingPills: true,
     hideTaskCompletePills: false,
@@ -9732,8 +9855,13 @@ const icons = {
     flowsAutoActivity: true,
     fileChips: true
   };
+  // Status lines have one look; a saved status line style from an earlier build ('pill', 'line' or 'compact') is dropped.
+  function migrateState(s){
+    delete s.statusStyle;
+    return s;
+  }
   function loadState(){
-    try { return Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(LS_KEY) || '{}')); }
+    try { return migrateState(Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(LS_KEY) || '{}'))); }
     catch(_) { return Object.assign({}, DEFAULTS); }
   }
   function saveState(st){ try { localStorage.setItem(LS_KEY, JSON.stringify(st)); } catch(_) {} }
@@ -9796,6 +9924,7 @@ const icons = {
     b.dataset.collapseThreshold = String(state.collapseThreshold || 200);
     b.classList.toggle('hide-compacting-pills', !!state.hideCompactingPills);
     b.classList.toggle('hide-all-pills',         !!state.hideAllPills);
+    b.classList.toggle('show-debug-lines',       !!state.showDebugLines);
     b.classList.toggle('hide-task-complete-pills', !!state.hideTaskCompletePills);
     b.classList.toggle('no-glass', !!state.noGlass);
     b.classList.toggle('hide-sub-roster',        !!state.hideSubRoster);
@@ -9832,7 +9961,7 @@ const icons = {
     sv['--font-mono'] = monoStack;
     // A font picked here (built-in or uploaded) beats extension themes: the --mux-font-* tokens a
     // theme sets in @layer mux.ext are re-pointed in mux.user. Defaults leave the theme's fonts alone.
-    // The Broadsheet layout (built-ins but Classic) reads all text from --font-serif, so there a Monospace
+    // The Gazette layout (built-ins but Classic) reads all text from --font-serif, so there a Monospace
     // pick only changes code; in the original layout (Classic, extension themes) it also sets the prose,
     // and a Reading font pick sets the prose over it (as before).
     const classicOnly = {};
@@ -10073,11 +10202,13 @@ const icons = {
       toggleRow('noGlass', 'Flat surfaces (no frosted glass)',
         'Disable the backdrop-blur glassmorphism on the header, sidebar, composer, palettes and panels for a flatter, cleaner look.'),
     ]);
-    section('Pills & Cards', [
-      toggleRow('hideAllPills', 'Hide all pills & status cards',
-        'Master switch: hide every pill/status card (tokens, saved, compacting, completions, status rows, and the sub-agent roster).'),
-      toggleRow('hideCompactingPills',   'Hide compacting pills',
-        'Suppress the "Compacting / Compacted <Agent>" status pills.'),
+    section('Status lines & Cards', [
+      toggleRow('showDebugLines', 'Show debug lines',
+        'Show DEBUG status lines in the transcript. Off by default; replies to a /command you send always show.'),
+      toggleRow('hideAllPills', 'Hide all status lines & cards',
+        'Master switch: hide every status line and card (tokens, saved, compacting, completions, status rows, and the sub-agent roster). Errors and warnings always show.'),
+      toggleRow('hideCompactingPills',   'Hide compacting status',
+        'Suppress the "Compacting / Compacted <Agent>" status lines.'),
       toggleRow('hideTaskCompletePills', 'Hide task-complete cards',
         'Suppress the rich "<Agent> completed" cards (orchestrator/lead completions; sub-agent completions fold into the roster).'),
       toggleRow('hideSubRoster',         'Hide sub-agent roster',
@@ -10087,7 +10218,7 @@ const icons = {
       toggleRow('hideTaskStatusPills',   'Hide task status rows',
         'Suppress generic task_start/task_done status rows (hourglass/check inline events).'),
       toggleRow('hideStatusUpdates',     'Hide status updates',
-        'Suppress the collapsed "N status updates" clusters entirely (success/warning/info/debug/step/rule rows). On by default. Token counts, compaction results and \'Ready for next input\' still show.'),
+        'Suppress background status chatter (success/info/debug/step rows). On by default. Errors and warnings always show, and so does every reply to a /command you send, until the next prompt. Token counts, compaction results and \'Ready for next input\' still show.'),
       toggleRow('toolGrouping', 'Group tool calls',
         'Fold consecutive tool calls into a collapsible "N tool calls" cluster. Off: flat rows.'),
       toggleRow('hideToolCalls', 'Hide tool calls in chat',
@@ -10266,7 +10397,7 @@ const icons = {
       r.onload = () => {
         try {
           const data = JSON.parse(r.result);
-          state = Object.assign({}, DEFAULTS, data); saveState(state); apply(); renderUI();
+          state = migrateState(Object.assign({}, DEFAULTS, data)); saveState(state); apply(); renderUI();
         } catch(_) { alert('Invalid settings file'); }
       };
       r.readAsText(file);
@@ -10479,7 +10610,7 @@ const icons = {
       '<span class="mux-path mux-path-redacted" title="' + escapeHtml(redacted) + '">' + escapeHtml(redacted) + '</span>' +
       '<span class="mux-path" data-compact title="' + escapeHtml(fullPath) + '">' + escapeHtml(compact) + '</span>' +
       '<button type="button" class="mux-save-copy" title="Copy path" aria-label="Copy path">' +
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>' +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="11" height="11"/><path d="M15.5 8.5v-4h-11v11h4"/></svg>' +
       '</button>';
     el.dataset.fullPath = fullPath;
     const copyBtn = el.querySelector('.mux-save-copy');
@@ -10488,8 +10619,8 @@ const icons = {
         e.stopPropagation();
         try {
           navigator.clipboard.writeText(fullPath);
-          copyBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
-          setTimeout(() => { copyBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>'; }, 1200);
+          copyBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 9.5 17 19 7.5"/></svg>';
+          setTimeout(() => { copyBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="11" height="11"/><path d="M15.5 8.5v-4h-11v11h4"/></svg>'; }, 1200);
         } catch(_) {}
       });
     }
@@ -10724,9 +10855,10 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 .mng-header .mng-title { font-size: calc(12px * var(--ui-font-scale, 1)); font-weight: 600; color: var(--muted); margin-right: auto; letter-spacing: 0.04em; text-transform: uppercase; }
 .mng-header .mng-active-pill {
   font-size: calc(11px * var(--ui-font-scale, 1)); padding: 2px 8px;
-  background: rgba(var(--accent-rgb), 0.12);
-  border: 1px solid rgba(var(--accent-rgb), 0.35);
-  border-radius: 10px; color: var(--accent); margin-right: 6px;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 2px; color: var(--text); margin-right: 6px;
+  font-family: var(--font-mono);
   max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .mng-btn {
@@ -11253,7 +11385,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 .mng-bridge-peers-count {
   font-variant-numeric: tabular-nums;
   background: rgba(var(--accent-rgb), 0.14); color: var(--accent);
-  padding: 1px 6px; border-radius: 10px;
+  padding: 1px 6px; border-radius: 2px;
   text-transform: none; letter-spacing: 0;
   font-size: calc(9.5px * var(--ui-font-scale, 1)); font-weight: 500;
 }
@@ -11263,7 +11395,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   color: var(--muted); cursor: pointer;
   font: inherit; font-size: calc(9.5px * var(--ui-font-scale, 1));
   text-transform: uppercase; letter-spacing: 0.06em;
-  padding: 1px 6px; border-radius: 10px;
+  padding: 1px 6px; border-radius: 2px;
   transition: color 0.12s, border-color 0.12s, background 0.12s;
 }
 .mng-bridge-peers-btn:hover { color: var(--text); border-color: var(--accent); background: rgba(var(--accent-rgb), 0.10); }
@@ -11281,7 +11413,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 }
 .mng-bridge-peer-chip {
   display: inline-flex; align-items: center; gap: 5px;
-  padding: 2px 8px; border-radius: 999px;
+  padding: 2px 8px; border-radius: 2px;
   background: var(--bg-card); border: 1px solid var(--border);
   color: var(--muted); cursor: pointer; user-select: none;
   font-size: calc(11px * var(--ui-font-scale, 1)); font-family: var(--font-mono);
@@ -12747,14 +12879,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
     btn.title = 'Node Graph — connected runtimes';
     btn.setAttribute('aria-label', 'Open node graph');
     btn.innerHTML = ''
-      + '<svg data-icon="node-graph" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor">'
-      +   '<circle cx="6" cy="6" r="2.25"/>'
-      +   '<circle cx="18" cy="6" r="2.25"/>'
-      +   '<circle cx="12" cy="18" r="2.25"/>'
-      +   '<line x1="8.25" y1="6" x2="15.75" y2="6"/>'
-      +   '<line x1="7.5" y1="7.75" x2="10.75" y2="16.25"/>'
-      +   '<line x1="16.5" y1="7.75" x2="13.25" y2="16.25"/>'
-      + '</svg>'
+      + '<svg data-icon="node-graph" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="6" cy="6.5" r="2.2"/><circle cx="18" cy="6.5" r="2.2"/><circle cx="12" cy="17.5" r="2.2"/><path d="M8.2 6.5h7.6M7.1 8.4l3.8 7.2M16.9 8.4l-3.8 7.2"/></svg>'
       + '<span class="mng-badge" style="display:none">0</span>';
     badge = btn.querySelector('.mng-badge');
     btn.addEventListener('click', (e) => { e.preventDefault(); openPanel(); });
@@ -14634,7 +14759,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   }
   function enabled(){ try { var s = window.MuxSettings && window.MuxSettings.get(); return !s || s.fileChips !== false; } catch(_) { return true; } }
 
-  var ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>';
+  var ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5h7.5l3.5 3.5v13.5h-11z"/><path d="M14 3.5V7h3.5"/></svg>';
   function chip(m, label){
     var el = document.createElement('span');
     el.className = 'mux-fchip'; el.tabIndex = 0; el.title = m.path + ' \u00b7 ' + fmtSize(m.size);
@@ -14841,8 +14966,8 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
     b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + svg + '</svg>';
     header.insertBefore(b, closeBtn); return b;
   }
-  var followBtn = btn('muxWsFollow', 'Follow agent: open files as the agent writes them', '<circle cx="12" cy="12" r="3"/><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/>');
-  var dockBtn = btn('muxWsDock', 'Dock to the side / float', '<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="14" y1="3" x2="14" y2="21"/>');
+  var followBtn = btn('muxWsFollow', 'Follow agent: open files as the agent writes them', '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.75"/>');
+  var dockBtn = btn('muxWsDock', 'Dock to the side / float', '<rect x="3.5" y="4.5" width="17" height="15"/><path d="M14 4.5v15"/>');
   var strip = document.createElement('div'); strip.className = 'mux-ws-tabs'; strip.id = 'muxWsTabs';
   panel.insertBefore(strip, body);
   var edge = document.createElement('div'); edge.className = 'mux-ws-edge'; panel.appendChild(edge);
@@ -14954,10 +15079,10 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   var rldBtn = document.getElementById('muxPreviewReload'), extBtn = document.getElementById('muxPreviewExternal');
   var strip = document.getElementById('muxWsTabs');
   function apiUrl(p){ return (window.MuxAuth && window.MuxAuth.url) ? window.MuxAuth.url(p) : p; }
-  var ICON = { globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/>',
-    back: '<polyline points="15 18 9 12 15 6"/>', fwd: '<polyline points="9 18 15 12 9 6"/>',
-    reload: '<path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 9 15 9"/>',
-    home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>' };
+  var ICON = { globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.6 2.3 3.8 5.2 3.8 8.5s-1.2 6.2-3.8 8.5c-2.6-2.3-3.8-5.2-3.8-8.5s1.2-6.2 3.8-8.5z"/>',
+    back: '<path d="M14 6.5 8.5 12l5.5 5.5"/>', fwd: '<path d="M10 6.5 15.5 12 10 17.5"/>',
+    reload: '<path d="M19.5 12A7.5 7.5 0 1 1 16.8 6.3"/><path d="M16.5 3.1 16.8 6.3 13.6 6.5"/>',
+    home: '<path d="M3.5 11 12 4l8.5 7"/><path d="M5.5 9.5v10h13v-10"/><path d="M10 19.5v-5h4v5"/>' };
   function btn(id, title, svg, before){
     var b = document.createElement('button'); b.className = 'mux-preview-btn'; b.id = id; b.title = title; b.type = 'button';
     b.setAttribute('aria-label', title);
@@ -15134,24 +15259,31 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   .mux-rail-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--border); background: var(--bg-input);
     color: var(--text); border-radius: var(--radius, 6px); padding: 6px 10px; font: inherit; font-size: calc(12.5px * var(--ui-font-scale, 1)); cursor: pointer; }
   .mux-rail-btn:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+  /* The rail's primary action ("+ New") reads as the accent button, like Send. */
+  .mux-rail-btn.primary { background: var(--accent); color: var(--accent-fg, var(--bg)); border-color: transparent; font-weight: 600; }
+  .mux-rail-btn.primary:hover { background: color-mix(in srgb, var(--accent) 85%, var(--text)); }
   .mux-rail-btn.ghost { border-color: transparent; background: none; color: var(--muted); padding: 4px 6px; }
   .mux-rail-btn.ghost:hover { color: var(--text); background: rgba(var(--mux-tint-rgb), .06); }
-  .mux-rail-search { margin: 0 12px 10px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius, 6px); background: var(--mux-inset-bg);
-    color: var(--text); font: inherit; font-size: calc(12.5px * var(--ui-font-scale, 1)); }
-  .mux-rail-list { flex: 1; overflow-y: auto; padding: 0 6px 12px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+  .mux-rail-search { margin: 0 8px 10px; padding: 5px 3px 5px 4px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent;
+    color: var(--text); font: inherit; font-size: calc(12.5px * var(--ui-font-scale, 1)); outline: none; }
+  .mux-rail-search::placeholder { color: var(--muted); font-style: italic; }
+  .mux-rail-search:focus { border-color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); }
+  .mux-rail-list { flex: 1; overflow-y: auto; padding: 0 0 12px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
   .mux-rail-list::-webkit-scrollbar { width: 8px; } .mux-rail-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
   .mux-rail-sec { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none; font: inherit; cursor: pointer; text-align: left;
-    padding: 12px 8px 4px; font-size: calc(10.5px * var(--ui-font-scale, 1)); color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
-  .mux-rail-sec .n { margin-left: auto; letter-spacing: 0; opacity: .7; }
-  .mux-rail-sec .c { display: inline-flex; transition: transform .15s; } .mux-rail-sec.shut .c { transform: rotate(-90deg); }
+    padding: 14px 12px 5px; font-size: calc(10.5px * var(--ui-font-scale, 1)); color: var(--muted); letter-spacing: .1em; text-transform: uppercase; }
+  .mux-rail-sec .n { margin-left: auto; letter-spacing: 0; opacity: .7; font-variant-numeric: tabular-nums; }
+  .mux-rail-sec .c { display: inline-flex; opacity: .6; transition: transform .15s; } .mux-rail-sec.shut .c { transform: rotate(-90deg); }
+  .mux-rail-sec .c svg { width: 12px; height: 12px; stroke-width: 1.5; }
   .mux-rail-sec:hover { color: var(--text); }
-  .mux-rail-row { position: relative; border-radius: var(--radius, 6px); }
+  .mux-rail-row { position: relative; }
   .mux-rail-row:hover, .mux-rail-row:focus-within { background: rgba(var(--mux-tint-rgb), .05); }
-  .mux-rail-row.current { background: rgba(var(--accent-rgb), .16); box-shadow: inset 3px 0 0 var(--accent); }
+  /* Current session: a 1px accent hairline inside the row, no filled block. */
+  .mux-rail-row.current { background: rgba(var(--accent-rgb), .07); box-shadow: inset 2px 0 0 var(--accent); }
   .mux-rail-item { display: block; width: 100%; text-align: left; border: 0; background: none; color: var(--text); font: inherit; cursor: pointer;
-    padding: 6px 8px 6px 10px; border-radius: inherit; }
+    padding: var(--mux-row-py) var(--mux-row-px); border-radius: inherit; }
   .mux-rail-item .t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
-    font-size: calc(13px * var(--ui-font-scale, 1)); line-height: 1.35; }
+    font-size: var(--mux-row-text); line-height: 1.35; }
   .mux-rail-item .d { display: flex; gap: 8px; margin-top: 2px; font-size: calc(11px * var(--ui-font-scale, 1)); color: var(--muted); font-variant-numeric: tabular-nums; }
   .mux-rail-acts { position: absolute; top: 4px; right: 4px; display: none; gap: 2px; background: var(--mux-surface-solid); border-radius: var(--radius, 6px); }
   .mux-rail-row:hover .mux-rail-acts, .mux-rail-row:focus-within .mux-rail-acts { display: flex; }
@@ -15293,8 +15425,8 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 (function(){
   var LS = 'muxRail.v1';
   var st = (function(){ try { return JSON.parse(localStorage.getItem(LS) || 'null'); } catch(_) { return null; } })();
-  // First run: open on wide screens (Claude/Codex-style sidebar), closed on narrow ones. Then the user's choice wins.
-  if (!st) st = { open: window.innerWidth >= 1200 };
+  // First run: open on every layout wider than the phone breakpoint (640px), closed on phones. Then the user's choice wins.
+  if (!st) st = { open: !window.matchMedia('(max-width: 640px)').matches };
   function save(){ try { localStorage.setItem(LS, JSON.stringify(st)); } catch(_) {} }
   function apiUrl(p){ return (window.MuxAuth && window.MuxAuth.url) ? window.MuxAuth.url(p) : p; }
   function send(t){ if (typeof window.MuxSend === 'function') window.MuxSend(t); }
@@ -15302,7 +15434,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   // ── Rail ──
   var rail = document.createElement('aside'); rail.className = 'mux-rail'; rail.id = 'muxRail'; rail.setAttribute('aria-label', 'Sessions');
   rail.innerHTML = '<div class="mux-rail-head"><span class="ttl">Sessions</span>' +
-    '<button class="mux-rail-btn" id="muxRailNew" title="Start a new agent session (/agent)">+ New</button>' +
+    '<button class="mux-rail-btn primary" id="muxRailNew" title="Start a new agent session (/agent)">+ New</button>' +
     '<button class="mux-rail-btn ghost" id="muxRailRefresh" title="Refresh" aria-label="Refresh sessions">\u21bb</button>' +
     '<button class="mux-rail-btn ghost" id="muxRailHide" title="Hide sidebar" aria-label="Hide sidebar">\u00ab</button></div>' +
     '<input class="mux-rail-search" id="muxRailSearch" type="search" placeholder="Search sessions" aria-label="Search sessions">' +
@@ -15320,7 +15452,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 
   var toggle = document.createElement('button');
   toggle.className = 'icon-btn mux-rail-toggle'; toggle.id = 'muxRailToggle'; toggle.title = 'Sessions sidebar'; toggle.setAttribute('aria-label', 'Sessions sidebar');
-  toggle.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>';
+  toggle.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14"/><path d="M9.5 5v14"/><path d="M5.5 9h2M5.5 12h2M5.5 15h2"/></svg>';
   var logo = document.querySelector('[data-mux="header"] .header-logo');
   if (logo) logo.parentNode.insertBefore(toggle, logo);
 
@@ -15409,7 +15541,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
       if (!groups[g]) return;
       var shut = !q && !!st.shut[g];
       var h = document.createElement('button'); h.type = 'button'; h.className = 'mux-rail-sec' + (shut ? ' shut' : '');
-      h.innerHTML = '<span class="c"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span><span></span><span class="n"></span>';
+      h.innerHTML = '<span class="c"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 10 12 15.5 17.5 10"/></svg></span><span></span><span class="n"></span>';
       h.children[1].textContent = g; h.children[2].textContent = groups[g].length;
       h.addEventListener('click', function(){ st.shut[g] = !st.shut[g]; save(); render(); });
       list.appendChild(h);
