@@ -1097,6 +1097,13 @@ body.hide-all-pills .event-group { display: none !important; }
 .sub-row .sub-dot.done { border-color: var(--green, #10b981); }
 @keyframes muxRingSpin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { :is(.mux-ring, .sub-row .sub-dot)::after { animation: none; } }
+/* State words beside a ring: small caps, so a state never relies on colour alone (needs you, error, stopped). */
+.mux-state-word { flex: 0 0 auto; text-transform: lowercase; font-variant-caps: all-small-caps; letter-spacing: .06em;
+  font-size: calc(12px * var(--ui-font-scale, 1)); color: var(--muted); white-space: nowrap; }
+.mux-state-word[data-state="ask"] { color: var(--amber, #f59e0b); }
+.mux-state-word[data-state="err"], .mux-state-word[data-state="off"] { color: var(--red, #ef4444); }
+.mux-rail-item .t > .mux-ring { display: inline-block; margin-right: 7px; vertical-align: -1px; }
+.sub-row .sub-status { text-transform: lowercase; font-variant-caps: all-small-caps; letter-spacing: .06em; font-size: calc(12px * var(--ui-font-scale,1)); }
 .sub-row .sub-name { font-weight: 600; color: var(--agent, #a78bfa); white-space: nowrap; }
 .sub-row .sub-status { font-size: calc(10.5px * var(--ui-font-scale,1)); color: var(--muted); white-space: nowrap; }
 .sub-row .sub-row-spacer { flex: 1 1 auto; min-width: 8px; }
@@ -15419,6 +15426,12 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
         var b = document.createElement('button'); b.type = 'button'; b.className = 'mux-rail-item'; b.title = 'Resume ' + s.n; b.dataset.session = s.n;
         var t = document.createElement('span'); t.className = 't'; t.textContent = s.title;
         var d = document.createElement('span'); d.className = 'd';
+        // The live session (the one this page is running) carries Main's ring, and a word when it needs you or failed.
+        if (s.n === current && window.MuxRing) {
+          var ms = document.body.dataset.muxMainState || 'idle';
+          t.insertAdjacentHTML('afterbegin', window.MuxRing.html(ms));
+          if (window.MuxRing.word(ms)) d.insertAdjacentHTML('beforeend', window.MuxRing.word(ms));
+        }
         // Inside Today/Yesterday the group already says the day: show the time only.
         var m = meta.get(s.n), bits = [(s.g === 'Today' || s.g === 'Yesterday') ? s.w.time : (s.w.day ? s.w.day + ', ' + s.w.time : s.w.label)];
         if (m && m.turns) bits.push(m.turns + (m.turns === 1 ? ' message' : ' messages'));
@@ -15442,6 +15455,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
     });
     if (!list.childNodes.length) list.innerHTML = '<div class="mux-rail-sec">' + (items.length ? 'No matches' : 'No sessions yet') + '</div>';
   }
+  window.addEventListener('mux:main-state', function(){ if (current) render(); });
   // Current session from the server-echoed input: /resume <id> marks it, a new session or /qc clears it
   // (a new session's folder shows up on the next refresh).
   window.addEventListener('mux:ws-event', function(e){
@@ -15736,6 +15750,15 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
     font: inherit; font-size: calc(13px * var(--ui-font-scale, 1)); text-align: left; cursor: pointer; padding: 6px 8px; border-radius: inherit; }
   .mux-thr-pick:focus-visible, .mux-thr-stop:focus-visible, .mux-thr-ren:focus-visible, .mux-thr-new:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .mux-thr-pick .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Thread header strip (thread view only): name · agent · state, 28px, ruled off from the transcript. */
+  .mux-thr-head-strip { display: flex; align-items: center; gap: 8px; height: 28px; flex: 0 0 auto; min-width: 0;
+    padding: 0 max(4px, calc((100% - var(--mux-content-max, 100%)) / 2)); border-bottom: 1px solid var(--border); }
+  .mux-thr-head-strip .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text;
+    font-family: var(--font-serif); font-size: calc(14px * var(--ui-font-scale, 1)); font-weight: 600; color: var(--text); }
+  .mux-thr-head-strip :is(.ag, .sep) { flex: 0 0 auto; color: var(--muted); text-transform: lowercase; font-variant-caps: all-small-caps;
+    letter-spacing: .08em; font-size: calc(13px * var(--ui-font-scale, 1)); }
+  .mux-thr-head-strip .mux-thr-name { flex: 0 1 320px; height: 22px; }
+  html:not([data-mux-thread]) .mux-thr-head-strip { display: none; }
   .mux-thr-pick .ag { flex: 0 0 auto; color: var(--muted); font-size: calc(11px * var(--ui-font-scale, 1)); max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Status: the shared working ring (.mux-ring). Rename: pencil on hover/focus (always on touch), inline input. */
   .mux-thr-ren { flex: 0 0 auto; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 6px 4px; line-height: 0; border-radius: var(--radius, 6px); opacity: 0; }
@@ -15786,7 +15809,52 @@ html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-
       e.preventDefault(); e.stopImmediatePropagation();
       try { var P = window.parent; if (P.document.body.classList.contains('mux-rail-open')) P.MuxRail.close(); else P.MuxRail.open(); } catch(_) {}
     }, true);
+    threadHead(window.MuxThread.id);
     return;
+  }
+  // Thread header strip (thread view only): name · agent · state, above the transcript. Double-click renames it.
+  function threadHead(tid){
+    var api = function(p){ return (window.MuxAuth && window.MuxAuth.url) ? window.MuxAuth.url(p) : p; };
+    var bar = document.createElement('div'); bar.className = 'mux-thr-head-strip'; bar.setAttribute('role', 'banner');
+    bar.innerHTML = '<span class="mux-ring" data-ring="idle" aria-hidden="true"></span><span class="nm" title="Double-click to rename">Thread</span>' +
+      '<span class="mux-state-word" hidden></span><span class="sep" aria-hidden="true">\u00b7</span><span class="ag"></span>';
+    var out = document.getElementById('output'); if (!out || !out.parentNode) return;
+    out.parentNode.insertBefore(bar, out);
+    var nm = bar.querySelector('.nm'), ag = bar.querySelector('.ag'), rg = bar.querySelector('.mux-ring'), wd = bar.querySelector('.mux-state-word'), sp = bar.querySelector('.sep');
+    var RING = { busy: 'work', ask: 'ask', err: 'err' }, WORD = { ask: 'needs you', err: 'error' }, st = 'idle', name = '';
+    function set(n, a){ if (bar.querySelector('input')) return; name = n || name || 'Thread'; nm.textContent = name; ag.textContent = a || ''; sp.hidden = !a; document.title = name + ' \u00b7 Mux'; }
+    function paint(){ rg.dataset.ring = RING[st] || 'idle'; wd.hidden = !WORD[st]; wd.textContent = WORD[st] || ''; wd.dataset.state = st; }
+    window.addEventListener('mux:ws-event', function(e){
+      var d = e.detail || {}, t = d.type, s = st;
+      if (t === 'agent_turn_start' || (t === 'user_input' && typeof d.text === 'string' && d.text.trim() && d.text.trim().charAt(0) !== '/')) s = 'busy';
+      else if (t === 'error') s = 'err';
+      else if ((t === 'agent_turn_end' || t === 'prompt') && s !== 'err') s = 'idle';
+      else if (t === 'input_request' || t === 'confirm_request' || t === 'select_request' || t === 'multiselect_request') s = 'ask';
+      if (s !== st) { st = s; paint(); }
+    });
+    // The name: the parent's list pushes it (set); opened on its own, the page asks the server once.
+    fetch(api('/api/threads')).then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
+      var t = d && (d.items || []).filter(function(x){ return x.id === tid; })[0]; if (t && !name) set(t.name || 'Thread', t.agent || '');
+    }).catch(function(){});
+    // Double-click the name to rename (the second click of a pair, as in the list, where a re-render eats dblclick).
+    nm.addEventListener('click', function(e){
+      if (e.detail !== 2 || bar.querySelector('input')) return;
+      var inp = document.createElement('input'); inp.type = 'text'; inp.className = 'mux-thr-name'; inp.maxLength = 80; inp.spellcheck = false;
+      inp.value = name; inp.setAttribute('aria-label', 'Thread name');
+      var orig = inp.value, done = false;
+      function finish(save){
+        if (done) return; done = true; var v = inp.value.replace(/\s+/g, ' ').trim(); inp.replaceWith(nm);
+        if (!save || v === orig) return;
+        fetch(api('/api/threads/' + encodeURIComponent(tid)), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: v }) })
+          .then(function(r){ if (!r.ok) throw 0; try { if (window.parent !== window && window.parent.MuxThreads) window.parent.MuxThreads.reload(); else set(v); } catch(_) { set(v); } })
+          .catch(function(){ if (window.muxToast) window.muxToast('Could not rename the thread.', 'error'); });
+      }
+      inp.addEventListener('keydown', function(e){ if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); } });
+      inp.addEventListener('blur', function(){ finish(true); });
+      nm.replaceWith(inp); inp.focus(); inp.select();
+    });
+    window.MuxThreadHead = { set: set };
+    paint();
   }
   function apiUrl(p){ return (window.MuxAuth && window.MuxAuth.url) ? window.MuxAuth.url(p) : p; }
   function toast(m, t){ if (window.muxToast) window.muxToast(m, t); }
@@ -15838,11 +15906,20 @@ html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-
       else if (t === 'error') s = 'err';
       else if ((t === 'agent_turn_end' || t === 'prompt') && s !== 'err') s = 'idle';
       else if (t === 'input_request' || t === 'confirm_request' || t === 'select_request' || t === 'multiselect_request') s = 'ask';
-      if (s !== state.get(id) || named) { state.set(id, s); render(); }
+      if (s !== state.get(id) || named) {
+        state.set(id, s); render();
+        // Main's state also marks the live row in the sessions list.
+        if (!id) { document.body.dataset.muxMainState = s || 'idle'; window.dispatchEvent(new CustomEvent('mux:main-state', { detail: s || 'idle' })); }
+      }
     });
   }
-  // Ring look per state: idle = plain ring, busy = turning amber arc, ask = solid amber, err/off = red.
+  // Ring look per state: idle = plain ring, busy = turning amber arc, ask = solid amber, err/off = red. The states a
+  // colour alone would carry (ask, error) also get a small-caps word, so state never relies on colour.
   var RING = { busy: 'work', ask: 'ask', err: 'err', off: 'err' };
+  var WORD = { ask: 'needs you', err: 'error', off: 'stopped' };
+  function ringHtml(st){ return '<span class="mux-ring" data-ring="' + (RING[st] || 'idle') + '" aria-hidden="true"></span>'; }
+  function wordHtml(st){ return WORD[st] ? '<span class="mux-state-word" data-state="' + st + '">' + WORD[st] + '</span>' : ''; }
+  window.MuxRing = { html: ringHtml, word: wordHtml };
 
   function show(id){
     active = id;
@@ -15856,7 +15933,7 @@ html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-
   function row(id, name, agent){
     var r = document.createElement('div'); r.className = 'mux-thr-row' + (id === active ? ' on' : ''); r.setAttribute('role', 'listitem');
     r.dataset.thread = id; r.dataset.state = state.get(id) || 'idle';
-    var st = r.dataset.state, ring = '<span class="mux-ring" data-ring="' + (RING[st] || 'idle') + '" aria-hidden="true"></span>';
+    var st = r.dataset.state, ring = ringHtml(st);
     if (editing && editing.id === id) {
       // Renaming: the input replaces the name; re-renders keep the same element (and so its text and focus).
       var ed = document.createElement('div'); ed.className = 'mux-thr-pick mux-thr-editing'; ed.innerHTML = ring;
@@ -15865,9 +15942,9 @@ html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-
     }
     var b = document.createElement('button'); b.type = 'button'; b.className = 'mux-thr-pick';
     b.setAttribute('aria-current', id === active ? 'true' : 'false');
-    b.innerHTML = ring + '<span class="nm"></span><span class="ag"></span>';
-    b.children[1].textContent = name; b.children[2].textContent = agent || '';
-    b.children[1].title = name;
+    b.innerHTML = ring + '<span class="nm"></span>' + wordHtml(st) + '<span class="ag"></span>';
+    b.querySelector('.nm').textContent = name; b.querySelector('.ag').textContent = agent || '';
+    b.querySelector('.nm').title = name;
     b.title = name + (agent ? ' \u00b7 ' + agent : '') + (st === 'busy' ? ' \u00b7 working' : st === 'ask' ? ' \u00b7 waiting for you' : st === 'err' ? ' \u00b7 error' : '');
     b.addEventListener('click', function(){ show(id); });
     r.appendChild(b);
@@ -15891,6 +15968,9 @@ html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-
     // Numbered so threads stay distinct even when their first prompts truncate alike.
     threads.forEach(function(t, i){ listEl.appendChild(row(t.id, (i + 1) + '. ' + title(t), t.agent)); });
     if (editing && editing.el.isConnected && document.activeElement !== editing.el) editing.el.focus();
+    // Each thread frame's header strip shows the same name and agent.
+    threads.forEach(function(t){ var f = frames.get(t.id);
+      try { if (f && f.contentWindow && f.contentWindow.MuxThreadHead) f.contentWindow.MuxThreadHead.set(title(t), t.agent || ''); } catch(_) {} });
     countEl.textContent = max ? threads.length + ' / ' + max : '';
     countEl.title = threads.length + ' of ' + max + ' threads running (serve.threads.max)';
     newBtn.disabled = starting || threads.length >= max;
