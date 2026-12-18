@@ -203,8 +203,9 @@ conversation; real work goes to the lead agent through one `ask_agent` function:
 typed line (marked "spoken"), a busy one gets it as a mid-turn steer, and the agent's answer goes back to the voice
 model as a short summary, and the voice says the gist (the full text stays on screen). A spoken
 request is always plain text for the agent: one that starts with `!` or `/` is passed as "Spoken: ..." and never runs
-as a shell escape or a command. Talking while Mux speaks interrupts it (default `duplex: true`; use headphones, since
-speakers can echo Mux into the mic, or set `duplex: false`). `/speech live` and `/speech dictate` share the microphone, so
+as a shell escape or a command. Talking while Mux speaks interrupts it only where the mic cancels echo: the web UI's
+mic (the browser's echo cancellation) is duplex, the terminal's raw mic is muted while Mux speaks so speakers can never
+make Mux interrupt itself; set `duplex: true` to talk over it in the terminal (use headphones). `/speech live` and `/speech dictate` share the microphone, so
 starting one stops the other.
 
 Voice control (so Mux can be used without a keyboard): besides `ask_agent` the voice model has `mux_status` (agent,
@@ -285,13 +286,13 @@ a whisper server, Kokoro-FastAPI, a Piper server, llama.cpp, Ollama) and hosted 
 
 Measured on a desktop GPU with CPU-only speaches (faster-distil-whisper small + Kokoro) and a local 35B MoE narrator,
 with `endOfTurnMs` 600 (the default 1200 adds about 0.6 s): about 2.3 s from the end of speech to the request reaching the agent, about 1.9 s from the agent's answer to the
-first spoken audio. With the terminal on speakers there is no echo cancellation: use headphones or `duplex: false`.
+first spoken audio. The terminal mic has no echo cancellation, so it is half-duplex by default; with headphones set `duplex: true`.
 
 Audio: Windows (NAudio) and Linux (`arecord`/`aplay` from alsa-utils); macOS is not supported in the terminal yet.
 Optional; absent = defaults.
 
 ```json
-"speech": { "backend": "realtime", "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "endpoint": "", "apiKeyEnvVar": "", "headers": {}, "duplex": true, "blockedCommands": [], "progressUpdates": true, "confirmBeforeSend": false, "turnDetection": "semantic", "eagerness": "medium", "noiseReduction": "near_field", "transcribeModel": "gpt-4o-mini-transcribe", "maxReplyTokens": 1500, "reasoning": "low" }
+"speech": { "backend": "realtime", "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "endpoint": "", "apiKeyEnvVar": "", "headers": {}, "blockedCommands": [], "progressUpdates": true, "confirmBeforeSend": false, "turnDetection": "semantic", "eagerness": "medium", "noiseReduction": "near_field", "transcribeModel": "gpt-4o-mini-transcribe", "maxReplyTokens": 1500, "reasoning": "low" }
 ```
 
 | Key | Default | Meaning |
@@ -304,7 +305,7 @@ Optional; absent = defaults.
 | `endpoint` | `""` | Direct realtime endpoint; wins over `provider`, so voice needs no chat provider (e.g. `https://api.openai.com/v1`, or `http://127.0.0.1:8080/v1` for a local `llama-server` or speaches). Becomes `ws(s)://<endpoint>/realtime?model=<model>`. |
 | `apiKeyEnvVar` | `""` | Environment variable with the bearer key for `endpoint`. Empty = no key (local servers). |
 | `headers` | `{}` | Extra headers for `endpoint` (`${ENV}` expanded), e.g. `{"api-key": "${AZURE_KEY}"}`. |
-| `duplex` | `true` | True = the mic stays open while Mux speaks, so talking interrupts it (best with headphones; speakers can echo Mux back into the mic). False = the mic is muted while Mux speaks (no echo, no interrupting). |
+| `duplex` | absent (auto) | Whether the mic stays open while Mux speaks, so talking interrupts it. Absent = only where echo cancellation is on: the web UI (when the browser applies it to the mic) is duplex, the terminal's raw mic is half-duplex. `true` = always duplex (use headphones on the terminal; speakers echo Mux back into the mic). `false` = always muted while Mux speaks. |
 | `blockedCommands` | `[]` | Slash commands the voice model may not run (e.g. `["/clear"]`). Empty = every command is allowed by voice; ones that end the session or drop its history (`/qc`, `/qm`, `/exit`, `/wipe`, `/undo`, `/detach`) still need the user's spoken yes, and the voice never answers `[security]`, `[consent]` or `[approve]` prompts (a share guest joining, trusting an extension): the user answers those on screen. `!` shell escapes are never run by voice. |
 | `progressUpdates` | `true` | Mux tells the voice model about milestones (a question on screen, a failed task) so it speaks up unasked, after you and it have finished talking. Work in progress and typed tasks that finish fine only update what it knows (no forced reply): ask "how did that go?". False = it speaks only when spoken to. |
 | `confirmBeforeSend` | `false` | True = before a spoken request goes to the agent, the voice asks "Ready to send, or anything to add?". False (default since v0.16.0) = requests are sent as soon as they are heard. Only agent requests are held. |

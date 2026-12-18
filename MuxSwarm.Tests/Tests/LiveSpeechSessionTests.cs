@@ -259,10 +259,10 @@ public class LiveSpeechSessionTests
     }
 
     [Fact]
-    public async Task Default_IsDuplex_SoMicReachesTheProviderWhileMuxSpeaks()
+    public async Task Default_WithEchoCancellation_IsDuplex_SoMicReachesTheProviderWhileMuxSpeaks()
     {
-        // Barge-in needs the provider to hear the user while playback runs; the default config must allow it.
-        await using var r = await Rig.StartAsync(duplex: new SpeechConfig().Duplex);
+        // Barge-in needs the provider to hear the user while playback runs; with echo cancellation the default allows it.
+        await using var r = await Rig.StartAsync(duplex: new SpeechConfig().DuplexFor(echoCancelled: true));
         r.Speaker.Playing = true;
         r.Live.OnMicPcm(new byte[480], 480);
         r.Server.Expect("input_audio_buffer.append");

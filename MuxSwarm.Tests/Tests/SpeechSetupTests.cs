@@ -105,7 +105,7 @@ public sealed class SpeechSetupTests : IDisposable
         Assert.Equal(SpeechSetup.TtsModel, saved.Local.TtsModel);
         Assert.Equal("en", saved.Local.Language);
         Assert.Equal("", saved.Local.NarratorModel);                   // current model
-        Assert.False(saved.Duplex);                                    // the user's other speech keys survive
+        Assert.Equal(false, saved.Duplex);                                    // the user's other speech keys survive
         Assert.Equal(["/clear"], saved.BlockedCommands);
         Assert.Equal("", current.Local.SttEndpoint);                   // the live config is not touched until saved
         Assert.Contains("Your current model (claude-test)", ui.Options[1][0]);
