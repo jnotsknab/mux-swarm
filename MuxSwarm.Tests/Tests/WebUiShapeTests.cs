@@ -4,7 +4,7 @@ using Xunit;
 namespace MuxSwarm.Tests.Tests;
 
 /// <summary>
-/// Gazette shapes: status rows are hairline-ruled lines (not filled capsules), chips and labels are squared,
+/// Gazette shapes: status rows are centred lines (no capsule, no side rule; DEBUG hidden by default), chips and labels are squared,
 /// and the only fully rounded shapes left are intentional ones (switch and slider tracks, circles).
 /// </summary>
 public class WebUiShapeTests
@@ -18,24 +18,60 @@ public class WebUiShapeTests
         throw new DirectoryNotFoundException("MuxSwarm.csproj not found above the test output");
     }
 
-    [Fact]
-    public void StatusRows_AreHairlineLines_NotCapsules()
+    /// <summary>The status line rule block (layer mux.strong): the centred, rule-less look every level shares.</summary>
+    private static string StatusLineRule()
     {
-        Assert.DoesNotContain(".event-debug { border-radius: 999px;", Html);
-        Assert.Contains("border-left: 1px solid var(--mux-status-ink, var(--border)); border-radius: 0;", Html);
+        const string sel = ":is(.event-success, .event-warning, .event-error, .event-info, .event-debug) {";
+        var i = Html.IndexOf("\n" + sel, StringComparison.Ordinal);
+        Assert.True(i >= 0, "status line rule not found");
+        return Html[i..Html.IndexOf('}', i)];
+    }
+
+    [Fact]
+    public void StatusLines_AreCentred_WithoutACapsuleOrSideRule()
+    {
+        var rule = StatusLineRule();
+        Assert.Contains("margin-inline: auto;", rule);
+        Assert.Contains("text-align: center;", rule);
+        Assert.Contains("max-width: min(72ch, 100%);", rule);
+        Assert.Contains("border: 0;", rule);
+        Assert.Contains("border-radius: 0;", rule);
+        Assert.Contains("background: transparent;", rule);
         Assert.Contains(".event-error   { --mux-status-ink: var(--red); }", Html);
         Assert.Contains("else if (el.classList.contains('event-error'))   tagLabel = 'ERROR';", Html); // the word stays (not color alone)
     }
 
     [Fact]
-    public void StatusStyleSetting_NoLongerSaysPill_AndAnOldPillValueStillLoads()
+    public void StatusLines_HaveNoLeftRule_AndNoStyleVariant()
     {
-        Assert.Contains("statusStyle: 'line',", Html);
-        Assert.Contains("segRow('statusStyle', 'Status line style',", Html);
-        Assert.Contains("[{label:'Line', value:'line'}, {label:'Compact', value:'compact'}]", Html);
-        Assert.Contains("if (s.statusStyle === 'pill' || !['line', 'compact'].includes(s.statusStyle)) s.statusStyle = 'line';", Html);
+        Assert.DoesNotContain("border-left: 1px solid var(--mux-status-ink", Html);
+        Assert.DoesNotContain("status-style-compact", Html);
+        Assert.DoesNotContain("segRow('statusStyle'", Html);
+        // DONE rows are no longer forced into a left-aligned flex row.
+        Assert.DoesNotContain(".event-success:has(> .pill-tag) {", Html);
+        // An older saved style value is dropped on load and on settings import.
+        Assert.Contains("delete s.statusStyle;", Html);
         Assert.Contains("section('Status lines & Cards', [", Html);
         Assert.DoesNotContain("section('Pills & Cards'", Html);
+    }
+
+    [Fact]
+    public void DebugLines_AreHiddenByDefault_UntilTheSettingIsOn()
+    {
+        Assert.Contains("showDebugLines: false,", Html);
+        Assert.Contains("toggleRow('showDebugLines', 'Show debug lines',", Html);
+        Assert.Contains("b.classList.toggle('show-debug-lines',       !!state.showDebugLines);", Html);
+        // Dropped at the source when off, and hidden by CSS for rows already rendered.
+        Assert.Contains("else if (!document.body.classList.contains('show-debug-lines')) return;", Html);
+        Assert.Contains("body:not(.show-debug-lines) .event-debug:not(.mux-debug-keep) { display: none !important; }", Html);
+    }
+
+    [Fact]
+    public void WarningsAndErrors_SurviveEveryHideSetting()
+    {
+        Assert.Contains("body.hide-all-pills .event.no-default-icon:not(.event-warning):not(.event-error),", Html);
+        Assert.Contains("body.hide-task-status-pills .event.no-default-icon:not(.event-warning):not(.event-error) { display: none !important; }", Html);
+        Assert.DoesNotContain("body.hide-all-pills .event.no-default-icon,", Html);
     }
 
     [Fact]

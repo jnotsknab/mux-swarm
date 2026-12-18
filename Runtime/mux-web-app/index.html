@@ -5006,7 +5006,16 @@ const icons = {
     // Errors and warnings always show; so does everything answering the user's own /command.
     const _keep = _cmdReplyWindow || (node.classList && (node.classList.contains('event-error') || node.classList.contains('event-warning')));
     if (/Ready for next input/i.test(_txt)) _cmdReplyWindow = false;
-    if (_keep || isImportantPill(_txt)) {
+    // DEBUG lines are hidden unless 'Show debug lines' is on. A reply to the user's own /command
+    // and the important rows (token usage etc.) still show; the CSS rule keeps a mid-session toggle in step.
+    let _debugOptIn = false;
+    if (node.classList && node.classList.contains('event-debug')) {
+      if (_cmdReplyWindow || isImportantPill(_txt)) node.classList.add('mux-debug-keep');
+      else if (!document.body.classList.contains('show-debug-lines')) return;
+      // Opted in: show them even while 'Hide status updates' drops the other chatter.
+      else _debugOptIn = document.body.classList.contains('hide-status-updates');
+    }
+    if (_keep || _debugOptIn || isImportantPill(_txt)) {
       breakPillGroup();
       output.appendChild(node);
       decorateCollapsibles(node);
@@ -9347,7 +9356,8 @@ const icons = {
   /* The old standalone .delegation card no longer exists; sub-agent delegations now
      render in the roster. Point this toggle at the live roster so it does something. */
   body.hide-sub-roster .sub-roster { display: none !important; }
-  body.hide-task-status-pills .event.no-default-icon { display: none !important; }
+  body.hide-task-status-pills .event.no-default-icon:not(.event-warning):not(.event-error) { display: none !important; }
+  body:not(.show-debug-lines) .event-debug:not(.mux-debug-keep) { display: none !important; }
   /* Master suppression for the coalesced status-update clusters. Covers rows
      already in the DOM when the setting is toggled on mid-session; new pills
      are dropped at the source in appendPill(). */
@@ -9357,7 +9367,7 @@ const icons = {
   body.hide-all-pills .mux-compact-row,
   body.hide-all-pills .task-complete,
   body.hide-all-pills .delegation,
-  body.hide-all-pills .event.no-default-icon,
+  body.hide-all-pills .event.no-default-icon:not(.event-warning):not(.event-error),
   body.hide-all-pills .sub-roster { display: none !important; }
   body.hide-timestamps .msg-time { display: none !important; }
   body.hide-agent-badge .agent-badge { display: none !important; }
@@ -9557,8 +9567,7 @@ const icons = {
      summary to stack vertically like the session/token pills, regardless
      of any inline-flow parent (e.g. markdown <p> wrappers). */
   .mux-compacting-status,
-  .mux-compacting-status + .event,
-  .event-success:has(> .pill-tag) {
+  .mux-compacting-status + .event {
     display: flex !important;
   }
   .mux-compacting-status {
@@ -9714,25 +9723,24 @@ const icons = {
 @layer mux.strong {
 .mux-token-badge::before, .mux-token-badge::after, .mux-compact-row::before, .mux-compact-row::after, .mux-save-banner::before, .mux-save-banner::after { content: none; display: none; }
 .event-success, .event-warning, .event-error, .event-info, .event-debug { border-radius: 0; padding: 3px 10px 3px 8px; display: inline-flex; align-items: center; gap: 6px; font-size: calc(11px * var(--ui-font-scale, 1)); line-height: 1.2; width: fit-content; max-width: 90%; }
-/* Status lines (default `line` style): no filled capsule. A hairline left rule in the level's color, a
-   small-caps level word in that color, plain message text. The word stays, so level never relies on color. */
-body:not(.status-style-compact) :is(.event-success, .event-warning, .event-error, .event-info, .event-debug) {
-  background: transparent; border: 0; border-left: 1px solid var(--mux-status-ink, var(--border)); border-radius: 0;
-  padding: 2px 10px 2px 10px; color: var(--text);
+/* Status lines: centred in the transcript column; no capsule, no side rule. The small-caps level word in the
+   level's color, then the plain message; long lines wrap centred. The word stays, so level never relies on color. */
+:is(.event-success, .event-warning, .event-error, .event-info, .event-debug) {
+  display: block; width: auto; max-width: min(72ch, 100%); margin-inline: auto; text-align: center; justify-content: center;
+  background: transparent; border: 0; border-radius: 0; padding: 2px 0; color: var(--text); line-height: 1.45; overflow-wrap: anywhere;
 }
 .event-success { --mux-status-ink: var(--green); }
 .event-warning { --mux-status-ink: var(--amber); }
 .event-error   { --mux-status-ink: var(--red); }
 .event-info, .event-debug { --mux-status-ink: var(--muted); }
-body:not(.status-style-compact) :is(.event-success, .event-warning, .event-error, .event-info, .event-debug) > .pill-tag {
+:is(.event-success, .event-warning, .event-error, .event-info, .event-debug) > .pill-tag {
+  display: inline; margin-right: 0.6em; vertical-align: baseline;
   background: transparent; padding: 0; border-radius: 0; color: var(--mux-status-ink, var(--muted)); opacity: 1;
   text-transform: lowercase; font-variant-caps: all-small-caps; font-size: calc(12px * var(--ui-font-scale, 1)); letter-spacing: 0.08em;
 }
-body:not(.status-style-compact) .event-debug { color: var(--muted); }
-/* `compact` status style: the earlier tinted tag + filled row, with squared corners. */
-body.status-style-compact :is(.event-success, .event-warning, .event-error, .event-info, .event-debug) { border-radius: 3px; }
+:is(.event-success, .event-warning, .event-error, .event-info, .event-debug) svg { vertical-align: -2px; }
+.event-debug { color: var(--muted); }
 .event-success::after, .event-warning::after, .event-error::after, .event-info::after, .event-debug::after { content: none; display: none; }
-.event-success, .event-warning, .event-error, .event-info, .event-debug { padding-left: 8px; }
 .agent-badge { background: transparent; border: none; color: var(--accent, #a78bfa); font-size: calc(10px * var(--ui-font-scale, 1)); font-weight: 700; padding: 0; letter-spacing: 0.08em; box-shadow: none; text-transform: uppercase; line-height: 1.2; }
 .mux-token-badge, .mux-compact-row { padding: 3px 10px 3px 8px; gap: 6px; }
 }
@@ -9782,7 +9790,7 @@ body.status-style-compact :is(.event-success, .event-warning, .event-error, .eve
     composerOpacity: 0.62,
     collapseCardsByDefault: true,
     collapseThreshold: 200,
-    statusStyle: 'line',
+    showDebugLines: false,
     hideAllPills: false,
     hideCompactingPills: true,
     hideTaskCompletePills: false,
@@ -9811,9 +9819,9 @@ body.status-style-compact :is(.event-success, .event-warning, .event-error, .eve
     flowsAutoActivity: true,
     fileChips: true
   };
-  // Status lines used to render as filled capsules ('pill'); a saved 'pill' look maps to the line style.
+  // Status lines have one look; a saved status line style from an earlier build ('pill', 'line' or 'compact') is dropped.
   function migrateState(s){
-    if (s.statusStyle === 'pill' || !['line', 'compact'].includes(s.statusStyle)) s.statusStyle = 'line';
+    delete s.statusStyle;
     return s;
   }
   function loadState(){
@@ -9880,7 +9888,7 @@ body.status-style-compact :is(.event-success, .event-warning, .event-error, .eve
     b.dataset.collapseThreshold = String(state.collapseThreshold || 200);
     b.classList.toggle('hide-compacting-pills', !!state.hideCompactingPills);
     b.classList.toggle('hide-all-pills',         !!state.hideAllPills);
-    b.classList.toggle('status-style-compact',   state.statusStyle === 'compact');
+    b.classList.toggle('show-debug-lines',       !!state.showDebugLines);
     b.classList.toggle('hide-task-complete-pills', !!state.hideTaskCompletePills);
     b.classList.toggle('no-glass', !!state.noGlass);
     b.classList.toggle('hide-sub-roster',        !!state.hideSubRoster);
@@ -10159,11 +10167,10 @@ body.status-style-compact :is(.event-success, .event-warning, .event-error, .eve
         'Disable the backdrop-blur glassmorphism on the header, sidebar, composer, palettes and panels for a flatter, cleaner look.'),
     ]);
     section('Status lines & Cards', [
-      segRow('statusStyle', 'Status line style',
-        [{label:'Line', value:'line'}, {label:'Compact', value:'compact'}],
-        'Line: a hairline rule and a small-caps level word in the level color. Compact: a tinted tag on a filled row.'),
+      toggleRow('showDebugLines', 'Show debug lines',
+        'Show DEBUG status lines in the transcript. Off by default; replies to a /command you send always show.'),
       toggleRow('hideAllPills', 'Hide all status lines & cards',
-        'Master switch: hide every status line and card (tokens, saved, compacting, completions, status rows, and the sub-agent roster).'),
+        'Master switch: hide every status line and card (tokens, saved, compacting, completions, status rows, and the sub-agent roster). Errors and warnings always show.'),
       toggleRow('hideCompactingPills',   'Hide compacting status',
         'Suppress the "Compacting / Compacted <Agent>" status lines.'),
       toggleRow('hideTaskCompletePills', 'Hide task-complete cards',

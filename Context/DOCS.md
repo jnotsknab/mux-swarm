@@ -1889,9 +1889,11 @@ earlier name of Gazette) still loads as Gazette.
 
 **Hide status updates** (Settings, on by default) hides background status chatter (success, info, debug and step rows).
 Errors and warnings always show, and every reply to a `/command` you type shows until the next prompt.
-**Status line style** (Settings > Status lines & Cards): `line` (default) draws each status row as a hairline rule plus a
-small-caps level word (DONE / INFO / WARN / ERROR / DEBUG) in the level colour; `compact` keeps the tinted tag on a filled
-row. A saved `pill` value from older builds loads as `line`.
+**Status lines** are centred in the transcript column (readable width about 72ch; long lines wrap centred): a small-caps
+level word (DONE / INFO / WARN / ERROR / DEBUG) in the level colour, then the message. No capsule and no side rule.
+**DEBUG lines are hidden by default** in the web UI and desktop app; turn on **Show debug lines** (Settings > Status lines &
+Cards) to see them. Warnings and errors always show, even with the hide settings on. The earlier "Status line style"
+setting is gone: a saved `line`, `compact` or `pill` value is ignored.
 
 **Hooks** (stable contract; class names are not): `data-mux="header | header-actions | transcript |
 msg-user | msg-agent | prose | tool | event | thinking | composer | composer-input | composer-actions |
