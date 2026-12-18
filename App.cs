@@ -1274,9 +1274,6 @@ internal class App
                 case "/delimiter":
                     CliCmdUtils.HandleMultiDelimiterToggle();
                     break;
-                case var vc when vc == "/voice" || vc.StartsWith("/voice ", StringComparison.Ordinal):
-                    CliCmdUtils.HandleVoice(vc);
-                    break;
                 case var pp when Engine.Puppet.PuppetCommand.Matches(pp):
                     MuxConsole.WriteInfo(Engine.Puppet.PuppetCommand.Run(pp, Config));
                     break;

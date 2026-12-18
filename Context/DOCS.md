@@ -277,27 +277,112 @@ typed line (marked "spoken"), a busy one gets it as a mid-turn steer, and the ag
 model, which says the gist (answers over 4000 characters are cut for speech; the full text stays on screen). A spoken
 request is always plain text for the agent: one that starts with `!` or `/` is passed as "Spoken: ..." and never runs
 as a shell escape or a command. Talking while Mux speaks interrupts it (default `duplex: true`; use headphones, since
-speakers can echo Mux into the mic, or set `duplex: false`). `/speech live` and `/voice` share the microphone, so
+speakers can echo Mux into the mic, or set `duplex: false`). `/speech live` and `/speech dictate` share the microphone, so
 starting one stops the other.
+
+Voice control (so Mux can be used without a keyboard): besides `ask_agent` the voice model has `mux_status` (agent,
+running task, recent tools, a question waiting on screen, and the text of an open panel), `answer_prompt` (answers any
+on-screen question: an option number or its words, yes/no, several options, free text, or cancel), `steer` (adds to the
+running task), `stop` (like Esc), `run_command` (any slash command, e.g. "start CodeAgent" runs `/agent CodeAgent`;
+session-ending commands need a spoken yes, `blockedCommands` removes commands, `!` shell never) and `panel_keys` (presses
+keys in an open full-screen panel such as the `/resume` or `/history` list, `/setmodel`, `/settings` or `/theme`: arrows,
+enter, escape, `down x3`, `type:words` for a search box, ended by a comma: `type:notes, enter`; keys go one at a time and a call stops as soon as the panel closes or changes, so no keys outlive it; the extensions panels are read-only to the voice), so "open the third session" works by voice. With
+`progressUpdates` on, Mux tells the voice model when a question opens or a task finishes. The voice keeps replies to one
+or two short sentences unless you ask for detail, and knows the common Mux commands. With `confirmBeforeSend` on
+(default), a request for the agent is held while the voice asks "Ready to send, or anything to add?", so a pause
+mid-thought never sends half a request; say "send" (or add more first). Small talk, status, stop and answers to
+on-screen questions are never held. At the main menu (no session) the voice model can start one with `/agent`.
+
+Commands: `/speech local` (local voice), `/speech realtime` (a realtime voice model), `/speech live` (the `backend` in
+your config), `/speech setup` (choose the local stack again), `/speech model` (pick the model, below), `/speech dictate`
+(type by voice: local whisper.cpp writes what you say into the compose field and nothing is spoken back; `auto` sends on
+silence, saying "send" sends in manual mode, `vol <1-10>` sets mic sensitivity; this replaces the old `/voice`),
+`/speech off` (stops voice or dictation), `/speech status`.
+
+`/speech model` lists the models your active provider serves plus, when one is configured, the speech server's own
+(realtime: `speech.endpoint` or `speech.provider`; local: `speech.local.narratorEndpoint`), each labelled with where it
+runs, and saves your pick together with where it runs. With the realtime backend it sets `speech.model` (realtime and
+voice models first); with the local backend it sets the narrator (`speech.local.narratorModel`), leaving out speech and
+embedding models. Picking a model from the active provider clears the configured server (`endpoint`, `apiKeyEnvVar`,
+`headers`, `provider`, or `narratorEndpoint` and `narratorApiKeyEnvVar`), so that model is served by the active
+provider; picking one from the configured server keeps it. `/speech model <id>` sets it directly (also by voice),
+running it wherever it is listed (an id in neither list keeps the current server). If one source cannot be reached the
+other is still listed. It applies when voice next starts. `local` and `realtime`
+pick the backend for this session only; the saved `backend` is what `live` uses. The first `/speech local` without a
+`speech.local` block runs the setup: it offers a read-only scan of the machine (NVIDIA GPU and free memory, RAM, CPU
+threads, Docker, model servers already answering on local ports), recommends a stack (a speech server already running;
+else a GPU speech server with 8 GB+ VRAM and 3 GB free; else a CPU speech server with 8 GB+ RAM; else realtime voice),
+lets you accept it, pick another, or enter your own servers, asks which model narrates (your current model, a local
+chat server it found, or any endpoint), shows a summary and saves the `speech` block. Nothing is installed or started
+by the setup itself.
+
+A speech server Mux runs for you (`speech.local.server`: `speaches-cpu` or `speaches-cuda`, needs Docker) is started by
+`/speech local`: one Docker container `mux-speaches` (models in the volume `mux-speaches-hf`) on the port in
+`sttEndpoint`, downloading the image and models on first use. There is only ever one per machine: if the server already
+answers (started by this or another Mux process), Mux uses it and starts nothing; starting it is serialized across Mux
+processes by a lock file, and a stopped container is restarted rather than recreated. Mux never stops it, since another
+Mux may be using it; `docker stop mux-speaches` stops it, `docker rm mux-speaches` removes it.
+
+Local voice (`"backend": "local"`): instead of a realtime model, Mux runs a cascade it controls: the mic is cut into
+utterances (energy voice detection, `endOfTurnMs` of silence ends a turn), each goes to a speech-to-text server, a
+**narrator** chat model (any model; a small fast one is best) talks with the user and drives the same voice tools, and
+its reply is spoken sentence by sentence by a text-to-speech server as it streams. The narrator, not the agent, produces
+everything spoken, so code and long output are summarized, not read out. Every stage is your choice and only needs the
+standard OpenAI routes (`/audio/transcriptions`, `/audio/speech`, `/chat/completions`), so local servers (speaches,
+a whisper server, Kokoro-FastAPI, a Piper server, llama.cpp, Ollama) and hosted APIs both work.
+
+```json
+"speech": { "backend": "local", "local": {
+  "sttEndpoint": "http://127.0.0.1:8000/v1", "sttModel": "Systran/faster-distil-whisper-small.en", "language": "en",
+  "ttsEndpoint": "http://127.0.0.1:8000/v1", "ttsModel": "speaches-ai/Kokoro-82M-v1.0-ONNX", "ttsVoice": "af_heart",
+  "narratorEndpoint": "http://127.0.0.1:8080/v1", "narratorModel": "my-small-model" } }
+```
+
+| `speech.local` key | Default | Meaning |
+|-----|---------|---------|
+| `server` | `""` | `speaches-cpu` / `speaches-cuda` = Mux runs the speech server (Docker, see above). Empty = you run your own servers. |
+| `sttEndpoint` / `sttModel` / `language` | `""` / `whisper-1` / `""` | Speech-to-text server (`/audio/transcriptions`), model, language hint. Required. |
+| `ttsEndpoint` / `ttsModel` / `ttsVoice` | `""` / `kokoro` / `""` | Text-to-speech server (`/audio/speech`, raw PCM 24 kHz), model, voice (empty = `speech.voice`, else `af_heart`). Required. |
+| `apiKeyEnvVar` | `""` | Bearer key for the speech servers. Empty = none. |
+| `narratorModel` | `""` | Narrator model. Empty = the lead agent's model on the active provider. |
+| `narratorEndpoint` / `narratorApiKeyEnvVar` | `""` | Optional OpenAI-compatible endpoint for the narrator (e.g. a local llama.cpp). Empty = the active provider. |
+| `narratorReasoning` | `"none"` | Narrator reasoning effort (`none`, `low`, `medium`, `high`, `default`). None keeps replies fast; thinking models otherwise add seconds before every reply. |
+| `endOfTurnMs` | `1200` | Silence that ends your turn. Lower = snappier but cuts in on pauses mid-sentence, higher = fewer cut-offs. |
+| `vadThreshold` | `0.012` | Mic speech threshold (normalized RMS); raise it in a noisy room. |
+
+Measured on a desktop GPU with CPU-only speaches (faster-distil-whisper small + Kokoro) and a local 35B MoE narrator,
+with `endOfTurnMs` 600 (the default 1200 adds about 0.6 s): about 2.3 s from the end of speech to the request reaching the agent, about 1.9 s from the agent's answer to the
+first spoken audio. With the terminal on speakers there is no echo cancellation: use headphones or `duplex: false`.
+
 Audio: Windows (NAudio) and Linux (`arecord`/`aplay` from alsa-utils); macOS is not supported in the terminal yet.
 Optional; absent = defaults.
 
 ```json
-"speech": { "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "duplex": true }
+"speech": { "backend": "realtime", "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "endpoint": "", "apiKeyEnvVar": "", "headers": {}, "duplex": true, "blockedCommands": [], "progressUpdates": true, "confirmBeforeSend": true }
 ```
 
 | Key | Default | Meaning |
 |-----|---------|---------|
+| `backend` | `"realtime"` | `realtime` = a realtime speech model over the OpenAI Realtime protocol (below). `local` = speech-to-text + a narrator chat model + text-to-speech, configured in `speech.local` (see Local voice). |
 | `mode` | `"live"` | Mode that `/speech on` starts. `live` = realtime voice model as the front end + the lead agent as the back end. |
 | `model` | `"gpt-realtime-2.1"` | Realtime voice model, sent as `?model=` on the socket: any OpenAI Realtime protocol model (`gpt-realtime-2.1`, `grok-voice-latest`, an Azure deployment name). |
 | `voice` | `""` | Voice name for the provider (`marin`, `eve`, ...). Empty = the provider's default. |
 | `provider` | `""` | `llmProviders[].name` that serves the realtime socket. Empty = the active provider. Its `endpoint` becomes `ws(s)://<endpoint>/realtime?model=<model>`; its key (`apiKeyEnvVar`, sent as a bearer token) and `headers` are reused, so Azure works with `endpoint` `https://<resource>.openai.azure.com/openai/v1` and an `api-key` header. |
+| `endpoint` | `""` | Direct realtime endpoint; wins over `provider`, so voice needs no chat provider (e.g. `https://api.openai.com/v1`, or `http://127.0.0.1:8080/v1` for a local `llama-server` or speaches). Becomes `ws(s)://<endpoint>/realtime?model=<model>`. |
+| `apiKeyEnvVar` | `""` | Environment variable with the bearer key for `endpoint`. Empty = no key (local servers). |
+| `headers` | `{}` | Extra headers for `endpoint` (`${ENV}` expanded), e.g. `{"api-key": "${AZURE_KEY}"}`. |
 | `duplex` | `true` | True = the mic stays open while Mux speaks, so talking interrupts it (best with headphones; speakers can echo Mux back into the mic). False = the mic is muted while Mux speaks (no echo, no interrupting). |
+| `blockedCommands` | `[]` | Slash commands the voice model may not run (e.g. `["/clear"]`). Empty = every command is allowed by voice; ones that end the session or drop its history (`/qc`, `/qm`, `/exit`, `/wipe`, `/undo`, `/detach`) still need the user's spoken yes, and the voice never answers `[security]`, `[consent]` or `[approve]` prompts (a share guest joining, trusting an extension): the user answers those on screen. `!` shell escapes are never run by voice. |
+| `progressUpdates` | `true` | Mux tells the voice model when a question appears on screen or a task finishes, so it can speak up unasked. False = it speaks only when spoken to. |
+| `confirmBeforeSend` | `true` | Before a spoken request goes to the agent, the voice asks "Ready to send, or anything to add?". False = requests are sent as soon as they are heard. Only agent requests are held. |
 
-Providers that speak the OpenAI Realtime protocol: OpenAI (`https://api.openai.com/v1`), the CLIProxyAPI sidecar
-(version 8 or newer with a Codex login; run `/proxy update` if the pinned build has no `/v1/realtime`), xAI
-(`https://api.x.ai/v1`), Azure OpenAI (GA `/openai/v1`). A provider without a realtime endpoint (Anthropic, local
-model servers, older CLIProxyAPI) fails with a message naming these options. The back-end agent can use any model.
+Any server that speaks the OpenAI Realtime protocol works; Mux is not tied to one vendor. Known to work or
+documented as compatible: OpenAI (`https://api.openai.com/v1`), Azure OpenAI (GA `/openai/v1`), xAI
+(`https://api.x.ai/v1`), OpenRouter and LiteLLM (realtime passthrough), local servers such as `llama-server`
+(`/v1/realtime`) and speaches, and the CLIProxyAPI sidecar (version 8 or newer with a Codex login; `/proxy update`).
+A provider without a realtime endpoint fails with a message naming these options. The back-end agent can use any
+model. Internally the voice front end sits behind one backend interface, so further backends plug in without
+changing the session, the tools or the web relay.
 
 ## Self-Update & Lifecycle
 
@@ -1040,9 +1125,12 @@ Flags can be combined. Common stacks:
 /puppet off     Stop Puppet and release the desktop; /puppet status shows mode, area and actions
 /tag <text>     Tag the live session for easy resume/search
 /detach         Park the live session to the background (re-enter with /attach)
-/voice          Local speech-to-text dictation into the compose field (/voice [auto|off|vol <1-10>])
-/speech live    Talk with Mux: a realtime voice model takes the conversation and hands work to the agent (see `speech` config)
-/speech off     Stop realtime voice; /speech status (or bare /speech) shows model, provider and state
+/speech local   Talk with Mux through your own speech-to-text, narrator and text-to-speech (first use runs the setup)
+/speech realtime Talk with Mux through a realtime voice model; /speech live uses the backend in your config
+/speech dictate Type by voice into the compose field, nothing spoken back (/speech dictate [auto|off|vol <1-10>])
+/speech model   Pick the voice model (realtime) or narrator (local) from your provider's models; /speech model <id> sets it
+/speech setup   Choose the local voice stack again (optional hardware scan + recommendation)
+/speech off     Stop voice or dictation; /speech status (or bare /speech) shows backend, model and state
 /unhide <agent> Restore a hidden sub-agent to the viewport (hide via the \ Agent View 'h' key)
 /qc, /qm        Exit the active session
 ```
@@ -2320,7 +2408,7 @@ Combine with `--daemon` for background triggers alongside the web UI. Combine wi
   `{type:"clear"}` (stop playback: the user interrupted) and `{type:"error",message}`. The engine holds the provider
   connection from the `speech` config (no key reaches the browser) and hands requests to the lead agent exactly like
   `/speech live`. One Live socket at a time (`409` otherwise); same `serve.auth` gate as `/api`.
-- `POST /api/voice/transcribe`: raw audio body (`audio/wav`; `webm`/`ogg`/`mpeg` need ffmpeg on PATH, max 25 MB / 5 min) -> `{ text, ms, model }` via the local whisper.cpp assets from `/voice`. Non-speech annotations are filtered and silence returns `""`; `429` when a transcription is already running, `503` when the assets are not installed. Same `serve.auth` gate as `/api`.
+- `POST /api/voice/transcribe`: raw audio body (`audio/wav`; `webm`/`ogg`/`mpeg` need ffmpeg on PATH, max 25 MB / 5 min) -> `{ text, ms, model }` via the local whisper.cpp assets from `/speech dictate`. Non-speech annotations are filtered and silence returns `""`; `429` when a transcription is already running, `503` when the assets are not installed. Same `serve.auth` gate as `/api`.
 
 ### Threads
 

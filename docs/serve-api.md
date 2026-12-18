@@ -123,7 +123,7 @@ curl -X DELETE http://127.0.0.1:6723/api/threads/<id>
 ### `POST /api/voice/transcribe`
 
 Server-side speech-to-text for the web UI and desktop shells, using the same local whisper.cpp
-binary and model as the TUI `/voice` command (`Runtime/whisper/`).
+binary and model as the TUI `/speech dictate` command (`Runtime/whisper/`).
 
 - **Body:** raw audio with `Content-Type` `audio/wav`, `audio/webm`, `audio/ogg`, or `audio/mpeg`.
   Non-WAV input needs `ffmpeg` on `PATH` (converted to 16 kHz mono WAV); without it only WAV is accepted.
@@ -131,7 +131,7 @@ binary and model as the TUI `/voice` command (`Runtime/whisper/`).
 - **Response:** `200 { "text": "Hello from Mux Swarm.", "ms": 548, "model": "ggml-base.en-q5_1" }`.
   Whole-line non-speech annotations (`[BLANK_AUDIO]`, `(air whooshing)`, `[MUSIC]`) are removed and silence returns `""`.
 - **Errors** (`{ "error": "..." }`): `415` unsupported type or undecodable audio, `503` whisper binary or model not
-  installed (run `/voice` once in the TUI to download them; the endpoint never downloads), `504` whisper timed out.
+  installed (run `/speech dictate` once in the TUI to download them; the endpoint never downloads), `504` whisper timed out.
 
 ```bash
 curl -X POST -H "Content-Type: audio/wav" --data-binary @clip.wav http://127.0.0.1:6723/api/voice/transcribe
