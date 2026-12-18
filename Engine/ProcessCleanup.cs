@@ -29,6 +29,16 @@ public sealed class ProcessCleanup : IDisposable
     // ── Shutdown grace period ──
     private static readonly TimeSpan ShutdownGrace = TimeSpan.FromSeconds(5);
 
+    /// <summary>Runs once at the start of <see cref="Shutdown"/> or <see cref="Dispose"/>, before tracked PIDs are killed.</summary>
+    internal static Action? BeforeShutdown;
+
+    /// <summary>Owners that stop their children more carefully than a single-PID kill (whole trees) go first. Once only.</summary>
+    private static void RunBeforeStopHook()
+    {
+        var before = Interlocked.Exchange(ref BeforeShutdown, null);
+        try { before?.Invoke(); } catch (Exception ex) { Debug.WriteLine($"[CLEANUP] before-stop hook failed: {ex.Message}"); }
+    }
+
     /// <summary>
     /// Gets the singleton instance, creating it on first access.
     /// The job object (Windows) is created immediately.
@@ -129,6 +139,8 @@ public sealed class ProcessCleanup : IDisposable
     public void Shutdown()
     {
         if (_disposed) return;
+
+        RunBeforeStopHook();
 
         List<int> pids;
         lock (_pidLock)
@@ -341,6 +353,9 @@ public sealed class ProcessCleanup : IDisposable
     public void Dispose()
     {
         if (_disposed) return;
+        // Before the flag: Shutdown() below returns early once disposed (the /exit path), and thread children
+        // must still be stopped with their whole process tree.
+        RunBeforeStopHook();
         _disposed = true;
 
         // Restore the terminal scroll region if a docked TUI footer was active.
