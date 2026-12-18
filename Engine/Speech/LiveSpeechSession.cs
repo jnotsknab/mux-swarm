@@ -44,8 +44,8 @@ internal interface ILiveAgent
 /// </summary>
 internal sealed class LiveSpeechSession : IAsyncDisposable
 {
-    /// <summary>Longest agent answer handed back to the voice model; the full text stays on screen.</summary>
-    internal const int MaxAnswerChars = 4000;
+    /// <summary>Longest agent-answer summary handed back to the voice model; the full text stays on screen.</summary>
+    internal const int MaxAnswerChars = 600;
     /// <summary>Mic stays muted this long after Mux stops speaking (half-duplex echo tail, <c>duplex: false</c>).</summary>
     internal const int EchoTailMs = 300;
 
@@ -77,7 +77,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
         _onState = onState ?? (_ => { });
         _blocked = options?.BlockedCommands ?? [];
         _progress = options?.ProgressUpdates ?? true;
-        _confirmBeforeSend = options?.ConfirmBeforeSend ?? true;
+        _confirmBeforeSend = options?.ConfirmBeforeSend ?? false;
         _agent.Answered += OnAnswered;
         VoiceBridge.Progress += OnProgress;
     }
@@ -107,41 +107,64 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
         return t.Length > 0 && (t[0] is '!' or '/' || char.IsControl(t[0])) ? "Spoken: " + t : t;
     }
 
-    /// <summary>Instructions for the voice model (also the local narrator's system prompt).</summary>
-    internal static string Instructions(string? agentName, bool confirmBeforeSend = true) =>
+    /// <summary>
+    /// Instructions for the voice model (also the local narrator's system prompt), in short labeled sections as the
+    /// realtime prompting guide recommends: role, who you are talking to, verbosity, preambles, tools, unclear audio, variety.
+    /// </summary>
+    internal static string Instructions(string? agentName, bool confirmBeforeSend = false) =>
+        "# Role\n" +
         "You are the voice of Mux, an AI agent app, talking with the user out loud. The user may not be able to see the screen " +
         "or use a keyboard, so you are their full interface to Mux. " +
         (agentName is null
-            ? "No agent session is open yet; to start one use run_command with /agent (or /agent <name>). "
-            : $"The work is done by the Mux agent \"{agentName}\", which has tools, files, the web and memory. ") +
-        Brevity + " " + Addressee + " " +
-        "For any task or question beyond small talk, call ask_agent with the user's full request. Never answer such requests " +
-        "yourself or claim you did something. " +
+            ? "No agent session is open yet; to start one use run_command with /agent (or /agent <name>)."
+            : $"The work is done by the Mux agent \"{agentName}\", which has tools, files, the web and memory.") + "\n\n" +
+        "# " + Addressee + "\n\n" +
+        "# " + Brevity + "\n\n" +
+        "# Preambles\n" +
+        "Before ask_agent on a real task, say one short line that names the action (\"Checking the build.\", \"Looking at the " +
+        "PR.\"), then call it. No preamble for small talk, status, answers to on-screen questions, or unclear audio. " +
         (confirmBeforeSend
             ? "Before a request goes to the agent, Mux asks the user to confirm: when ask_agent says it is held, ask \"Ready to send, " +
               "or anything to add?\" in those few words; if they add something, call ask_agent again with the whole request; when " +
-              "they say send, yes or go, call it with confirmed true and say only \"On it.\" "
-            : "Say only a few words first, for example \"On it.\" ") +
-        "When ask_agent returns, give the gist in a sentence or two and offer more only if there is more worth hearing. " +
-        "Use mux_status when the user asks what is happening or what is on screen. When a question is waiting on screen, read it " +
-        "and its options in plain words and pass the answer to answer_prompt. Use steer to add to the running task and stop to " +
-        "stop it. Use run_command for Mux commands; for one that ends or clears the session, ask the user to confirm out loud " +
-        "first. When a panel is open (mux_status shows it), read the relevant part and move in it with panel_keys. Messages that " +
-        "start with \"[Mux update\" come from Mux, not the user: mention them briefly only if useful. " + MuxGuide;
+              "they say send, yes or go, call it with confirmed true."
+            : "") + "\n\n" +
+        "# Tools\n" +
+        "- ask_agent (PROACTIVE): every task or question beyond small talk, with the user's full request. Never answer such " +
+        "requests yourself, and only say something was done after ask_agent returns that it was. Its result is JSON: say its " +
+        "\"gist\" in one sentence, add at most one detail, then stop; offer more only when \"more_on_screen\" is true and " +
+        "it is worth hearing.\n" +
+        "- mux_status (PROACTIVE): when the user asks what is happening or what is on screen.\n" +
+        "- answer_prompt: when a question is waiting on screen, read it and its options in plain words, then pass the user's answer.\n" +
+        "- steer (PROACTIVE): add to the running task. stop: stop it.\n" +
+        "- run_command: Mux commands. CONFIRMATION FIRST for one that ends or clears the session: ask out loud, then call with " +
+        "confirmed true.\n" +
+        "- panel_keys: move in an open panel (mux_status shows it); read the relevant part first.\n" +
+        "- wait_for_user: speech that was not for you (see above).\n" +
+        "Messages that start with \"[Mux update\" come from Mux, not the user: mention them only if the user would want to " +
+        "hear it, in one sentence.\n\n" +
+        "# Unclear audio\n" +
+        "Only respond to clear audio. If a request for you was unclear, ask once (\"Sorry, say that again?\") and never ask the " +
+        "same way twice in a row. No tools and no preamble on unclear audio.\n\n" +
+        "# Variety\n" +
+        "Do not repeat the same sentence or opener twice in a row; vary short acknowledgements.\n\n" +
+        "# " + MuxGuide;
 
-    /// <summary>How the voice talks: short by default, longer only on request.</summary>
+    /// <summary>How long the voice talks: one or two sentences by default, details only on request.</summary>
     internal const string Brevity =
-        "Talk like a person on a call: one or two short sentences by default, never more than three unless the user asks for " +
-        "detail. No lists, markdown, code, file paths, URLs, ids or numbers longer than a few digits read out: summarize, and " +
-        "say the details are on screen. Do not repeat what the user said, do not narrate what you are about to do, and skip " +
-        "filler like \"Great question\" or \"Sure thing\".";
+        "Verbosity\n" +
+        "- Direct answers and small talk: one short sentence; two at most.\n" +
+        "- Agent results: one sentence with the outcome, at most one detail, then stop. Details only when the user asks.\n" +
+        "- Never read lists, markdown, code, file paths, URLs, ids or numbers longer than a few digits: summarize, and say " +
+        "the details are on screen.\n" +
+        "- Do not repeat what the user said, do not narrate what you will do beyond the one preamble, and skip filler like " +
+        "\"Great question\" or \"Sure thing\".";
 
     /// <summary>
     /// Who the voice answers: only speech meant for it. Side talk, a call, thinking aloud or background audio get
     /// <c>wait_for_user</c> and silence (the OpenAI realtime prompting guide's no-op pattern).
     /// </summary>
     internal const string Addressee =
-        "Who you are talking to: the user may be talking to someone else, on a call, thinking aloud, or there may be TV or " +
+        "Who you are talking to\nThe user may be talking to someone else, on a call, thinking aloud, or there may be TV or " +
         "background speech. Reply only when the user is clearly talking to you: they say \"Mux\", ask you something, give you " +
         "a task, or follow up on what you just said. Otherwise call wait_for_user and say nothing at all; never say \"I'm here\" " +
         "or \"I didn't catch that\" to speech that was not for you. When unsure whether it was meant for you, stay silent. When " +
@@ -149,7 +172,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
 
     /// <summary>What the voice needs to know about Mux to help (kept short; /help and the agent know the rest).</summary>
     internal const string MuxGuide =
-        "About Mux: it is a terminal app where AI agents work for the user. A session is a conversation with an agent: /agent " +
+        "About Mux\nMux is a terminal app where AI agents work for the user. A session is a conversation with an agent: /agent " +
         "starts one (/agent <name> picks the agent, e.g. CodeAgent), /swarm and /teams run several agents. Earlier sessions: " +
         "/resume opens a list to continue one, /history browses and reads them. /setmodel changes an agent's model, /settings " +
         "opens settings, /status shows the setup, /help lists every command, /plan toggles plan mode (the agent shows a plan " +
@@ -382,17 +405,93 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
         _ = ReplyAsync(callId!, AnswerForVoice(answer, outcome), CancellationToken.None);
     }
 
-    /// <summary>The function result for an agent answer: capped, with a note when cut or when the turn did not finish.</summary>
+    /// <summary>
+    /// The function result for an agent answer: a short JSON summary, never the raw answer, so the voice says the gist
+    /// instead of paraphrasing pages. <c>status</c> (ok, stopped, failed), <c>gist</c> (the first sentence), up to three
+    /// <c>facts</c> (list items or the next sentences), <c>more_on_screen</c> (the full answer has more) and a <c>say</c>
+    /// rule. At most <see cref="MaxAnswerChars"/> characters; the full answer stays on screen.
+    /// </summary>
     internal static string AnswerForVoice(string answer, string outcome)
     {
         if (outcome != "ok")
-            return outcome == "interrupted"
-                ? "The task was stopped before it finished."
-                : $"The task ended without an answer ({outcome}). Details are on screen.";
-        var a = (answer ?? "").Trim();
-        if (a.Length == 0) return "Mux finished but gave no text answer. Details are on screen.";
-        if (a.Length <= MaxAnswerChars) return a;
-        return a[..MaxAnswerChars] + "\n[Answer cut for speech; the full answer is on screen.]";
+            return Shape(outcome == "interrupted" ? "stopped" : "failed",
+                outcome == "interrupted" ? "The task was stopped before it finished." : $"The task ended without an answer ({outcome}).",
+                [], more: outcome != "interrupted");
+        var lines = SpokenLines(answer);
+        // Headings ("## Summary") and lead-ins ("Here is what I found:") are labels, not results: the gist and the prose facts
+        // come from the content lines; labels are a fallback only when there is nothing else.
+        var content = lines.Where(l => !l.StartsWith(HeadingMark, StringComparison.Ordinal) && !IsLeadIn(l)).ToList();
+        if (content.Count == 0) content = lines.Select(l => l.StartsWith(HeadingMark, StringComparison.Ordinal) ? l[HeadingMark.Length..] : l).ToList();
+        if (content.Count == 0) return Shape("ok", "Mux finished but gave no text answer.", [], more: true);
+        var prose = content.Where(l => !l.StartsWith(ItemMark, StringComparison.Ordinal)).SelectMany(Sentences).ToList();
+        var items = content.Where(l => l.StartsWith(ItemMark, StringComparison.Ordinal)).Select(l => l[ItemMark.Length..]).ToList();
+        // The gist is the first prose sentence; an answer that is only a list starts with its first item.
+        string gist = Clip(prose.Count > 0 ? prose[0] : items[0], 220);
+        if (prose.Count == 0) items.RemoveAt(0);
+        // Facts: list items when the answer has a list, else the next sentences.
+        var facts = (items.Count > 0 ? items : prose.Skip(1).ToList()).Select(f => Clip(f, 140)).Where(f => f.Length > 0).Take(3).ToList();
+        int used = gist.Length + facts.Sum(f => f.Length);
+        bool more = lines.Sum(l => l.Length) > used + 20;
+        var json = Shape("ok", gist, facts, more);
+        while (json.Length > MaxAnswerChars && facts.Count > 0) { facts.RemoveAt(facts.Count - 1); json = Shape("ok", gist, facts, more: true); }
+        if (json.Length > MaxAnswerChars) json = Shape("ok", Clip(gist, Math.Max(40, gist.Length - (json.Length - MaxAnswerChars) - 4)), facts, more: true);
+        return json;
+    }
+
+    private const string ItemMark = "\u2022 ", HeadingMark = "\u00a7 ";
+
+    /// <summary>A line that only introduces what follows ("Here's what I found:", "Results:").</summary>
+    private static bool IsLeadIn(string line) => line.TrimEnd().EndsWith(':') && line.Length <= 120;
+
+    /// <summary>Plain JSON for a model: non-ASCII text, quotes and apostrophes stay as they are (not \uXXXX escapes), so the
+    /// cap measures what the model reads in every language.</summary>
+    private static readonly System.Text.Json.JsonSerializerOptions VoiceJson =
+        new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    private static string Shape(string status, string gist, List<string> facts, bool more) =>
+        System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["status"] = status,
+            ["gist"] = gist,
+            ["facts"] = facts,
+            ["more_on_screen"] = more,
+            ["say"] = "One sentence with the gist, at most one fact, then stop. Never read code, paths or lists aloud.",
+        }, VoiceJson);
+
+    /// <summary>The answer as plain spoken lines: code blocks, tables, links and emphasis removed; list items kept as
+    /// "\u2022 text", headings as "\u00a7 text".</summary>
+    internal static List<string> SpokenLines(string? answer)
+    {
+        var res = new List<string>();
+        bool fence = false;
+        foreach (var raw in (answer ?? "").Replace("\r\n", "\n").Split('\n'))
+        {
+            var l = raw.Trim();
+            if (l.StartsWith("```", StringComparison.Ordinal) || l.StartsWith("~~~", StringComparison.Ordinal)) { fence = !fence; continue; }
+            if (fence || l.Length == 0 || l.StartsWith('|') || l.All(c => c is '-' or '=' or '*' or '_' or ' ')) continue;
+            bool item = System.Text.RegularExpressions.Regex.IsMatch(l, @"^([-*+]|\d+[.)])\s+");
+            bool heading = System.Text.RegularExpressions.Regex.IsMatch(l, @"^#{1,6}\s+");
+            l = System.Text.RegularExpressions.Regex.Replace(l, @"^(#{1,6}\s+|>\s*|([-*+]|\d+[.)])\s+)", "");
+            l = System.Text.RegularExpressions.Regex.Replace(l, @"\[([^\]]+)\]\([^)]*\)", "$1");
+            l = l.Replace("**", "").Replace("__", "").Replace("`", "").Trim();
+            if (l.Length > 0) res.Add(item ? ItemMark + l : heading ? HeadingMark + l : l);
+        }
+        return res;
+    }
+
+    private static IEnumerable<string> Sentences(string line)
+    {
+        var l = line.StartsWith(ItemMark, StringComparison.Ordinal) ? line[ItemMark.Length..] : line;
+        // Sentence ends: . ! ? before a capital or digit in any script, and the CJK full stops (no space after them).
+        foreach (var s in System.Text.RegularExpressions.Regex.Split(l, @"(?<=[.!?])\s+(?=[\p{Lu}\p{Lo}0-9])|(?<=[\u3002\uff01\uff1f])"))
+            if (s.Trim().Length > 0) yield return s.Trim();
+    }
+
+    private static string Clip(string s, int max)
+    {
+        if (s.Length <= max) return s;
+        int cut = s.LastIndexOf(' ', max - 1);
+        return s[..(cut > 20 ? cut : max)].TrimEnd(',', ';', ':') + "...";
     }
 
     private async Task ReplyAsync(string callId, string output, CancellationToken ct)

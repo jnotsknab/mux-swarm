@@ -201,7 +201,7 @@ replay (used by messaging bridges, which would otherwise resend old output after
 Realtime voice for `/speech live` (TUI, inside or outside an agent session). A realtime voice model takes the spoken
 conversation; real work goes to the lead agent through one `ask_agent` function: an idle agent gets the request as a
 typed line (marked "spoken"), a busy one gets it as a mid-turn steer, and the agent's answer goes back to the voice
-model, which says the gist (answers over 4000 characters are cut for speech; the full text stays on screen). A spoken
+model as a short summary, and the voice says the gist (the full text stays on screen). A spoken
 request is always plain text for the agent: one that starts with `!` or `/` is passed as "Spoken: ..." and never runs
 as a shell escape or a command. Talking while Mux speaks interrupts it (default `duplex: true`; use headphones, since
 speakers can echo Mux into the mic, or set `duplex: false`). `/speech live` and `/speech dictate` share the microphone, so
@@ -218,9 +218,12 @@ enter, escape, `down x3`, `type:words` for a search box, ended by a comma: `type
 meant for it: for side talk, a call, thinking aloud or background audio it calls `wait_for_user` and stays silent (no
 reply is requested), and when unsure it stays silent; saying "Mux, ..." always counts as addressed. The local narrator
 gets the same tool and rule. The voice keeps replies to one
-or two short sentences unless you ask for detail, and knows the common Mux commands. With `confirmBeforeSend` on
-(default), a request for the agent is held while the voice asks "Ready to send, or anything to add?", so a pause
-mid-thought never sends half a request; say "send" (or add more first). Small talk, status, stop and answers to
+or two short sentences unless you ask for detail, and knows the common Mux commands. The agent's answer reaches the voice
+as a short summary (status, the gist, up to three facts, whether there is more on screen; at most 600 characters), so it
+says the outcome in a sentence and the full answer stays on screen. A spoken request goes to the agent as soon as it is
+heard (default `confirmBeforeSend: false`; semantic turn detection waits through pauses mid-sentence, and anything you add
+while the agent works steers it). With `confirmBeforeSend` on, a request for the agent is held while the voice asks
+"Ready to send, or anything to add?"; say "send" (or add more first). Small talk, status, stop and answers to
 on-screen questions are never held. At the main menu (no session) the voice model can start one with `/agent`.
 
 Commands: `/speech local` (local voice), `/speech realtime` (a realtime voice model), `/speech live` (the `backend` in
@@ -288,7 +291,7 @@ Audio: Windows (NAudio) and Linux (`arecord`/`aplay` from alsa-utils); macOS is 
 Optional; absent = defaults.
 
 ```json
-"speech": { "backend": "realtime", "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "endpoint": "", "apiKeyEnvVar": "", "headers": {}, "duplex": true, "blockedCommands": [], "progressUpdates": true, "confirmBeforeSend": true, "turnDetection": "semantic", "eagerness": "medium", "noiseReduction": "near_field", "transcribeModel": "gpt-4o-mini-transcribe", "maxReplyTokens": 1500, "reasoning": "low" }
+"speech": { "backend": "realtime", "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "endpoint": "", "apiKeyEnvVar": "", "headers": {}, "duplex": true, "blockedCommands": [], "progressUpdates": true, "confirmBeforeSend": false, "turnDetection": "semantic", "eagerness": "medium", "noiseReduction": "near_field", "transcribeModel": "gpt-4o-mini-transcribe", "maxReplyTokens": 1500, "reasoning": "low" }
 ```
 
 | Key | Default | Meaning |
@@ -304,7 +307,7 @@ Optional; absent = defaults.
 | `duplex` | `true` | True = the mic stays open while Mux speaks, so talking interrupts it (best with headphones; speakers can echo Mux back into the mic). False = the mic is muted while Mux speaks (no echo, no interrupting). |
 | `blockedCommands` | `[]` | Slash commands the voice model may not run (e.g. `["/clear"]`). Empty = every command is allowed by voice; ones that end the session or drop its history (`/qc`, `/qm`, `/exit`, `/wipe`, `/undo`, `/detach`) still need the user's spoken yes, and the voice never answers `[security]`, `[consent]` or `[approve]` prompts (a share guest joining, trusting an extension): the user answers those on screen. `!` shell escapes are never run by voice. |
 | `progressUpdates` | `true` | Mux tells the voice model when a question appears on screen or a task finishes, so it can speak up unasked. False = it speaks only when spoken to. |
-| `confirmBeforeSend` | `true` | Before a spoken request goes to the agent, the voice asks "Ready to send, or anything to add?". False = requests are sent as soon as they are heard. Only agent requests are held. |
+| `confirmBeforeSend` | `false` | True = before a spoken request goes to the agent, the voice asks "Ready to send, or anything to add?". False (default since v0.16.0) = requests are sent as soon as they are heard. Only agent requests are held. |
 | `turnDetection` | `"semantic"` | How the realtime model decides you finished. `semantic` judges your words, so a pause mid-sentence ("and then... uhm") does not end the turn; `server` = silence only. |
 | `eagerness` | `"medium"` | Semantic detection only: `low` waits longest for you to go on (up to about 8 s), `medium` about 4 s, `high` about 2 s, `auto` = medium. |
 | `noiseReduction` | `"near_field"` | Input noise reduction before turn detection: `near_field` (headset or laptop mic), `far_field` (a room mic), `off`. |
