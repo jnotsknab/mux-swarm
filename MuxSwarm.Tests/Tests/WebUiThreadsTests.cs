@@ -53,6 +53,19 @@ public class WebUiThreadsTests
     }
 
     [Fact]
+    public void ThreadsList_ReviewFixes_DefaultAgent_ResizeOverFrames_NewSessionLeavesTheThread()
+    {
+        var block = Block("<!-- ===== Threads:", "<!-- ===== /Threads ===== -->");
+        // The default lead is not in /api/agents: the picker offers it and posts no agent.
+        Assert.Contains("def.textContent = 'Default agent';", block);
+        Assert.Contains("body: JSON.stringify(agent ? { agent: agent } : {})", block);
+        // A rail resize drag keeps its pointer events when it crosses into a thread frame.
+        Assert.Contains(".mux-rail.resizing ~ .mux-thr-frame { pointer-events: none; }", block);
+        // "+ New" in the rail acts on Main: switch back to it first.
+        Assert.Contains("e.target.closest('.mux-rail-item, #muxRailNew')", block);
+    }
+
+    [Fact]
     public void ThreadsList_HasNoPillShapes_AndKeyboardFocus()
     {
         var css = Block("<!-- ===== Threads:", "<script>");

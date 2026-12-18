@@ -15755,6 +15755,8 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   body.mux-rail-open .mux-thr-frame { left: var(--mux-rail-width, 300px); width: calc(100vw - var(--mux-rail-width, 300px)); }
   .mux-thr-frame[hidden] { display: none; }
   @media (max-width: 900px) { body.mux-rail-open .mux-thr-frame { left: 0; width: 100vw; } }
+  /* Resizing the rail: the drag must keep its pointer events when it crosses into a thread frame. */
+  .mux-rail.resizing ~ .mux-thr-frame { pointer-events: none; }
   /* Inside a thread frame: the parent owns the rail and the threads list. */
   html[data-mux-thread] #muxRail { display: none !important; }
   html[data-mux-thread] body.mux-rail-open .app { margin-left: 0; }
@@ -15881,13 +15883,17 @@ html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-
     pop.innerHTML = '<div class="mux-thr-msg">Loading agents\u2026</div>'; pop.hidden = false; newBtn.setAttribute('aria-expanded', 'true');
     fetch(apiUrl('/api/agents')).then(function(r){ return r.ok ? r.json() : []; }).then(function(agents){
       pop.innerHTML = '';
+      // The default lead (single agent) is not in the swarm list: offer it first (POST with no agent).
+      var def = document.createElement('button'); def.type = 'button'; def.setAttribute('role', 'menuitem');
+      def.textContent = 'Default agent'; def.title = 'The lead agent new sessions start with';
+      def.addEventListener('click', function(){ closePop(); start(''); });
+      pop.appendChild(def);
       (agents || []).forEach(function(a){
         var b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'menuitem');
         b.textContent = a.name; b.title = a.role || a.name;
         b.addEventListener('click', function(){ closePop(); start(a.name); });
         pop.appendChild(b);
       });
-      if (!pop.children.length) pop.innerHTML = '<div class="mux-thr-msg">No agents configured.</div>';
       var first = pop.querySelector('button'); if (first) first.focus();
     }).catch(function(){ pop.innerHTML = '<div class="mux-thr-msg warn">Could not load agents.</div>'; });
   }
@@ -15901,8 +15907,8 @@ html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-
   });
 
   function start(agent){
-    starting = true; say('Starting a ' + agent + ' thread\u2026'); render();
-    fetch(apiUrl('/api/threads'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: agent }) })
+    starting = true; say(agent ? 'Starting a ' + agent + ' thread\u2026' : 'Starting a thread with the default agent\u2026'); render();
+    fetch(apiUrl('/api/threads'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(agent ? { agent: agent } : {}) })
       .then(function(r){ return r.json().then(function(d){ return { ok: r.ok, d: d }; }); })
       .then(function(res){
         starting = false;
@@ -15924,8 +15930,8 @@ html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-
   }
 
   document.addEventListener('click', function(e){ if (!pop.hidden && !box.contains(e.target)) closePop(); });
-  // Session rows in the rail act on the main session: switch back to it first.
-  rail.addEventListener('click', function(e){ if (active && e.target.closest && e.target.closest('.mux-rail-item')) show(''); }, true);
+  // Session rows and "+ New" in the rail act on the main session: switch back to it first.
+  rail.addEventListener('click', function(e){ if (active && e.target.closest && e.target.closest('.mux-rail-item, #muxRailNew')) show(''); }, true);
   load();
   setInterval(function(){ if (!document.hidden) load(); }, 10000);
   window.MuxThreads = { list: function(){ return threads.slice(); }, show: show, active: function(){ return active; }, reload: load };
