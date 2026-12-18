@@ -164,7 +164,7 @@ public sealed class VoiceTweakTests : IDisposable
         var i = LiveSpeechSession.Instructions("CodeAgent");
         foreach (var cmd in new[] { "/resume", "/history", "/agent", "/setmodel", "/help", "/plan", "/compact", "/qc", "/speech off" })
             Assert.Contains(cmd, i);
-        Assert.Contains("one or two short sentences", i);
+        Assert.Contains("one short sentence; two at most", i);
         Assert.Contains("panel_keys", i);
         Assert.Contains("keep them short", LocalBackend.NarratorNote);
     }
@@ -218,7 +218,7 @@ public sealed class VoiceTweakTests : IDisposable
     public async Task ConfirmBeforeSend_HoldsTheRequest_ThenSendsTheConfirmedOne()
     {
         var be = new Backend(); var agent = new Agent(); var notes = new ConcurrentQueue<string>();
-        await using var live = new LiveSpeechSession(be, new Speaker(), agent, true, notes.Enqueue);   // default config: confirm on
+        await using var live = new LiveSpeechSession(be, new Speaker(), agent, true, notes.Enqueue, options: new SpeechConfig { ConfirmBeforeSend = true });
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var run = live.RunAsync("CodeAgent", null, cts.Token);
         await Until(() => be.Instructions != null);
@@ -258,7 +258,7 @@ public sealed class VoiceTweakTests : IDisposable
 
         // With confirm on, status/stop/panel tools still answer right away (only agent requests are held).
         var be2 = new Backend();
-        await using var live2 = new LiveSpeechSession(be2, new Speaker(), new Agent(), true, _ => { });
+        await using var live2 = new LiveSpeechSession(be2, new Speaker(), new Agent(), true, _ => { }, options: new SpeechConfig { ConfirmBeforeSend = true });
         using var cts2 = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var run2 = live2.RunAsync("CodeAgent", null, cts2.Token);
         await be2.Events.Writer.WriteAsync(new SpeechEvent(SpeechEventKind.ToolCall) { CallId = "s1", Name = RealtimeProtocol.StatusTool, Arguments = "{}" });
@@ -270,10 +270,10 @@ public sealed class VoiceTweakTests : IDisposable
     }
 
     [Fact]
-    public void ConfirmBeforeSend_DefaultsOn_AndRoundTrips()
+    public void ConfirmBeforeSend_DefaultsOff_AndRoundTrips()
     {
-        Assert.True(new SpeechConfig().ConfirmBeforeSend);
-        var cfg = JsonSerializer.Deserialize<SpeechConfig>("""{"confirmBeforeSend":false}""")!;
-        Assert.False(cfg.ConfirmBeforeSend);
+        Assert.False(new SpeechConfig().ConfirmBeforeSend);
+        var cfg = JsonSerializer.Deserialize<SpeechConfig>("""{"confirmBeforeSend":true}""")!;
+        Assert.True(cfg.ConfirmBeforeSend);
     }
 }
