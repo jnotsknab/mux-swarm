@@ -9,6 +9,7 @@ using MuxSwarm.Engine.Speech;
 namespace MuxSwarm.Tests.Tests;
 
 /// <summary>/api/speech/live (web Live mode): browser socket <-> engine <-> realtime provider, with a scripted agent.</summary>
+[Collection("ConsoleState")]   // the live session listens to the process-wide VoiceBridge: notes from parallel tests would land here
 public sealed class SpeechLiveRelayTests : IAsyncLifetime
 {
     private sealed class FakeAgent : ILiveAgent
