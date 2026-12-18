@@ -249,7 +249,7 @@ html, body,
       border-left: 2px solid rgba(var(--agent-rgb), 0.35);
       color: var(--muted);
       font-style: italic;
-      font-size: calc(12.5px * var(--ui-font-scale, 1));
+      font-size: var(--t-sm);
       line-height: var(--ui-line-height, 1.6);
     }
     /* Reasoning is secondary content: keep code/emphasis inside it quiet too. */
@@ -516,7 +516,7 @@ body.header-collapsed .header-toggle svg { transform: rotate(180deg); }
 #statusText {
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  font-size: calc(10px * var(--ui-font-scale, 1));
+  font-size: var(--t-xs);
   font-weight: 600;
 }
 .status-dot.error { background: var(--red); }
@@ -526,7 +526,7 @@ body.header-collapsed .header-toggle svg { transform: rotate(180deg); }
 .icon-btn {
   background: transparent; color: var(--text); opacity: 1; border: 1px solid transparent;
   border-radius: var(--radius); padding: 6px 10px; font-size: calc(16px * var(--ui-font-scale, 1)); cursor: pointer;
-  transition: all 0.2s ease; line-height: 1; display: flex; align-items: center; justify-content: center;
+  transition: background-color .15s, color .15s, border-color .15s, opacity .15s; line-height: 1; display: flex; align-items: center; justify-content: center;
 }
 .icon-btn:hover, .icon-btn.active { color: var(--accent); background: rgba(var(--accent-rgb), 0.12); border-color: rgba(var(--accent-rgb), 0.25); }
 
@@ -576,7 +576,7 @@ body.header-collapsed .header-toggle svg { transform: rotate(180deg); }
   flex: 1 0 auto; min-width: 0; white-space: nowrap; text-align: center;
   background: transparent; color: var(--muted); border: none;
   border-radius: calc(var(--radius) - 2px); padding: 8px 10px; font-family: var(--font-sans); font-size: calc(13px * var(--ui-font-scale, 1));
-  font-weight: 500; cursor: pointer; transition: all 0.2s ease;
+  font-weight: 500; cursor: pointer; transition: background-color .15s, color .15s, box-shadow .15s;
 }
 .sidebar-tab:hover { color: var(--text); background: rgba(var(--accent-rgb), 0.1); }
 .sidebar-tab.active { background: var(--text); color: var(--bg); font-weight: 600; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
@@ -621,7 +621,7 @@ body.header-collapsed .header-toggle svg { transform: rotate(180deg); }
 .file-item .nm { display: flex; min-width: 0; }
 .file-item .nm-a { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-item .nm-b { flex: 0 0 auto; white-space: nowrap; }
-.file-item .size { flex: 0 0 auto; min-width: 8ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-family: var(--font-mono, monospace); font-size: calc(10.5px * var(--ui-font-scale, 1)); }
+.file-item .size { flex: 0 0 auto; min-width: 8ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-family: var(--font-mono, monospace); font-size: var(--t-xs); }
 /* Trailing slot (folder chevron / file download) has one width so sizes line up on every row. */
 .file-item .go, .file-item .dl-btn { flex: 0 0 22px; width: 22px; justify-content: center; }
 .file-item .go { display: flex; color: var(--muted); opacity: 0.45; }
@@ -771,7 +771,7 @@ body.header-collapsed .header-toggle svg { transform: rotate(180deg); }
   /* Chrome-less: plain tracked label, no chip (matches flat stream). */
   background: transparent;
   color: var(--accent);
-  font-size: calc(10px * var(--ui-font-scale, 1));
+  font-size: var(--t-xs);
   font-weight: 700;
   padding: 0;
   border: none;
@@ -865,7 +865,7 @@ body.header-collapsed .header-toggle svg { transform: rotate(180deg); }
 :is(.stream-block, .bubble, .code-block, .mux-md-view) pre::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; border: 2px solid transparent; background-clip: content-box; }
 :is(.stream-block, .bubble, .code-block, .mux-md-view) pre:hover::-webkit-scrollbar-thumb { background: var(--muted); background-clip: content-box; }
 :is(.stream-block, .bubble, .code-block, .mux-md-view) pre::-webkit-scrollbar-button { display: none; }
-.code-block pre code { background: none; border: 0; padding: 0; font-size: calc(12.5px * var(--ui-font-scale, 1)); line-height: 1.55; color: var(--text); }
+.code-block pre code { background: none; border: 0; padding: 0; font-size: var(--t-sm); line-height: 1.55; color: var(--text); }
 .code-copy-btn { position: absolute; top: 6px; right: 6px; background: var(--mux-inset-bg); color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 3px 5px; cursor: pointer; display: inline-flex; align-items: center; opacity: 0; transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease; z-index: 2; }
 .code-block:hover .code-copy-btn, .code-copy-btn:focus { opacity: 1; }
 .code-copy-btn:hover { color: var(--text); background: rgba(var(--accent-rgb), 0.15); border-color: var(--accent); }
@@ -910,27 +910,13 @@ body.header-collapsed .header-toggle svg { transform: rotate(180deg); }
   word-break: break-word;
   line-height: 1.4;
 }
-.thinking-bar .bar {
-  width: 40px; 
-  height: 4px; 
-  background: rgba(var(--mux-tint-rgb), 0.12); 
-  border-radius: 2px; 
-  overflow: hidden; 
-  position: relative;
-}
-.thinking-bar .bar::after {
-  content: ''; position: absolute; left: -40px; top: 0; width: 20px; height: 100%;
-  background: var(--accent); border-radius: 2px;
-  animation: shimmer 1.2s ease-in-out infinite;
-}
-@keyframes shimmer { 0% { left: -20px; } 100% { left: 40px; } }
 
 /* ── Tool calls ── */
 .tool-call {
   display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: calc(12px * var(--ui-font-scale, 1));
   color: var(--muted);
 }
-.tool-call .tool-icon { color: var(--accent); font-size: calc(10px * var(--ui-font-scale, 1)); flex-shrink: 0; }
+.tool-call .tool-icon { color: var(--accent); font-size: var(--t-xs); flex-shrink: 0; }
 .tool-call .tool { color: var(--text); }
 
 .tool-result {
@@ -997,7 +983,7 @@ body.hide-all-pills .event-group { display: none !important; }
   display: none;
   margin: 2px 0 6px 4px; padding: 6px 10px 6px 18px;
   border-left: 1px solid var(--border);
-  font-family: var(--font-mono); font-size: calc(10.5px * var(--ui-font-scale, 1));
+  font-family: var(--font-mono); font-size: var(--t-xs);
   line-height: 1.5; color: var(--muted);
   white-space: pre-wrap; word-break: break-word;
   max-height: 260px; overflow-y: auto;
@@ -1059,14 +1045,14 @@ body.hide-all-pills .event-group { display: none !important; }
 .sub-roster-head:hover { background: rgba(var(--mux-tint-rgb), .03); }
 .sub-roster .sr-chev { display:inline-flex; color: var(--muted); transition: transform .15s ease; }
 .sub-roster.sr-collapsed .sr-chev { transform: rotate(-90deg); }
-.sub-roster .sr-title { font-weight: 600; letter-spacing: .03em; text-transform: uppercase; font-size: calc(10.5px * var(--ui-font-scale,1)); color: var(--muted); }
+.sub-roster .sr-title { font-weight: 600; letter-spacing: .03em; text-transform: uppercase; font-size: var(--t-xs); color: var(--muted); }
 .sub-roster .sr-count {
-  min-width: 18px; text-align: center; font-size: calc(10.5px * var(--ui-font-scale,1));
+  min-width: 18px; text-align: center; font-size: var(--t-xs);
   color: var(--text); background: var(--bg-input, rgba(255,255,255,.06));
   border-radius: 9px; padding: 0 6px; line-height: 1.6;
 }
 .sub-roster .sr-spacer { flex: 1 1 auto; }
-.sub-roster .sr-active { font-size: calc(10.5px * var(--ui-font-scale,1)); color: var(--amber, #f59e0b); }
+.sub-roster .sr-active { font-size: var(--t-xs); color: var(--amber, #f59e0b); }
 .sub-roster.sr-all-done .sr-active { color: var(--green, #10b981); }
 .sub-roster-body { display: flex; flex-direction: column; }
 .sub-roster.sr-collapsed .sub-roster-body { display: none; }
@@ -1086,7 +1072,7 @@ body.hide-all-pills .event-group { display: none !important; }
 .sub-row .sub-dot.done { background: var(--green, #10b981); }
 @keyframes subPulse { 0% { box-shadow: 0 0 0 0 rgba(var(--amber-rgb),.45);} 70% { box-shadow: 0 0 0 5px rgba(var(--amber-rgb),0);} 100% { box-shadow: 0 0 0 0 rgba(var(--amber-rgb),0);} }
 .sub-row .sub-name { font-weight: 600; color: var(--agent, #a78bfa); white-space: nowrap; }
-.sub-row .sub-status { font-size: calc(10.5px * var(--ui-font-scale,1)); color: var(--muted); white-space: nowrap; }
+.sub-row .sub-status { font-size: var(--t-xs); color: var(--muted); white-space: nowrap; }
 .sub-row .sub-row-spacer { flex: 1 1 auto; min-width: 8px; }
 .sub-row .sub-preview {
   color: var(--muted); font-size: calc(11px * var(--ui-font-scale,1));
@@ -1201,8 +1187,8 @@ body.hide-all-pills .event-group { display: none !important; }
 }
 .task-complete .tc-toggle:hover { text-decoration: underline; }
 @media (max-width: 640px) {
-  .task-complete { font-size: calc(11.5px * var(--ui-font-scale, 1)); padding: 8px 10px; border-radius: 8px; }
-  .task-complete .tc-summary { padding-left: 0; font-size: calc(11.5px * var(--ui-font-scale, 1)); }
+  .task-complete { font-size: var(--t-sm); padding: 8px 10px; border-radius: 8px; }
+  .task-complete .tc-summary { padding-left: 0; font-size: var(--t-sm); }
   .task-complete .tc-toggle { margin-left: 0; }
   .task-complete .tc-summary.tc-clamped::after { left: 0; }
 }
@@ -1458,12 +1444,12 @@ body.hide-all-pills .event-group { display: none !important; }
 .skills-grid::-webkit-scrollbar-track { background: transparent; }
 .skills-grid::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; border: 2px solid transparent; background-clip: content-box; }
 .skills-grid:hover::-webkit-scrollbar-thumb { background: var(--muted); background-clip: content-box; }
-.skills-grid .sk-name, .skills-grid .sk-desc { padding: 8px 14px; border-bottom: 1px solid var(--border); font-size: calc(12.5px * var(--ui-font-scale, 1)); line-height: 1.5; }
+.skills-grid .sk-name, .skills-grid .sk-desc { padding: 8px 14px; border-bottom: 1px solid var(--border); font-size: var(--t-sm); line-height: 1.5; }
 .skills-grid .sk-name { color: var(--accent); font-weight: 600; white-space: nowrap; font-family: var(--font-mono); }
 .skills-grid .sk-desc { color: var(--text); word-break: break-word; overflow-wrap: anywhere; }
 .skills-grid > div:nth-last-child(-n+2) { border-bottom: none; }
 .skills-grid > div.row-alt { background: rgba(var(--mux-tint-rgb), 0.015); }
-.skills-empty { padding: 16px; color: var(--muted); font-style: italic; font-size: calc(12.5px * var(--ui-font-scale, 1)); }
+.skills-empty { padding: 16px; color: var(--muted); font-style: italic; font-size: var(--t-sm); }
 
 /* ── Help panel (/help command reference) ── */
 .help-panel { border: 1px solid var(--border); border-radius: 8px; margin: 12px 0; overflow: hidden; background: var(--bg-card); box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
@@ -1473,8 +1459,8 @@ body.hide-all-pills .event-group { display: none !important; }
 .help-section:not(:last-child) { border-bottom: 1px solid var(--border); }
 .help-section-title { padding: 10px 14px 6px; color: var(--accent); font-size: calc(11px * var(--ui-font-scale, 1)); font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
 .help-grid { display: grid; grid-template-columns: minmax(140px, max-content) 1fr; row-gap: 2px; column-gap: 16px; padding: 0 14px; }
-.help-grid .hk-key { color: var(--accent); font-family: var(--font-mono); font-size: calc(12.5px * var(--ui-font-scale, 1)); padding: 4px 0; white-space: nowrap; font-weight: 600; }
-.help-grid .hk-desc { color: var(--text); font-size: calc(12.5px * var(--ui-font-scale, 1)); padding: 4px 0; line-height: 1.5; word-break: break-word; overflow-wrap: anywhere; }
+.help-grid .hk-key { color: var(--accent); font-family: var(--font-mono); font-size: var(--t-sm); padding: 4px 0; white-space: nowrap; font-weight: 600; }
+.help-grid .hk-desc { color: var(--text); font-size: var(--t-sm); padding: 4px 0; line-height: 1.5; word-break: break-word; overflow-wrap: anywhere; }
 .help-pre { padding: 0 14px; }
 .help-pre pre { margin: 4px 0; padding: 8px 12px; background: var(--bg-input); border: 1px solid var(--border); border-radius: 6px; font-family: var(--font-mono); font-size: calc(12px * var(--ui-font-scale, 1)); color: var(--text); white-space: pre-wrap; word-break: break-word; overflow-x: auto; line-height: 1.55; }
 .table-block tr:last-child td { border-bottom: none; }
@@ -1488,7 +1474,7 @@ body.hide-all-pills .event-group { display: none !important; }
 .prompt-block button {
   background: var(--bg-input); color: var(--text); border: 1px solid var(--border);
   border-radius: 6px; padding: 8px 14px; font-family: var(--font-mono); font-size: calc(12px * var(--ui-font-scale, 1));
-  cursor: pointer; margin: 2px 4px 2px 0; transition: all 0.15s; min-height: 36px;
+  cursor: pointer; margin: 2px 4px 2px 0; transition: background-color .15s, color .15s, border-color .15s; min-height: 36px;
 }
 .prompt-block button:hover { background: rgba(var(--accent-rgb), 0.15); color: var(--text); border-color: var(--accent); }
 .prompt-block button:active { transform: scale(0.96); }
@@ -1599,7 +1585,7 @@ body.hide-all-pills .event-group { display: none !important; }
 }
 .mux-confirm-tag {
   display: inline-flex; align-items: center; justify-content: center;
-  font-size: calc(10px * var(--ui-font-scale, 1));
+  font-size: var(--t-xs);
   font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
   padding: 2px 7px; border-radius: 5px;
   background: rgba(var(--amber-rgb), 0.18);
@@ -1634,7 +1620,7 @@ body.hide-all-pills .event-group { display: none !important; }
   border-radius: 6px;
   cursor: pointer;
   font-family: var(--font-sans, ui-sans-serif, system-ui);
-  font-size: calc(11.5px * var(--ui-font-scale, 1));
+  font-size: var(--t-sm);
   font-weight: 500;
   transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
@@ -1680,7 +1666,7 @@ body.hide-all-pills .event-group { display: none !important; }
   font-size: calc(9px * var(--ui-font-scale, 1)); font-weight: 700; color: var(--accent); text-transform: uppercase; flex-shrink: 0;
 }
 .upload-preview .upload-name { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
-.upload-preview .upload-size { color: var(--muted); font-size: calc(10px * var(--ui-font-scale, 1)); }
+.upload-preview .upload-size { color: var(--muted); font-size: var(--t-xs); }
 
 /* ── Input area (detached floating composer, Claude-desktop style) ── */
 :root { --kb-inset: 0px; }
@@ -1764,7 +1750,7 @@ body.hide-all-pills .event-group { display: none !important; }
 }
 .session-menu-head {
   padding: 8px 12px; border-bottom: 1px solid var(--border);
-  color: var(--muted); font-size: calc(10.5px * var(--ui-font-scale, 1));
+  color: var(--muted); font-size: var(--t-xs);
   font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em;
 }
 .session-sec { padding: 6px; border-bottom: 1px solid var(--border); }
@@ -1776,7 +1762,7 @@ body.hide-all-pills .event-group { display: none !important; }
   display: flex; align-items: center; gap: 9px; width: 100%;
   background: transparent; border: none; cursor: pointer; text-align: left;
   padding: 8px 8px; border-radius: 6px; font-family: inherit; color: var(--text);
-  font-size: calc(12.5px * var(--ui-font-scale, 1));
+  font-size: var(--t-sm);
 }
 .session-opt:hover { background: rgba(var(--accent-rgb), 0.12); }
 .session-opt.is-active { background: rgba(var(--accent-rgb), 0.10); }
@@ -1788,7 +1774,7 @@ body.hide-all-pills .event-group { display: none !important; }
 .session-opt .so-body { min-width: 0; flex: 1 1 auto; }
 .session-opt .so-name { display: block; font-weight: 600; }
 .session-opt .so-desc { display: block; color: var(--muted);
-  font-size: calc(10.5px * var(--ui-font-scale, 1)); line-height: 1.35; margin-top: 1px; }
+  font-size: var(--t-xs); line-height: 1.35; margin-top: 1px; }
 /* End-session button (destructive-ish accent). */
 .session-end { display: flex; align-items: center; justify-content: center; gap: 7px;
   width: 100%; padding: 9px; border-radius: 6px; cursor: pointer; font-family: inherit;
@@ -1807,7 +1793,7 @@ body.hide-all-pills .event-group { display: none !important; }
 .session-mod .sm-body { min-width: 0; flex: 1 1 auto; }
 .session-mod .sm-name { display: block; font-weight: 600; }
 .session-mod .sm-desc { display: block; color: var(--muted);
-  font-size: calc(10px * var(--ui-font-scale, 1)); line-height: 1.3; margin-top: 1px; }
+  font-size: var(--t-xs); line-height: 1.3; margin-top: 1px; }
 /* iOS-style switch. */
 .session-mod .sm-sw { width: 30px; height: 17px; border-radius: 999px; flex: 0 0 auto;
   background: rgba(127,127,127,0.35); position: relative; transition: background 0.15s; }
@@ -1818,7 +1804,7 @@ body.hide-all-pills .event-group { display: none !important; }
 .session-mod.is-forced { opacity: 0.6; cursor: default; }
 .session-mod.is-forced:hover { background: transparent; }
 .session-foot { padding: 8px 12px; color: var(--muted);
-  font-size: calc(10px * var(--ui-font-scale, 1)); line-height: 1.4; border-top: 1px solid var(--border); }
+  font-size: var(--t-xs); line-height: 1.4; border-top: 1px solid var(--border); }
 
 /* ── Model selector ── */
 .model-btn {
@@ -1858,7 +1844,7 @@ body.hide-all-pills .event-group { display: none !important; }
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
   color: var(--muted);
-  font-size: calc(10.5px * var(--ui-font-scale, 1));
+  font-size: var(--t-xs);
   font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em;
 }
 .model-menu-loading { padding: 14px; color: var(--muted); font-size: calc(12px * var(--ui-font-scale, 1)); }
@@ -1882,7 +1868,7 @@ body.hide-all-pills .event-group { display: none !important; }
 .model-menu-item .mm-model-btn:hover { background: rgba(var(--accent-rgb), 0.14); }
 .model-menu-item .mm-agent {
   display: block; color: var(--text); font-weight: 600;
-  font-size: calc(12.5px * var(--ui-font-scale, 1));
+  font-size: var(--t-sm);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .model-menu-item.is-active .mm-agent::after {
@@ -1896,7 +1882,7 @@ body.hide-all-pills .event-group { display: none !important; }
 }
 .model-menu .mm-hint {
   padding: 0 12px 8px; color: var(--muted); opacity: 0.75;
-  font-size: calc(10.5px * var(--ui-font-scale, 1));
+  font-size: var(--t-xs);
 }
 /* Model catalog: scrolls inside the menu so a large provider list can't push
    the Apply button off-screen. */
@@ -1918,7 +1904,7 @@ body.hide-all-pills .event-group { display: none !important; }
 .model-menu .mm-model-row {
   display: block; width: 100%; text-align: left; background: transparent;
   border: none; cursor: pointer; color: var(--text);
-  font-family: var(--font-mono); font-size: calc(11.5px * var(--ui-font-scale, 1));
+  font-family: var(--font-mono); font-size: var(--t-sm);
   padding: 6px 8px; border-radius: 4px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
@@ -1953,7 +1939,7 @@ body.hide-all-pills .event-group { display: none !important; }
   background: var(--bg-input); color: var(--text);
   border: 1px solid var(--border); border-radius: 5px;
   padding: 4px 10px; cursor: pointer; font-family: inherit;
-  font-size: calc(11.5px * var(--ui-font-scale, 1));
+  font-size: var(--t-sm);
 }
 .mux-hint-bar button:hover { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.12); }
 .mux-hint-bar .hb-dismiss { background: transparent; border-color: transparent; color: var(--muted); }
@@ -1983,7 +1969,7 @@ body.hide-capability-hints .mux-hint-bar { display: none !important; }
   border-radius: 6px;
   padding: 6px 12px;
   font-family: var(--font-sans, system-ui);
-  font-size: calc(11.5px * var(--ui-font-scale, 1));
+  font-size: var(--t-sm);
   cursor: pointer;
   border: 1px solid var(--border);
   background: transparent;
@@ -1998,7 +1984,7 @@ body.hide-capability-hints .mux-hint-bar { display: none !important; }
 
 /* The composer is tight on phones: the model button keeps its own row. */
 @media (max-width: 640px) {
-  .model-btn { max-width: 120px; font-size: calc(10px * var(--ui-font-scale, 1)); padding: 5px 6px; }
+  .model-btn { max-width: 120px; font-size: var(--t-xs); padding: 5px 6px; }
 }
 /* Reserve space so the last transcript line isn't hidden behind the floating bar */
 .output { padding-bottom: 96px; }
@@ -2076,7 +2062,7 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
     padding: 8px 14px;
   }
   .cmd-item .cmd-name { min-width: 0; white-space: nowrap; }
-  .cmd-item .cmd-desc { flex: none; white-space: normal; font-size: calc(11.5px * var(--ui-font-scale, 1)); opacity: 0.92; }
+  .cmd-item .cmd-desc { flex: none; white-space: normal; font-size: var(--t-sm); opacity: 0.92; }
 }
 
 /* ── Pending attachments strip ── */
@@ -2445,13 +2431,13 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
 .diff-time {
   flex: 0 0 auto;
   color: var(--muted);
-  font-size: calc(10px * var(--ui-font-scale, 1));
+  font-size: var(--t-xs);
   font-variant-numeric: tabular-nums;
 }
 .diff-fname {
   flex: 0 1 auto; min-width: 0;
   font-family: var(--font-mono);
-  font-size: calc(10.5px * var(--ui-font-scale, 1));
+  font-size: var(--t-xs);
   color: var(--muted);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -2480,7 +2466,7 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
 /* Body container: clamp tall content, wrap everything (no horizontal scroll) */
 .diff-body {
   font-family: var(--font-mono);
-  font-size: calc(11.5px * var(--ui-font-scale, 1));
+  font-size: var(--t-sm);
   line-height: 1.55;
   padding: 6px 0;
   overflow: hidden;
@@ -2580,7 +2566,7 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
 .theme-preset-btn {
   background: var(--bg-input); border: 1px solid var(--border); border-radius: 6px;
   padding: 8px 10px; font-size: calc(12px * var(--ui-font-scale, 1)); min-height: 36px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; justify-content: flex-start; color: var(--text); cursor: pointer;
-  display: flex; align-items: center; gap: 8px; transition: all 0.15s;
+  display: flex; align-items: center; gap: 8px; transition: background-color .15s, color .15s, border-color .15s;
 }
 .theme-preset-btn:hover { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.1); }
 .theme-preset-btn.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
@@ -2670,18 +2656,18 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
 .toast.error   { --fg-accent: var(--red); }
 .toast.info    { --fg-accent: var(--accent, #64b4dc); }
 .toast::before { opacity: .5; }
-.toast .toast-time { color: var(--muted); font-size: calc(10px * var(--ui-font-scale, 1));
+.toast .toast-time { color: var(--muted); font-size: var(--t-xs);
   font-family: var(--font-mono, monospace); margin-left: 6px; }
 @keyframes slideInRight { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
 @keyframes fadeOutRight { to { transform: translateX(100%); opacity: 0; } }
 
 /* ── Timestamps ── */
-.msg-time { font-size: calc(10px * var(--ui-font-scale, 1)); color: var(--muted); opacity: 0.3; transition: opacity 0.2s; margin-top: 4px; display: block; }
+.msg-time { font-size: var(--t-xs); color: var(--muted); opacity: 0.3; transition: opacity 0.2s; margin-top: 4px; display: block; }
 .user-msg:hover .msg-time, .agent-turn:hover .msg-time { opacity: 1; }
 
 /* ── Character Counter ── */
 .char-counter {
-  position: absolute; right: 12px; bottom: 12px; font-size: calc(10px * var(--ui-font-scale, 1)); color: var(--muted);
+  position: absolute; right: 12px; bottom: 12px; font-size: var(--t-xs); color: var(--muted);
   background: var(--bg-card); padding: 2px 6px; border-radius: 6px; opacity: 0; transition: opacity 0.2s; pointer-events: none;
 }
 .char-counter.visible { opacity: 1; }
@@ -2908,18 +2894,18 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
       <div class="input-wrapper">
         <div class="attachments-strip" id="attachments"></div>
         <div class="cmd-palette" id="cmdPalette" role="listbox" aria-label="Slash commands"></div>
-        <textarea id="input" data-mux="composer-input" name="main-chat-input" rows="1" placeholder="Type a message or /command..." autofocus></textarea>
+        <textarea id="input" data-mux="composer-input" name="main-chat-input" rows="1" placeholder="Message, / for commands, @ for files" autofocus></textarea>
         <div class="char-counter" id="charCounter">0 / 4000</div>
       </div>
       <div class="btn-group" data-mux="composer-actions">
         <button class="session-btn" id="sessionBtn" type="button" title="Session &amp; mode" aria-haspopup="menu" aria-expanded="false">
           <span class="session-btn-dot" id="sessionBtnDot" aria-hidden="true"></span>
           <span class="session-btn-name" id="sessionBtnName">Interactive</span>
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
         <button class="model-btn" id="modelBtn" type="button" title="Model" aria-haspopup="listbox" aria-expanded="false">
           <span class="model-btn-name" id="modelBtnName">model</span>
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
         <button class="mic-btn" id="micBtn" title="Voice Input"><svg data-icon="mic" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3.5" width="6" height="10" rx="3"/><path d="M9 7h6M9 10h6"/><path d="M6 11.5a6 6 0 0 0 12 0"/><path d="M12 17.5v3M9 20.5h6"/></svg></button>
         <button class="mic-btn live-btn" id="liveBtn" type="button" title="Live: talk with Mux (realtime voice)" aria-pressed="false"><svg data-icon="audio-lines" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10.5v3M8 7.5v9M12 4v16M16 8.5v7M20 10.5v3"/></svg></button>
@@ -2937,7 +2923,7 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
       <button class="sidebar-tab" data-tab="skills">Skills</button>
       <button class="sidebar-tab" data-tab="tools">Tools</button>
       <button class="sidebar-tab" data-tab="diffs">Tool Output</button>
-      <button class="sidebar-close" id="sidebarClose">×</button>
+      <button class="sidebar-close" id="sidebarClose" type="button" title="Close panel" aria-label="Close panel"><svg data-icon="close" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
     </div>
     <div class="sidebar-content" id="sidebarContent">
       <div class="loading">Loading...</div>
@@ -3770,10 +3756,20 @@ const icons = {
         // Empty state = onboarding: one primary action (same as the Sessions rail's "+ New") and the alternatives.
         '<div class="mux-splash-cta" data-mux="splash-cta">' +
           '<button type="button" class="mux-splash-new" id="muxSplashNew" title="Start a new agent session (/agent)">New session</button>' +
+          '<button type="button" class="mux-splash-resume" id="muxSplashResume" hidden></button>' +
         '</div>' +
+        '<div class="mux-splash-keys"><span><kbd>/</kbd> commands</span><span><kbd>@</kbd> files</span><span><kbd>Ctrl</kbd>+<kbd>L</kbd> clear</span></div>' +
       '</div>';
     output.appendChild(el);
     el.querySelector('#muxSplashNew').addEventListener('click', () => send('/agent'));
+    // One "resume last" chip: the newest saved session from the server's list.
+    fetch(_apiUrl('/api/sessions')).then(r => r.ok ? r.json() : null).then(d => {
+      const names = ((d && d.items) || []).map(i => i.name).sort().reverse();
+      const b = el.querySelector('#muxSplashResume');
+      if (!names.length || !b || !b.isConnected) return;
+      b.textContent = 'Resume last'; b.title = '/resume ' + names[0]; b.hidden = false;
+      b.addEventListener('click', () => { if (window.MuxSessions) window.MuxSessions.resume(names[0]); else send('/resume ' + names[0]); });
+    }).catch(() => {});
 
     // Dynamic tip + minimal status line. Everything is read from the runtime at render
     // time (best-effort): a failed fetch just leaves the fallback tagline and an empty
@@ -3882,7 +3878,7 @@ const icons = {
     el.dataset.mux = 'tool';
     el.innerHTML =
       '<div class="tool-group-header">' +
-        '<span class="tg-chev"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span>' +
+        '<span class="tg-chev"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span>' +
         '<span class="tg-label"></span>' +
         '<span class="tg-latest"></span>' +
       '</div>' +
@@ -3996,7 +3992,7 @@ const icons = {
     row.classList.add('expandable');
     const chev = document.createElement('span');
     chev.className = 'tc-chev';
-    chev.innerHTML = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>';
+    chev.innerHTML = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>';
     row.insertBefore(chev, row.firstChild);
     row.addEventListener('click', () => {
       const open = detail.style.display !== 'block';
@@ -4070,7 +4066,7 @@ const icons = {
         row.classList.add('expandable');
         const chev = document.createElement('span');
         chev.className = 'tc-chev';
-        chev.innerHTML = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 18l6-6-6-6"/></svg>';
+        chev.innerHTML = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 18l6-6-6-6"/></svg>';
         row.insertBefore(chev, row.firstChild);
         row.addEventListener('click', () => {
           const open = detailEl.style.display !== 'block';
@@ -4082,13 +4078,19 @@ const icons = {
   }
 
   // ─── Thinking bar ───
+  // The Mux mark (an orchestrator node and four agent nodes) as the working glyph: the links stay still and the
+  // nodes brighten one after another on a 1.2s loop. CSS only; static under prefers-reduced-motion.
+  const MUX_GLYPH = '<svg class="mux-glyph" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">' +
+    '<g class="l" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"><path d="M12 11 6 6M12 11l6-5M12 11l-6 7M12 11l6 7"/></g>' +
+    '<circle class="n n0" cx="12" cy="11" r="3"/><circle class="n n1" cx="6" cy="6" r="2"/><circle class="n n2" cx="18" cy="6" r="2"/>' +
+    '<circle class="n n3" cx="18" cy="18" r="2"/><circle class="n n4" cx="6" cy="18" r="2"/></svg>';
   function appendThinkingBar(agentName, status) {
     removeThinkingBar();
     const bar = document.createElement('div');
     bar.className = 'thinking-bar';
     bar.dataset.mux = 'thinking';
     bar.id = '_thinking';
-    bar.innerHTML = `<div class="bar"></div><span>${esc(agentName)}${status ? ' — ' + esc(status) : ''}</span>`;
+    bar.innerHTML = MUX_GLYPH + `<span>${esc(agentName)}${status ? ' — ' + esc(status) : ''}</span>`;
     // Append inside current stream block if exists, else to output
     if (currentStreamEl) {
       currentStreamEl.appendChild(bar);
@@ -4101,7 +4103,7 @@ const icons = {
   function updateThinkingBar(agentName, status) {
     const bar = document.getElementById('_thinking');
     if (bar) {
-      bar.innerHTML = `<div class="bar"></div><span>${esc(agentName)}${status ? ' — ' + status : ''}</span>`;
+      bar.innerHTML = MUX_GLYPH + `<span>${esc(agentName)}${status ? ' — ' + status : ''}</span>`;
     }
   }
 
@@ -5793,13 +5795,19 @@ const icons = {
     output.appendChild(block); scrollToBottom(true);
   }
 
+  // ask_user / select card: the question as a header, the options as numbered full-width rows, the custom answer
+  // and cancel as quiet links in the same card, and key hints. While this card is the latest prompt and focus is
+  // inside it, 1-9 picks (or toggles, multi-select), Enter submits a multi-select, Esc cancels.
   function renderSelect(ev, multi = false) {
     const block = document.createElement('div');
-    block.className = 'prompt-block';
-    block.innerHTML = `<div class="prompt-text">${renderMarkdown(ev.prompt || "Select:")}</div>`;
+    block.className = 'prompt-block mux-ask';
+    block.tabIndex = -1;
+    block.setAttribute('role', 'group');
+    block.innerHTML = `<div class="prompt-text mux-ask-q">${renderMarkdown(ev.prompt || "Select:")}</div>`;
     let choices = ev.choices || [];
     const selected = new Set();
-    const done = (shown) => { block.innerHTML = `<div class="prompt-text" style="color:var(--muted)">${renderMarkdown(ev.prompt || "")}<div style="margin-top:8px;color:var(--text)">→ ${esc(shown)}</div></div>`; };
+    let answered = false;
+    const done = (shown) => { answered = true; block.classList.add('answered'); block.innerHTML = `<div class="prompt-text" style="color:var(--muted)">${renderMarkdown(ev.prompt || "")}<div style="margin-top:8px;color:var(--text)">→ ${esc(shown)}</div></div>`; };
     // Bailout prompts (ask_user) end with "enter custom" + "cancel" rows. They are not options: the
     // engine reads "=text" as a custom answer and "cancel" as a cancel, never their index.
     let bail = null;
@@ -5807,38 +5815,54 @@ const icons = {
       bail = choices.slice(-2);
       choices = choices.slice(0, -2);
     }
+    const list = document.createElement('div');
+    list.className = 'mux-ask-opts';
+    list.setAttribute('role', multi ? 'group' : 'listbox');
+    const rows = [];
+    const toggle = (i, btn) => {
+      if (selected.has(i + 1)) selected.delete(i + 1); else selected.add(i + 1);
+      btn.setAttribute('aria-pressed', String(selected.has(i + 1)));
+    };
     choices.forEach((choice, i) => {
       const btn = document.createElement('button');
-      btn.textContent = `${i + 1}. ${choice}`;
+      btn.type = 'button';
+      btn.className = 'mux-ask-opt';
+      btn.innerHTML = '<span class="n">' + (i + 1) + '</span><span class="t"></span>';
+      btn.querySelector('.t').textContent = choice;
       if (multi) {
-        btn.addEventListener('click', () => {
-          if (selected.has(i + 1)) { selected.delete(i + 1); btn.style.borderColor = ''; btn.style.background = ''; }
-          else { selected.add(i + 1); btn.style.borderColor = 'var(--accent)'; btn.style.background = 'rgba(var(--accent-rgb),0.1)'; }
-        });
+        btn.setAttribute('aria-pressed', 'false');
+        btn.addEventListener('click', () => toggle(i, btn));
       } else {
         btn.addEventListener('click', () => { sendRaw(String(i + 1)); done(choice); });
       }
-      block.appendChild(btn);
+      rows.push(btn);
+      list.appendChild(btn);
     });
+    block.appendChild(list);
+    const submitMulti = () => {
+      const picked = Array.from(selected).sort((a, b) => a - b);
+      if (!picked.length) { sendRaw(bail ? 'cancel' : '1'); done(bail ? 'cancelled' : choices[0]); return; }
+      sendRaw(picked.join(','));
+      done(picked.map(i => choices[i-1]).join(", "));
+    };
+    const foot = document.createElement('div');
+    foot.className = 'mux-ask-foot';
     if (multi) {
-      const s = document.createElement('button'); s.textContent = 'Submit'; s.style.marginTop = '6px';
-      s.addEventListener('click', () => {
-        const picked = Array.from(selected).sort((a, b) => a - b);
-        if (!picked.length) { sendRaw(bail ? 'cancel' : '1'); done(bail ? 'cancelled' : choices[0]); return; }
-        sendRaw(picked.join(','));
-        done(picked.map(i => choices[i-1]).join(", "));
-      });
-      block.appendChild(document.createElement('br')); block.appendChild(s);
+      const s = document.createElement('button'); s.type = 'button'; s.className = 'mux-ask-submit'; s.textContent = 'Submit';
+      s.addEventListener('click', submitMulti);
+      foot.appendChild(s);
     }
+    let cancelBail = null;
     if (bail) {
-      const row = document.createElement('div'); row.className = 'prompt-bail'; row.style.marginTop = '6px';
-      const custom = document.createElement('button'); custom.textContent = bail[0];
+      const row = document.createElement('div'); row.className = 'prompt-bail';
+      const custom = document.createElement('button'); custom.type = 'button'; custom.className = 'mux-ask-link'; custom.textContent = bail[0];
       custom.addEventListener('click', () => {
         row.innerHTML = '';
+        row.classList.add('editing');
         const inp = document.createElement('textarea');
         inp.rows = 1; inp.placeholder = 'Type your answer';
-        inp.style.cssText = 'width:100%;background:var(--bg-input);color:var(--text);border:1px solid var(--border);border-radius:3px;padding:6px 8px;font-family:var(--font-mono);font-size:12px;outline:none;resize:none;';
-        const go = document.createElement('button'); go.textContent = 'Submit'; go.style.marginTop = '6px';
+        inp.className = 'mux-ask-input';
+        const go = document.createElement('button'); go.type = 'button'; go.className = 'mux-ask-submit'; go.textContent = 'Submit';
         const submit = () => {
           const v = inp.value.trim(); if (!v) return;
           // Multi-select: keep the options already checked; the engine reads "1,3,=text" as both.
@@ -5846,16 +5870,34 @@ const icons = {
           sendRaw(picked.length ? picked.join(',') + ',=' + v : '=' + v);
           done(picked.length ? picked.map(i => choices[i-1]).concat([v]).join(', ') : v);
         };
-        inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } });
+        inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); submit(); } });
         go.addEventListener('click', submit);
         row.appendChild(inp); row.appendChild(go); inp.focus();
       });
-      const cancel = document.createElement('button'); cancel.textContent = bail[1];
-      cancel.addEventListener('click', () => { sendRaw('cancel'); done('cancelled'); });
+      const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'mux-ask-link'; cancel.textContent = bail[1];
+      cancelBail = () => { sendRaw('cancel'); done('cancelled'); };
+      cancel.addEventListener('click', cancelBail);
       row.appendChild(custom); row.appendChild(cancel);
-      block.appendChild(row);
+      foot.appendChild(row);
     }
+    const keys = document.createElement('div');
+    keys.className = 'mux-ask-keys';
+    keys.innerHTML = '<span><kbd>1</kbd>\u2013<kbd>' + Math.min(9, Math.max(1, choices.length)) + '</kbd> ' + (multi ? 'toggle' : 'pick') + '</span>' +
+      (multi ? '<span><kbd>Enter</kbd> submit</span>' : '') + (bail ? '<span><kbd>Esc</kbd> cancel</span>' : '');
+    foot.appendChild(keys);
+    block.appendChild(foot);
+    // Number keys, Enter and Esc act only while focus is inside this card and it is still the latest prompt.
+    block.addEventListener('keydown', (e) => {
+      if (answered || e.target.closest('textarea, input') || e.ctrlKey || e.metaKey || e.altKey) return;
+      const latest = [...output.querySelectorAll('.mux-ask:not(.answered)')].pop();
+      if (latest !== block) return;
+      if (/^[1-9]$/.test(e.key) && +e.key <= rows.length) { e.preventDefault(); rows[+e.key - 1].click(); if (multi) rows[+e.key - 1].focus(); }
+      else if (e.key === 'Enter' && multi && e.target === block) { e.preventDefault(); submitMulti(); }
+      else if (e.key === 'Escape' && cancelBail) { e.preventDefault(); cancelBail(); }
+    });
     output.appendChild(block); scrollToBottom(true);
+    // Focus the card (not a row) so the keys work at once without a stray Enter picking an option.
+    try { block.focus({ preventScroll: true }); } catch (_) {}
   }
 
   function renderTable(ev) {
@@ -7642,7 +7684,7 @@ const icons = {
   (function injectSbxFindCss() {
     if (document.getElementById('muxSbxFindCss')) return;
     const css = [
-      '.mux-find-status { padding: 6px 12px 4px; font-size: calc(10px * var(--ui-font-scale, 1)); color: var(--muted, #71717a); text-transform: uppercase; letter-spacing: 0.04em; }',
+      '.mux-find-status { padding: 6px 12px 4px; font-size: var(--t-xs); color: var(--muted, #71717a); text-transform: uppercase; letter-spacing: 0.04em; }',
       '.mux-find-hit .name { display: flex; flex-direction: column; gap: 1px; min-width: 0; overflow: hidden; }',
       '.mux-find-path { font-size: calc(9px * var(--ui-font-scale, 1)); color: var(--muted, #71717a); font-family: var(--font-mono, monospace); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }'
     ].join('\n');
@@ -7802,7 +7844,7 @@ const icons = {
         padding: 5px 9px;
         color: var(--text);
         font-family: var(--mux-font-ui, var(--font-sans, system-ui));
-        font-size: calc(12.5px * var(--ui-font-scale, 1));
+        font-size: var(--t-sm);
         outline: none;
       }
       .mux-cat-search::placeholder { color: var(--muted, #71717a); font-style: italic; }
@@ -7831,7 +7873,7 @@ const icons = {
         padding: 10px 12px 5px;
         border-bottom: 1px solid var(--border, #27272a);
         color: var(--muted, #71717a);
-        font-size: calc(10.5px * var(--ui-font-scale, 1));
+        font-size: var(--t-xs);
         font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em;
       }
       .mux-cat-group-n {
@@ -7864,13 +7906,13 @@ const icons = {
         margin-top: 2px;
         color: var(--muted, #71717a);
         font-family: var(--font-sans, system-ui);
-        font-size: calc(11.5px * var(--ui-font-scale, 1));
+        font-size: var(--t-sm);
         line-height: 1.45;
         word-break: break-word;
       }
       .mux-cat-empty {
         padding: 16px; color: var(--muted, #71717a); font-style: italic;
-        font-size: calc(12.5px * var(--ui-font-scale, 1));
+        font-size: var(--t-sm);
       }
       /* ── Chips ──────────────────────────────────────────── */
       .mux-sess-chip {
@@ -7917,7 +7959,7 @@ const icons = {
       }
       .mux-sess-head-folder {
         font-family: var(--font-mono, monospace);
-        font-size: calc(10px * var(--ui-font-scale, 1));
+        font-size: var(--t-xs);
         color: var(--muted, #71717a);
         margin-top: 2px;
         word-break: break-all;
@@ -7967,11 +8009,11 @@ const icons = {
         display: flex; align-items: baseline; gap: 8px; margin-bottom: 5px;
       }
       .mux-sess-msg-role {
-        font-size: calc(10px * var(--ui-font-scale, 1));
+        font-size: var(--t-xs);
         font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
       }
       .mux-sess-msg-author {
-        font-size: calc(10px * var(--ui-font-scale, 1));
+        font-size: var(--t-xs);
         color: var(--muted, #a1a1aa);
       }
       .mux-sess-msg-ts {
@@ -8165,6 +8207,11 @@ const icons = {
       while (output.firstChild) output.removeChild(output.firstChild);
       // Reattach skeleton if it existed (so reconnect logic still has it)
       if (skel) output.appendChild(skel);
+      // Empty state: say what happened; the next message or event pushes it up like any other row.
+      const note = document.createElement('div');
+      note.className = 'mux-cleared';
+      note.innerHTML = '<span>Screen cleared \u00b7 history is kept in the session</span><kbd>Ctrl+L</kbd>';
+      output.appendChild(note);
       // Hide previous toast undo if any
       if (undoTimer) { clearTimeout(undoTimer); undoTimer = null; }
       showToast('Screen cleared', () => {
@@ -8215,7 +8262,7 @@ const icons = {
 
   // ─── Responsive Placeholder ───
   function updatePlaceholder() {
-    input.placeholder = window.innerWidth <= 640 ? 'Message or /command...' : 'Type a message or /command...';
+    input.placeholder = window.innerWidth <= 640 ? 'Message, / commands, @ files' : 'Message, / for commands, @ for files';
   }
   window.addEventListener('resize', updatePlaceholder);
   updatePlaceholder();
@@ -8457,7 +8504,7 @@ const icons = {
     border-radius: var(--radius, 4px);
     padding: 3px 7px;
     font-family: var(--mux-font-ui, inherit);
-    font-size: calc(10.5px * var(--ui-font-scale, 1)); line-height: 1.2; letter-spacing: 0.02em;
+    font-size: var(--t-xs); line-height: 1.2; letter-spacing: 0.02em;
     box-shadow: 0 2px 8px rgba(0,0,0,0.12);
     opacity: 0;
     transition: opacity 0.1s;
@@ -9199,7 +9246,7 @@ const icons = {
     background: var(--mux-inset-bg); color: var(--text); font: inherit; font-size: calc(13px * var(--ui-font-scale, 1)); }
   .mux-settings-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
   .mux-settings-chip { border: 1px solid var(--border); background: none; color: var(--muted); border-radius: 3px; padding: 2px 9px;
-    font: inherit; font-size: calc(11.5px * var(--ui-font-scale, 1)); cursor: pointer; }
+    font: inherit; font-size: var(--t-sm); cursor: pointer; }
   .mux-settings-chip:hover { color: var(--text); border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
   html[data-mux-style="gazette"] .mux-settings-chip { border-radius: 3px; }
   .mux-settings details {
@@ -9213,7 +9260,7 @@ const icons = {
   .mux-settings details[open] { background: linear-gradient(180deg, rgba(var(--mux-tint-rgb), 0.015), transparent), var(--bg-card, #14141a); }
   .mux-settings summary {
     cursor: pointer; user-select: none;
-    padding: 12px 16px; font-size: calc(12.5px * var(--ui-font-scale, 1)); font-weight: 600;
+    padding: 12px 16px; font-size: var(--t-sm); font-weight: 600;
     color: var(--text, #e4e4e7); list-style: none;
     display: flex; align-items: center; gap: 8px;
     font-family: var(--font-sans, ui-sans-serif, system-ui);
@@ -9261,7 +9308,7 @@ const icons = {
   .mux-row > div:first-child { flex: 1; min-width: 0; }
   .mux-row .lbl { color: var(--text, #e4e4e7); font-weight: 500; }
   .mux-row .desc {
-    color: var(--muted, #8a8a93); font-size: calc(11.5px * var(--ui-font-scale, 1));
+    color: var(--muted, #8a8a93); font-size: var(--t-sm);
     display: block; margin-top: 3px; line-height: 1.45;
   }
 
@@ -9289,7 +9336,7 @@ const icons = {
   .mux-seg button {
     background: transparent; color: var(--muted, #8a8a93);
     border: 0; padding: 5px 10px;
-    font-size: calc(11.5px * var(--ui-font-scale, 1)); cursor: pointer;
+    font-size: var(--t-sm); cursor: pointer;
     font-family: var(--font-sans, ui-sans-serif, system-ui);
     border-radius: 5px; transition: background 0.15s, color 0.15s;
   }
@@ -9358,7 +9405,7 @@ const icons = {
     min-width: 56px; text-align: right;
     font-family: var(--font-mono, ui-monospace, monospace);
     font-variant-numeric: tabular-nums;
-    font-size: calc(11.5px * var(--ui-font-scale, 1));
+    font-size: var(--t-sm);
     color: var(--text, #e4e4e7);
     background: rgba(var(--mux-tint-rgb), 0.04);
     border: 1px solid var(--border, #2a2a30);
@@ -9486,7 +9533,7 @@ const icons = {
     overflow: hidden;
   }
   .mux-save-banner .mux-save-tag {
-    font-size: calc(10px * var(--ui-font-scale, 1));
+    font-size: var(--t-xs);
     letter-spacing: 0.06em;
     text-transform: uppercase;
     background: rgba(var(--green-rgb), 0.12);
@@ -9527,7 +9574,7 @@ const icons = {
   .mux-save-banner .mux-save-copy svg { width: 12px; height: 12px; }
 
   @media (max-width: 640px) {
-    .mux-save-banner .mux-path { font-size: calc(10.5px * var(--ui-font-scale, 1)); }
+    .mux-save-banner .mux-path { font-size: var(--t-xs); }
     .mux-token-badge { font-size: calc(11px * var(--ui-font-scale, 1)); padding: 4px 8px; }
   }
 
@@ -9789,7 +9836,7 @@ const icons = {
 :is(.event-success, .event-warning, .event-error, .event-info, .event-debug) svg { vertical-align: -2px; }
 .event-debug { color: var(--muted); }
 .event-success::after, .event-warning::after, .event-error::after, .event-info::after, .event-debug::after { content: none; display: none; }
-.agent-badge { background: transparent; border: none; color: var(--accent, #a78bfa); font-size: calc(10px * var(--ui-font-scale, 1)); font-weight: 700; padding: 0; letter-spacing: 0.08em; box-shadow: none; text-transform: uppercase; line-height: 1.2; }
+.agent-badge { background: transparent; border: none; color: var(--accent, #a78bfa); font-size: var(--t-xs); font-weight: 700; padding: 0; letter-spacing: 0.08em; box-shadow: none; text-transform: uppercase; line-height: 1.2; }
 .mux-token-badge, .mux-compact-row { padding: 3px 10px 3px 8px; gap: 6px; }
 }
 </style>
@@ -10605,8 +10652,8 @@ const icons = {
                    /^\s*[\u2713\u2714\u2705]/.test(el.textContent || '');
     el.className = 'event mux-compact-row' + (isDone ? ' mux-compact-done' : '');
     const iconSvg = isDone
-      ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>'
-      : '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="18" y2="3"/><line x1="6" y1="21" x2="18" y2="21"/><path d="M6 3v4c0 3 6 3 6 6s-6 2-6 6v2"/><path d="M18 3v4c0 3-6 3-6 6s6 2 6 6v2"/></svg>';
+      ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>'
+      : '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="18" y2="3"/><line x1="6" y1="21" x2="18" y2="21"/><path d="M6 3v4c0 3 6 3 6 6s-6 2-6 6v2"/><path d="M18 3v4c0 3-6 3-6 6s6 2 6 6v2"/></svg>';
     el.innerHTML =
       '<span class="pill-tag">' + (isDone ? 'Compacted' : 'Compacting') + '</span>' +
       '<span class="mux-compact-icon">' + iconSvg + '</span>' +
@@ -10634,7 +10681,7 @@ const icons = {
       '<span class="mux-path mux-path-redacted" title="' + escapeHtml(redacted) + '">' + escapeHtml(redacted) + '</span>' +
       '<span class="mux-path" data-compact title="' + escapeHtml(fullPath) + '">' + escapeHtml(compact) + '</span>' +
       '<button type="button" class="mux-save-copy" title="Copy path" aria-label="Copy path">' +
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="11" height="11"/><path d="M15.5 8.5v-4h-11v11h4"/></svg>' +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="11" height="11"/><path d="M15.5 8.5v-4h-11v11h4"/></svg>' +
       '</button>';
     el.dataset.fullPath = fullPath;
     const copyBtn = el.querySelector('.mux-save-copy');
@@ -10643,8 +10690,8 @@ const icons = {
         e.stopPropagation();
         try {
           navigator.clipboard.writeText(fullPath);
-          copyBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 9.5 17 19 7.5"/></svg>';
-          setTimeout(() => { copyBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="11" height="11"/><path d="M15.5 8.5v-4h-11v11h4"/></svg>'; }, 1200);
+          copyBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 9.5 17 19 7.5"/></svg>';
+          setTimeout(() => { copyBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="11" height="11"/><path d="M15.5 8.5v-4h-11v11h4"/></svg>'; }, 1200);
         } catch(_) {}
       });
     }
@@ -10983,12 +11030,12 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 .mng-flows-tab.is-on { color: var(--text); background: rgba(var(--accent-rgb, 100,180,220), .14); font-weight: 600; }
 
 #mngFlowsBody { display: flex; flex-direction: column; gap: 6px; }
-.mng-fl-empty { color: var(--muted); font-size: calc(11.5px * var(--ui-font-scale, 1)); padding: 10px 4px; }
+.mng-fl-empty { color: var(--muted); font-size: var(--t-sm); padding: 10px 4px; }
 .mng-fl-spacer { flex: 1 1 auto; }
-.mng-fl-count { color: var(--muted); font-family: var(--font-mono, monospace); font-size: calc(10.5px * var(--ui-font-scale, 1)); }
-.mng-fl-state { color: var(--muted); font-size: calc(10.5px * var(--ui-font-scale, 1)); text-transform: capitalize; }
+.mng-fl-count { color: var(--muted); font-family: var(--font-mono, monospace); font-size: var(--t-xs); }
+.mng-fl-state { color: var(--muted); font-size: var(--t-xs); text-transform: capitalize; }
 .mng-fl-name { font-weight: 600; color: var(--text); font-size: calc(12px * var(--ui-font-scale, 1)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mng-fl-name.mono { font-family: var(--font-mono, monospace); font-size: calc(11.5px * var(--ui-font-scale, 1)); }
+.mng-fl-name.mono { font-family: var(--font-mono, monospace); font-size: var(--t-sm); }
 .mng-fl-chip {
   flex: 0 0 auto; padding: 1px 6px; border-radius: 4px;
   background: rgba(127,127,127,.16); color: var(--muted);
@@ -11013,7 +11060,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 .mng-fl-bar { height: 2px; background: rgba(127,127,127,.16); }
 .mng-fl-bar > span { display: block; height: 100%; background: var(--green, #10b981); transition: width .3s ease; }
 .mng-fl-run.wf-failed .mng-fl-bar > span { background: var(--red, #ef4444); }
-.mng-fl-err { padding: 5px 10px; color: var(--red, #ef4444); font-size: calc(10.5px * var(--ui-font-scale, 1)); }
+.mng-fl-err { padding: 5px 10px; color: var(--red, #ef4444); font-size: var(--t-xs); }
 
 .mng-fl-sec { margin: 5px 0 5px 16px; padding-left: 10px; border-left: 1px solid rgba(127,127,127,.18); }
 .mng-fl-sec-head { display: flex; align-items: center; gap: 7px; padding: 3px 4px; }
@@ -11022,7 +11069,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 .mng-fl-task .wf-dot { margin-top: 4px; }
 .mng-fl-task-body { min-width: 0; flex: 1 1 auto; }
 .mng-fl-task-label { color: var(--text); font-size: calc(11px * var(--ui-font-scale, 1)); line-height: 1.4; word-break: break-word; }
-.mng-fl-task-meta { color: var(--muted); font-size: calc(10px * var(--ui-font-scale, 1)); margin-top: 1px; font-family: var(--font-mono, monospace); word-break: break-word; }
+.mng-fl-task-meta { color: var(--muted); font-size: var(--t-xs); margin-top: 1px; font-family: var(--font-mono, monospace); word-break: break-word; }
 .mng-fl-task-meta code { background: rgba(127,127,127,.14); padding: 0 4px; border-radius: 3px; }
 .mng-fl-goal { color: var(--text); opacity: .8; margin-top: 4px; font-size: calc(11px * var(--ui-font-scale, 1)); line-height: 1.45; word-break: break-word; position: relative; }
 /* Clamp long descriptions to a few lines by default; the row exposes a toggle to
@@ -11035,7 +11082,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 /* Expand/collapse control appended to a clipped description. Shown only when the
    text overflows (JS toggles .has-more on the trigger row). */
 .mng-fl-more { display: none; margin-top: 2px; color: var(--muted); cursor: pointer;
-  font-size: calc(10px * var(--ui-font-scale, 1)); font-family: var(--font-mono, monospace);
+  font-size: var(--t-xs); font-family: var(--font-mono, monospace);
   user-select: none; align-items: center; gap: 4px; }
 .mng-fl-more:hover { color: var(--text); }
 .mng-fl-trig.has-more .mng-fl-more { display: inline-flex; }
@@ -11044,7 +11091,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 /* When a description can overflow, the whole goal block reads as clickable. */
 .mng-fl-trig.has-more .mng-fl-goal { cursor: pointer; }
 .mng-fl-saved { padding: 6px 10px; }
-.mng-fl-saved h5 { margin: 0 0 4px; color: var(--muted); font-size: calc(10px * var(--ui-font-scale, 1)); text-transform: uppercase; letter-spacing: .07em; }
+.mng-fl-saved h5 { margin: 0 0 4px; color: var(--muted); font-size: var(--t-xs); text-transform: uppercase; letter-spacing: .07em; }
 .mng-fl-saved-row { color: var(--text); font-size: calc(11px * var(--ui-font-scale, 1)); padding: 2px 0; }
 .mng-fl-del { color: var(--muted); }
 .mng-fl-del:hover { color: var(--red, #ef4444); border-color: var(--red, #ef4444); }
@@ -11061,10 +11108,10 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 .mng-flows-compose::-webkit-scrollbar-track { background: transparent; }
 .mng-flows-compose::-webkit-scrollbar-thumb { background: rgba(var(--muted-rgb), 0.2); border-radius: 3px; }
 .mng-fl-form { padding: 10px; display: flex; flex-direction: column; gap: 8px; }
-.mng-fl-form-head { color: var(--text); font-weight: 600; font-size: calc(11.5px * var(--ui-font-scale, 1)); }
+.mng-fl-form-head { color: var(--text); font-weight: 600; font-size: var(--t-sm); }
 .mng-fl-lbl {
   display: flex; flex-direction: column; gap: 3px; flex: 1 1 auto; min-width: 0;
-  color: var(--muted); font-size: calc(10.5px * var(--ui-font-scale, 1));
+  color: var(--muted); font-size: var(--t-xs);
 }
 .mng-fl-lbl[hidden] { display: none; }
 .mng-fl-hint { color: var(--muted); opacity: .7; font-family: var(--font-mono, monospace); font-size: calc(9.5px * var(--ui-font-scale, 1)); }
@@ -11073,18 +11120,18 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 .mng-fl-seg-btn {
   background: transparent; border: none; cursor: pointer; color: var(--muted);
   padding: 3px 12px; border-radius: 4px; font-family: inherit;
-  font-size: calc(10.5px * var(--ui-font-scale, 1));
+  font-size: var(--t-xs);
 }
 .mng-fl-seg-btn:hover { color: var(--text); }
 .mng-fl-seg-btn.is-on { background: var(--bg-input, rgba(255,255,255,.06)); color: var(--text); font-weight: 600; }
-.mng-fl-status { color: var(--muted); font-size: calc(10.5px * var(--ui-font-scale, 1)); min-height: 1em; }
+.mng-fl-status { color: var(--muted); font-size: var(--t-xs); min-height: 1em; }
 .mng-fl-status:empty { display: none; }
 .mng-fl-status.is-err { color: var(--red, #ef4444); }
 /* Compiled cron for the chosen preset: the expression stays visible even
    though the user never has to author one. */
 .mng-fl-cron-preview {
   color: var(--muted); font-family: var(--font-mono, monospace);
-  font-size: calc(10px * var(--ui-font-scale, 1)); opacity: .85;
+  font-size: var(--t-xs); opacity: .85;
 }
 .mng-fl-cron-preview:empty { display: none; }
 .f-preset-args[hidden] { display: none; }
@@ -11169,7 +11216,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 
 /* Per-run action bar */
 .mng-wf-actions { display: flex; align-items: center; gap: 6px; padding: 5px 10px 8px; flex-wrap: wrap; }
-.mng-wf-actions .mng-btn { font-size: calc(10.5px * var(--ui-font-scale, 1)); padding: 3px 9px; }
+.mng-wf-actions .mng-btn { font-size: var(--t-xs); padding: 3px 9px; }
 .mng-wf-actions .mng-fl-spacer { flex: 1 1 auto; }
 
 /* Node graph: run -> section -> task, laid out as a flowing column of stages.
@@ -11179,7 +11226,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 .mng-wfg-secwrap { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; min-width: 0;
   border: 1px solid rgba(127,127,127,.12); border-radius: 10px; padding: 8px 10px 10px;
   background: rgba(127,127,127,.035); }
-.mng-wfg-sec-label { color: var(--muted); font-size: calc(10px * var(--ui-font-scale, 1));
+.mng-wfg-sec-label { color: var(--muted); font-size: var(--t-xs);
   text-transform: uppercase; letter-spacing: .06em; margin: 2px 0 0 2px; display:flex; align-items:center; gap:6px; }
 .mng-wfg-tasks { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; align-items: start; }
 .mng-wfg-node {
@@ -11198,7 +11245,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 .mng-wfg-node-out {
   margin-top: 4px; border-top: 1px dashed rgba(127,127,127,.22); padding-top: 6px;
   max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word;
-  font-family: var(--font-mono, monospace); font-size: calc(10.5px * var(--ui-font-scale, 1));
+  font-family: var(--font-mono, monospace); font-size: var(--t-xs);
   color: var(--text); line-height: 1.45;
   scrollbar-width: thin; scrollbar-color: rgba(var(--muted-rgb), 0.2) transparent;
 }
@@ -11210,7 +11257,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 /* The vertical connector rail between run head, sections and tasks. Neutral. */
 .mng-wfg-rail { width: 0; border-left: 1px solid rgba(127,127,127,.20); margin-left: 8px; }
 .mng-wfg-runhead { display: flex; align-items: center; gap: 8px; padding: 2px 2px 6px; }
-.mng-wfg-runname { font-weight: 700; color: var(--text); font-size: calc(12.5px * var(--ui-font-scale, 1)); }
+.mng-wfg-runname { font-weight: 700; color: var(--text); font-size: var(--t-sm); }
 
 /* Pulsing/flow indicators (running only). Respects reduced-motion. */
 @keyframes mngPulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
@@ -11242,12 +11289,12 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 .mng-script-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px;
   border-bottom: 1px solid var(--border, rgba(255,255,255,.10)); }
 .mng-script-title { font-weight: 600; color: var(--text); font-size: calc(12px * var(--ui-font-scale, 1)); }
-.mng-script-sub { color: var(--muted); font-family: var(--font-mono, monospace); font-size: calc(10px * var(--ui-font-scale, 1)); }
+.mng-script-sub { color: var(--muted); font-family: var(--font-mono, monospace); font-size: var(--t-xs); }
 .mng-script-host { flex: 1 1 auto; min-height: 0; }
 .mng-script-host textarea { width: 100%; height: 100%; box-sizing: border-box; resize: none;
   background: var(--bg-input, #111); color: var(--text); border: none; outline: none;
   font-family: var(--font-mono, monospace); font-size: 13px; padding: 10px; line-height: 1.5; }
-.mng-script-status { color: var(--muted); font-size: calc(10.5px * var(--ui-font-scale, 1)); }
+.mng-script-status { color: var(--muted); font-size: var(--t-xs); }
 .mng-script-status.is-err { color: var(--red, #ef4444); }
 .mng-script-status.is-ok { color: var(--green, #10b981); }
 
@@ -11255,7 +11302,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 .mng-canvas .mng-node-card.main rect.mng-node-bg { stroke: var(--accent); stroke-width: 1.5; }
 .mng-canvas rect.mng-node-bg { fill: var(--bg-card); stroke: var(--border); stroke-width: 1; rx: 8; ry: 8; }
 .mng-canvas text.mng-node-label { font-family: var(--font-sans); font-size: calc(12px * var(--ui-font-scale, 1)); fill: var(--text); font-weight: 600; pointer-events: none; }
-.mng-canvas text.mng-node-sub { font-family: var(--font-mono); font-size: calc(10px * var(--ui-font-scale, 1)); fill: var(--muted); pointer-events: none; }
+.mng-canvas text.mng-node-sub { font-family: var(--font-mono); font-size: var(--t-xs); fill: var(--muted); pointer-events: none; }
 .mng-canvas circle.mng-node-status { fill: var(--muted); pointer-events: none; transition: fill 0.2s; }
 .mng-canvas circle.mng-node-status.online  { fill: var(--green); }
 .mng-canvas circle.mng-node-status.offline { fill: var(--red); }
@@ -11347,7 +11394,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 /* When the bridge is visible, the Nodes list section yields some height
    to it: cap the list so it never starves the bridge of space. */
 .mng-side .mng-side-section .mng-list { max-height: 110px; }
-.mng-side h4 { font-size: calc(10px * var(--ui-font-scale, 1)); text-transform: uppercase; color: var(--muted); letter-spacing: 0.08em; margin: 0 0 6px 0; font-weight: 600; }
+.mng-side h4 { font-size: var(--t-xs); text-transform: uppercase; color: var(--muted); letter-spacing: 0.08em; margin: 0 0 6px 0; font-weight: 600; }
 .mng-form { display: flex; flex-direction: column; gap: 6px; }
 .mng-form.mng-form-empty > :not(.mng-help) { display: none; }
 .mng-input, .mng-select {
@@ -11365,7 +11412,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 .mng-row.mng-row-quiet .mng-btn { flex: 0 0 auto; }
 .mng-row .mng-row-gap { flex: 1; }
 .mng-form :is(.mng-btn:disabled) { opacity: .45; cursor: default; }
-.mng-side details.mng-tips > summary { cursor: pointer; list-style: none; font-size: calc(10px * var(--ui-font-scale, 1)); text-transform: uppercase;
+.mng-side details.mng-tips > summary { cursor: pointer; list-style: none; font-size: var(--t-xs); text-transform: uppercase;
   color: var(--muted); letter-spacing: 0.08em; font-weight: 600; }
 .mng-side details.mng-tips > summary::-webkit-details-marker { display: none; }
 .mng-side details.mng-tips[open] > summary { margin-bottom: 6px; }
@@ -11396,13 +11443,13 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 }
 /* ── Bridge tab — trimmed-down main UI for cross-node conversations ── */
 .mng-bridge-section h4 { display: flex; align-items: baseline; gap: 6px; }
-.mng-bridge-sub { font-size: calc(10px * var(--ui-font-scale, 1)); color: var(--muted); text-transform: none; letter-spacing: 0; font-weight: 500; }
+.mng-bridge-sub { font-size: var(--t-xs); color: var(--muted); text-transform: none; letter-spacing: 0; font-weight: 500; }
 .mng-bridge-msg { resize: none; min-height: 56px; max-height: 180px; font-family: var(--font-mono); }
 /* Multi-select peer chips */
 .mng-bridge-peers { display: flex; flex-direction: column; gap: 4px; }
 .mng-bridge-peers-head {
   display: flex; align-items: center; gap: 6px;
-  font-size: calc(10px * var(--ui-font-scale, 1));
+  font-size: var(--t-xs);
   color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em;
 }
 .mng-bridge-peers-label { font-weight: 600; }
@@ -11432,7 +11479,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 .mng-bridge-peers-list:empty::before {
   content: 'No linked peers — connect this node to another in the graph.';
   color: var(--muted); opacity: 0.6; font-style: italic;
-  font-size: calc(10.5px * var(--ui-font-scale, 1));
+  font-size: var(--t-xs);
   padding: 2px 4px;
 }
 .mng-bridge-peer-chip {
@@ -11503,7 +11550,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 .mng-bch-tg-body { display: none; padding-left: 16px; flex-direction: column; gap: 2px; }
 .mng-bch-toolgroup.open .mng-bch-tg-body { display: flex; }
 .mng-bch-tool-row { color: var(--muted); font-family: var(--font-mono, monospace); font-size: calc(11px * var(--ui-font-scale,1)); }
-.mng-bch-turn-time { color: var(--muted); font-size: calc(10.5px * var(--ui-font-scale,1)); margin-left: 6px; }
+.mng-bch-turn-time { color: var(--muted); font-size: var(--t-xs); margin-left: 6px; }
 .mng-bch-panes:empty {
   /* Show an empty placeholder so users see a real chat surface even
      before any messages arrive — keeps layout stable. */
@@ -11543,7 +11590,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 }
 .mng-bch-turn {
   display: flex; align-items: center; gap: 6px;
-  color: var(--muted); font-size: calc(10px * var(--ui-font-scale, 1)); letter-spacing: 0.04em; margin-top: 2px;
+  color: var(--muted); font-size: var(--t-xs); letter-spacing: 0.04em; margin-top: 2px;
 }
 .mng-bch-turn .mng-bch-badge {
   background: var(--agent); color: #fff;
@@ -11560,7 +11607,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 }
 .mng-bch-stream code { background: var(--bg); padding: 1px 4px; border-radius: 3px; font-size: calc(11px * var(--ui-font-scale, 1)); }
 .mng-bch-thinking {
-  color: var(--muted); font-size: calc(10.5px * var(--ui-font-scale, 1)); font-style: italic;
+  color: var(--muted); font-size: var(--t-xs); font-style: italic;
   border-left: 2px solid var(--amber); padding-left: 6px;
   opacity: 0.85;
 }
@@ -11570,12 +11617,12 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 }
 .mng-bch-tool::before { content: '⚡'; }
 .mng-bch-tool-result {
-  color: var(--muted); font-size: calc(10.5px * var(--ui-font-scale, 1)); font-family: var(--font-mono);
+  color: var(--muted); font-size: var(--t-xs); font-family: var(--font-mono);
   padding-left: 14px; white-space: pre-wrap; word-break: break-word;
   max-height: 120px; overflow-y: auto;
 }
 .mng-bch-sys {
-  color: var(--muted); font-size: calc(10px * var(--ui-font-scale, 1));
+  color: var(--muted); font-size: var(--t-xs);
   text-transform: uppercase; letter-spacing: 0.05em;
   opacity: 0.7;
 }
@@ -11772,7 +11819,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
       </div>
     </div>
     <div class="mng-side-resizer" id="mngSideResizer" title="Drag to resize"></div>
-    <button class="mng-side-toggle" id="mngSideToggle" title="Collapse side panel" aria-label="Toggle side panel"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg></button>
+    <button class="mng-side-toggle" id="mngSideToggle" title="Collapse side panel" aria-label="Toggle side panel"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg></button>
     <div class="mng-side" id="mngSide">
       <div class="mng-side-section">
         <h4>Selected Node</h4>
@@ -14783,7 +14830,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   }
   function enabled(){ try { var s = window.MuxSettings && window.MuxSettings.get(); return !s || s.fileChips !== false; } catch(_) { return true; } }
 
-  var ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5h7.5l3.5 3.5v13.5h-11z"/><path d="M14 3.5V7h3.5"/></svg>';
+  var ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5h7.5l3.5 3.5v13.5h-11z"/><path d="M14 3.5V7h3.5"/></svg>';
   function chip(m, label){
     var el = document.createElement('span');
     el.className = 'mux-fchip'; el.tabIndex = 0; el.title = m.path + ' \u00b7 ' + fmtSize(m.size);
@@ -14987,7 +15034,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 
   function btn(id, title, svg){
     var b = document.createElement('button'); b.className = 'mux-preview-btn'; b.id = id; b.title = title; b.type = 'button';
-    b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + svg + '</svg>';
+    b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + svg + '</svg>';
     header.insertBefore(b, closeBtn); return b;
   }
   var followBtn = btn('muxWsFollow', 'Follow agent: open files as the agent writes them', '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.75"/>');
@@ -15110,7 +15157,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   function btn(id, title, svg, before){
     var b = document.createElement('button'); b.className = 'mux-preview-btn'; b.id = id; b.title = title; b.type = 'button';
     b.setAttribute('aria-label', title);
-    b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + svg + '</svg>';
+    b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + svg + '</svg>';
     header.insertBefore(b, before); return b;
   }
   var modeBtn = btn('muxBrowserMode', 'Browser: the built-in browser the agent uses', ICON.globe, urlIn);
@@ -15281,7 +15328,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   .mux-rail-head { display: flex; align-items: center; gap: 4px; padding: 14px 10px 10px 14px; }
   .mux-rail-head .ttl { flex: 1; font-size: calc(11px * var(--ui-font-scale, 1)); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-family: var(--font-mono); }
   .mux-rail-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--border); background: var(--bg-input);
-    color: var(--text); border-radius: var(--radius, 6px); padding: 6px 10px; font: inherit; font-size: calc(12.5px * var(--ui-font-scale, 1)); cursor: pointer; }
+    color: var(--text); border-radius: var(--radius, 6px); padding: 6px 10px; font: inherit; font-size: var(--t-sm); cursor: pointer; }
   .mux-rail-btn:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
   /* The rail's primary action ("+ New") reads as the accent button, like Send. */
   .mux-rail-btn.primary { background: var(--accent); color: var(--accent-fg, var(--bg)); border-color: transparent; font-weight: 600; }
@@ -15289,13 +15336,13 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   .mux-rail-btn.ghost { border-color: transparent; background: none; color: var(--muted); padding: 4px 6px; }
   .mux-rail-btn.ghost:hover { color: var(--text); background: rgba(var(--mux-tint-rgb), .06); }
   .mux-rail-search { margin: 0 8px 10px; padding: 5px 3px 5px 4px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent;
-    color: var(--text); font: inherit; font-size: calc(12.5px * var(--ui-font-scale, 1)); outline: none; }
+    color: var(--text); font: inherit; font-size: var(--t-sm); outline: none; }
   .mux-rail-search::placeholder { color: var(--muted); font-style: italic; }
   .mux-rail-search:focus { border-color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); }
   .mux-rail-list { flex: 1; overflow-y: auto; padding: 0 0 12px; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
   .mux-rail-list::-webkit-scrollbar { width: 8px; } .mux-rail-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
   .mux-rail-sec { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none; font: inherit; cursor: pointer; text-align: left;
-    padding: 14px 12px 5px; font-size: calc(10.5px * var(--ui-font-scale, 1)); color: var(--muted); letter-spacing: .1em; text-transform: uppercase; }
+    padding: 14px 12px 5px; font-size: var(--t-xs); color: var(--muted); letter-spacing: .1em; text-transform: uppercase; }
   .mux-rail-sec .n { margin-left: auto; letter-spacing: 0; opacity: .7; font-variant-numeric: tabular-nums; }
   .mux-rail-sec .c { display: inline-flex; opacity: .6; transition: transform .15s; } .mux-rail-sec.shut .c { transform: rotate(-90deg); }
   .mux-rail-sec .c svg { width: 12px; height: 12px; stroke-width: 1.5; }
@@ -15325,7 +15372,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
     border-bottom: 1px solid var(--border); }
   .mux-sv-ttl { flex: 1; min-width: 0; }
   .mux-sv-ttl .t { font-size: calc(18px * var(--ui-font-scale, 1)); line-height: 1.3; color: var(--text); overflow-wrap: anywhere; }
-  .mux-sv-ttl .m { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 10px; font-size: calc(11.5px * var(--ui-font-scale, 1)); color: var(--muted); }
+  .mux-sv-ttl .m { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 10px; font-size: var(--t-sm); color: var(--muted); }
   .mux-sv-acts { display: flex; gap: 6px; flex: 0 0 auto; }
   .mux-sv-body { flex: 1; overflow-y: auto; padding: 12px max(24px, calc((100% - var(--mux-content-max, 760px)) / 2)) 48px;
     scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
@@ -15376,7 +15423,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   .mux-cpop.open { display: block; }
   .mux-cpop.mux-status-menu { position: fixed; bottom: auto; right: auto; min-width: 160px; z-index: 10050; }
   .mux-cpop .opt { display: flex; width: 100%; justify-content: space-between; gap: 12px; border: 0; background: none; color: var(--text); font: inherit;
-    font-size: calc(12.5px * var(--ui-font-scale, 1)); padding: 6px 8px; border-radius: 4px; cursor: pointer; text-align: left; }
+    font-size: var(--t-sm); padding: 6px 8px; border-radius: 4px; cursor: pointer; text-align: left; }
   .mux-cpop .opt:hover { background: rgba(var(--mux-tint-rgb), .06); }
   .mux-cpop .opt.on { color: var(--accent); }
   .mux-cpop .info { padding: 6px 8px; color: var(--muted); font-size: calc(12px * var(--ui-font-scale, 1)); line-height: 1.5; }
@@ -15459,8 +15506,8 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   var rail = document.createElement('aside'); rail.className = 'mux-rail'; rail.id = 'muxRail'; rail.setAttribute('aria-label', 'Sessions');
   rail.innerHTML = '<div class="mux-rail-head"><span class="ttl">Sessions</span>' +
     '<button class="mux-rail-btn primary" id="muxRailNew" title="Start a new agent session (/agent)">+ New</button>' +
-    '<button class="mux-rail-btn ghost" id="muxRailRefresh" title="Refresh" aria-label="Refresh sessions">\u21bb</button>' +
-    '<button class="mux-rail-btn ghost" id="muxRailHide" title="Hide sidebar" aria-label="Hide sidebar">\u00ab</button></div>' +
+    '<button class="mux-rail-btn ghost" id="muxRailRefresh" title="Refresh" aria-label="Refresh sessions"><svg data-icon="refresh" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"><path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19 4.5V8h-3.5"/></svg></button>' +
+    '<button class="mux-rail-btn ghost" id="muxRailHide" title="Hide sidebar" aria-label="Hide sidebar"><svg data-icon="panel-close" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"><rect x="3.5" y="5" width="17" height="14"/><path d="M9.5 5v14"/><path d="M15.5 10l-2 2 2 2"/></svg></button></div>' +
     '<input class="mux-rail-search" id="muxRailSearch" type="search" placeholder="Search sessions" aria-label="Search sessions">' +
     '<div class="mux-rail-list" id="muxRailList"></div><div class="mux-rail-edge" title="Drag to resize"></div>';
   document.body.appendChild(rail);
@@ -15476,7 +15523,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 
   var toggle = document.createElement('button');
   toggle.className = 'icon-btn mux-rail-toggle'; toggle.id = 'muxRailToggle'; toggle.title = 'Sessions sidebar'; toggle.setAttribute('aria-label', 'Sessions sidebar');
-  toggle.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14"/><path d="M9.5 5v14"/><path d="M5.5 9h2M5.5 12h2M5.5 15h2"/></svg>';
+  toggle.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3.5" y="5" width="17" height="14"/><path d="M9.5 5v14"/><path d="M5.5 9h2M5.5 12h2M5.5 15h2"/></svg>';
   var logo = document.querySelector('[data-mux="header"] .header-logo');
   if (logo) logo.parentNode.insertBefore(toggle, logo);
 
@@ -15797,11 +15844,11 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   var cst = (function(){ try { return JSON.parse(localStorage.getItem(CKEY) || '{}') || {}; } catch(_) { return {}; } })();
   var cbtn = document.createElement('button'); cbtn.type = 'button'; cbtn.className = 'mux-ccollapse'; cbtn.id = 'muxComposerCollapse';
   cbtn.title = 'Collapse the composer (Ctrl+Shift+Space)'; cbtn.setAttribute('aria-label', 'Collapse the composer');
-  cbtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>';
+  cbtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>';
   if (actions) actions.insertBefore(cbtn, actions.firstChild);
   var cbar = document.createElement('button'); cbar.type = 'button'; cbar.className = 'mux-cbar'; cbar.id = 'muxComposerBar';
   cbar.setAttribute('aria-label', 'Expand the composer');
-  cbar.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg><span>Message Mux\u2026</span><span class="k">/ or Ctrl+Shift+Space</span>';
+  cbar.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg><span>Message Mux\u2026</span><span class="k">/ or Ctrl+Shift+Space</span>';
   if (area) area.insertBefore(cbar, area.firstChild);
   function setCollapsed(v, focus){
     cst.collapsed = !!v; try { localStorage.setItem(CKEY, JSON.stringify(cst)); } catch(_) {}
@@ -16260,6 +16307,122 @@ body.mux-xp-docked .input-area { --composer-right-inset: var(--mux-xp-dock); }
 })();
 </script>
 
+<!-- ===== Final polish: composer controls, touch targets, focus ring, ask card, working glyph, masthead, empty states ===== -->
+<style>
+:root {
+  /* Type scale: five sizes cover the chrome. Text is set in these, not in one-off pixel values. */
+  --t-xs: calc(11px * var(--ui-font-scale, 1));
+  --t-sm: calc(12px * var(--ui-font-scale, 1));
+  --t-base: calc(14px * var(--ui-font-scale, 1));
+  --t-md: calc(16.5px * var(--ui-font-scale, 1));
+  --t-lg: calc(18px * var(--ui-font-scale, 1));
+  /* One height for every composer control. */
+  --mux-control-h: 32px;
+}
+@layer mux.strong {
+  /* Themed focus ring: a 1.5px accent outline 2px out, on every interactive element reached by keyboard. */
+  :where(button, a, [role="button"], [role="menuitem"], input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 1.5px solid var(--accent); outline-offset: 2px;
+  }
+  .input-area textarea:focus-visible { outline: none; }   /* the composer frame already takes the accent */
+  .mux-ask:focus-visible { outline-offset: 4px; }
+
+  /* Composer: one control height, one radius, 32px square icon buttons with 16px glyphs. */
+  .input-area :is(.session-btn, .model-btn, .mux-cchip, .send-btn) { height: var(--mux-control-h); min-height: var(--mux-control-h); border-radius: var(--radius); }
+  .input-area :is(.mic-btn, .upload-btn, .mux-ccollapse) { width: var(--mux-control-h); height: var(--mux-control-h); border-radius: var(--radius); }
+  .input-area :is(.mic-btn, .upload-btn, .mux-ccollapse) svg { width: 16px; height: 16px; }
+  .input-area .send-btn { padding: 0 14px; }
+  .input-area textarea { border-radius: var(--radius); }
+  .char-counter { border-radius: var(--radius); }
+  .input-area .mux-cchip { padding: 0 8px; }
+
+
+  /* Controls take the page's type, not the browser's default face. */
+  :where(button, input, select, textarea) { font-family: inherit; }
+}
+@layer mux.base {
+  /* Touch: on coarse pointers every small control gets a 44px hit area from a transparent pseudo-element,
+     so nothing moves or changes size. */
+  @media (pointer: coarse) {
+    :is(.icon-btn, .mux-coll-toggle, .mux-rail-btn, .mux-thr-stop, .mux-thr-ren, .mic-btn, .upload-btn, .mux-ccollapse, .sidebar-close, .send-btn, .session-btn, .model-btn, .mux-cchip) { position: relative; }
+    :is(.icon-btn, .header-toggle, .mux-coll-toggle, .mux-rail-btn, .mux-thr-stop, .mux-thr-ren, .mic-btn, .upload-btn, .mux-ccollapse, .sidebar-close, .msg-copy-btn, .code-copy-btn, .send-btn, .session-btn, .model-btn, .mux-cchip, .mux-preview-fab)::after {
+      content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%);
+    }
+  }
+
+  /* ask_user card: the question as a header, numbered full-width rows, quiet links for custom / cancel, key hints. */
+  .prompt-block.mux-ask { padding: 0; overflow: hidden; outline: none; }
+  .mux-ask .mux-ask-q { margin: 0; padding: 12px 14px 10px; font-family: var(--mux-font-prose); font-size: calc(15px * var(--ui-font-scale, 1)); font-weight: 600; line-height: 1.45; }
+  .mux-ask .mux-ask-q div { margin-bottom: 0; }
+  .mux-ask .mux-ask-opts { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+  .prompt-block .mux-ask-opt { display: flex; align-items: baseline; gap: 12px; width: 100%; margin: 0; min-height: 40px; padding: 9px 14px; text-align: left;
+    background: transparent; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; color: var(--text); font-size: var(--t-base); line-height: 1.4; }
+  .prompt-block .mux-ask-opt:hover, .prompt-block .mux-ask-opt:focus-visible { background: rgba(var(--accent-rgb), .07); border-color: var(--border); color: var(--text); }
+  .prompt-block .mux-ask-opt:active { transform: none; }
+  .prompt-block .mux-ask-opt[aria-pressed="true"] { background: rgba(var(--accent-rgb), .12); box-shadow: inset 2px 0 0 var(--accent); }
+  .mux-ask-opt .n { flex: 0 0 1.6em; color: var(--muted); font-family: var(--font-mono); font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
+  .mux-ask-opt .t { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .mux-ask-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 14px 10px; }
+  .mux-ask-foot .prompt-bail { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 0; }
+  .mux-ask-foot .prompt-bail.editing { flex: 1 1 100%; flex-wrap: nowrap; gap: 8px; }
+  .prompt-block .mux-ask-link { min-height: 0; margin: 0; padding: 2px 0; background: none; border: 0; border-radius: 0; color: var(--muted);
+    font-size: var(--t-sm); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--muted) 45%, transparent); text-underline-offset: 3px; }
+  .prompt-block .mux-ask-link:hover { background: none; color: var(--text); border: 0; }
+  .mux-ask-input { flex: 1 1 auto; min-width: 0; min-height: var(--mux-control-h); padding: 6px 8px; resize: none; outline: none;
+    background: var(--bg-input); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); font-family: inherit; font-size: var(--t-base); }
+  .mux-ask-input:focus { border-color: var(--accent); }
+  .prompt-block .mux-ask-submit { min-height: var(--mux-control-h); margin: 0; padding: 0 12px; border-radius: var(--radius); }
+  .mux-ask-keys { display: flex; gap: 12px; margin-left: auto; color: var(--muted); font-size: var(--t-xs); white-space: nowrap; }
+  :is(.mux-ask-keys, .mux-splash-keys, .mux-cleared) kbd { display: inline-block; min-width: 1.6em; padding: 0 4px; margin: 0 1px; border: 1px solid var(--border);
+    border-bottom-width: 2px; border-radius: 3px; font-family: var(--font-mono); font-size: var(--t-xs); line-height: 1.5; text-align: center; color: var(--text); }
+  @media (max-width: 640px) { .mux-ask-keys { display: none; } .prompt-block .mux-ask-opt { min-height: 44px; } }
+
+  /* Working glyph: the Mux mark; nodes brighten in sequence on a calm 1.2s loop. */
+  /* 24px box on a 24 grid: whole-pixel nodes, so the mark stays crisp; only opacity animates (no scaling blur). */
+  .thinking-bar .mux-glyph { flex: 0 0 auto; width: 24px; height: 24px; color: var(--accent); shape-rendering: geometricPrecision; }
+  .mux-glyph .l { opacity: .32; }
+  .mux-glyph .n { fill: currentColor; opacity: .28; }
+  .mux-glyph .n0 { opacity: .6; }
+  @media (prefers-reduced-motion: no-preference) {
+    .mux-glyph .n { animation: muxGlyphNode 1.2s cubic-bezier(.45, 0, .55, 1) infinite; }
+    .mux-glyph .n0 { animation-name: muxGlyphCore; }
+    .mux-glyph .n1 { animation-delay: .12s; } .mux-glyph .n2 { animation-delay: .27s; }
+    .mux-glyph .n3 { animation-delay: .42s; } .mux-glyph .n4 { animation-delay: .57s; }
+  }
+  @keyframes muxGlyphNode { 0%, 100% { opacity: .25; } 30% { opacity: 1; } 60% { opacity: .4; } }
+  @keyframes muxGlyphCore { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+
+  /* Masthead: a hairline between the session icons and the view icons; on phones one overflow menu. */
+  .mux-mast-sep { flex: 0 0 auto; align-self: center; width: 1px; height: 16px; margin: 0 6px; background: var(--border); }
+  .mux-mast-more[hidden] { display: none; }
+  .mux-mast-menu { position: fixed; z-index: 10040; min-width: 200px; padding: 4px; background: var(--mux-surface-solid, var(--bg)); border: 1px solid var(--border);
+    border-radius: var(--radius); box-shadow: var(--mux-shadow-md, 0 12px 34px rgba(0,0,0,.25)); }
+  .mux-mast-menu[hidden] { display: none; }
+  .mux-mast-menu .icon-btn { display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; min-height: 44px; padding: 0 12px; border-radius: 0; color: var(--text); }
+  .mux-mast-menu .icon-btn::before { content: attr(data-mux-menu-label); order: 2; font-family: var(--mux-font-ui); font-size: var(--t-base); }
+  .mux-mast-menu .icon-btn svg { order: 1; width: 18px; height: 18px; flex: 0 0 auto; }
+  .mux-mast-menu .icon-btn:hover { background: rgba(var(--mux-tint-rgb), .06); }
+  @media (max-width: 640px) {
+    .header-actions { justify-content: flex-end; gap: 4px; }
+    .header-actions .icon-btn { padding: 8px; }
+  }
+
+  /* Empty states: hints under the landing CTA, a "resume last" chip, and a line after Clear screen. */
+  .mux-splash-resume { margin-left: 10px; padding: 0 14px; height: var(--mux-control-h); background: transparent; color: var(--text); border: 1px solid var(--border);
+    border-radius: var(--radius); font: inherit; font-size: var(--t-sm); cursor: pointer; }
+  .mux-splash-resume:hover { border-color: var(--accent); }
+  .mux-splash-keys { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; margin-top: 14px; color: var(--muted); font-size: var(--t-sm); }
+  .mux-cleared { display: flex; justify-content: center; align-items: center; gap: 10px; margin: 32px 0 8px; color: var(--muted);
+    text-transform: lowercase; font-variant-caps: all-small-caps; letter-spacing: .08em; font-size: calc(13px * var(--ui-font-scale, 1)); }
+  .mux-cleared kbd { text-transform: none; font-variant-caps: normal; letter-spacing: 0; }
+  /* A cleared note goes once the transcript moves on. */
+  .mux-cleared:not(:last-child) { display: none; }
+
+  /* Radii: the composer's remaining rounded pieces, the prompt card and the phone status cell take the theme corner. */
+  html[data-mux-style="gazette"] :is(.mux-cchip, .mux-ccollapse, .msg-copy-btn, .code-copy-btn, .input-area) { border-radius: var(--radius); }
+  .prompt-block, .header-status { border-radius: var(--radius); }
+}
+</style>
 <!-- ===== Reading polish: prose measure, turn rhythm, tool rows, turn summary, phone overlays ===== -->
 <style>
 @layer mux.strong {
@@ -16279,8 +16442,8 @@ body.mux-xp-docked .input-area { --composer-right-inset: var(--mux-xp-dock); }
   .tr-verb { flex: 0 0 auto; color: var(--muted); font-family: var(--mux-font-ui); text-transform: lowercase; font-variant-caps: all-small-caps;
     font-size: calc(13px * var(--ui-font-scale, 1)); letter-spacing: 0.06em; }
   .tr-target { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text);
-    font-family: var(--font-mono); font-size: calc(12.5px * var(--ui-font-scale, 1)); }
-  .tool-call :is(.tr-stat, .tr-dur) { flex: 0 0 auto; font-family: var(--font-mono); font-size: calc(11.5px * var(--ui-font-scale, 1));
+    font-family: var(--font-mono); font-size: var(--t-sm); }
+  .tool-call :is(.tr-stat, .tr-dur) { flex: 0 0 auto; font-family: var(--font-mono); font-size: var(--t-sm);
     font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
   .tool-call .tr-stat { margin-left: auto; }
   .tool-call .tr-dur { min-width: 4ch; text-align: right; }
@@ -16340,6 +16503,68 @@ body.mux-xp-docked .input-area { --composer-right-inset: var(--mux-xp-dock); }
   @keyframes muxScrimIn { from { opacity: 0; } to { opacity: 1; } }
 }
 </style>
+<script>
+/* Masthead: on desktop a hairline splits the session icons (node graph, reconnect, clear) from the view icons
+   (theme, files, settings). On phones (<=640px) the masthead keeps the rail toggle, wordmark and files, and
+   the rest sit in one overflow menu. The buttons are moved, not copied, so their handlers stay as they are. */
+(function(){
+  var host = document.querySelector('[data-mux="header-actions"]'); if (!host) return;
+  var more = document.createElement('button');
+  more.type = 'button'; more.className = 'icon-btn mux-mast-more'; more.id = 'muxMastMore';
+  more.title = 'More'; more.setAttribute('aria-label', 'More'); more.setAttribute('aria-haspopup', 'menu'); more.setAttribute('aria-expanded', 'false');
+  more.innerHTML = '<svg data-icon="more" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/></svg>';
+  var menu = document.createElement('div'); menu.className = 'mux-mast-menu'; menu.setAttribute('role', 'menu'); menu.hidden = true;
+  host.appendChild(more); document.body.appendChild(menu);
+  var MOVE = ['nodeGraphBtn', 'reconnectBtn', 'clearScreenBtn', 'themeBtn', 'muxSettingsBtn'];
+  var mq = window.matchMedia('(max-width: 640px)');
+  function label(b){ return b.getAttribute('aria-label') || (b.title || '').split(/[\u2014(]/)[0].trim() || b.id; }
+  function place(){
+    var phone = mq.matches;
+    MOVE.forEach(function(id){
+      var b = document.getElementById(id); if (!b) return;
+      if (phone && b.parentNode !== menu) { b.dataset.muxMenuLabel = label(b); b.setAttribute('role', 'menuitem'); menu.appendChild(b); }
+      else if (!phone && b.parentNode === menu) { b.removeAttribute('role'); host.insertBefore(b, document.getElementById('sidebarToggle')); }
+    });
+    host.querySelectorAll('.mux-mast-sep').forEach(function(s){ s.remove(); });
+    if (!phone) {
+      // Desktop order: session icons | hairline | theme, files, settings.
+      ['nodeGraphBtn', 'reconnectBtn', 'clearScreenBtn', 'themeBtn', 'sidebarToggle', 'muxSettingsBtn'].forEach(function(id){
+        var b = document.getElementById(id); if (b && b.parentNode === host) host.insertBefore(b, more);
+      });
+      var view = document.getElementById('themeBtn');
+      if (view && view.parentNode === host && view.previousElementSibling) {
+        var sep = document.createElement('span'); sep.className = 'mux-mast-sep'; sep.setAttribute('aria-hidden', 'true'); host.insertBefore(sep, view);
+      }
+      close();
+    }
+    more.hidden = !phone;
+  }
+  function open(){
+    var r = more.getBoundingClientRect();
+    menu.style.top = Math.round(r.bottom + 6) + 'px'; menu.style.right = Math.max(8, Math.round(window.innerWidth - r.right)) + 'px';
+    menu.hidden = false; more.setAttribute('aria-expanded', 'true');
+    var f = menu.querySelector('button'); if (f) f.focus();
+  }
+  function close(){ if (menu.hidden) return; menu.hidden = true; more.setAttribute('aria-expanded', 'false'); }
+  more.addEventListener('click', function(e){ e.stopPropagation(); if (menu.hidden) open(); else close(); });
+  // Capture phase: some of these buttons stop the click from bubbling (the theme panel does).
+  menu.addEventListener('click', function(e){ if (e.target.closest('button')) setTimeout(close, 0); }, true);
+  document.addEventListener('click', function(e){ if (!menu.hidden && !menu.contains(e.target) && e.target !== more) close(); });
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape' && !menu.hidden) { close(); more.focus(); } });
+  if (mq.addEventListener) mq.addEventListener('change', place); else mq.addListener(place);
+  // The node graph and settings buttons mount late; place them as they arrive.
+  var placing = false;
+  var mo = new MutationObserver(function(){
+    if (placing) return;
+    var miss = MOVE.some(function(id){ var b = document.getElementById(id); return b && b.parentNode !== (mq.matches ? menu : host); });
+    if (!miss && !mq.matches && host.lastElementChild !== more) miss = true;
+    if (miss) { placing = true; try { place(); } finally { setTimeout(function(){ placing = false; }, 0); } }
+  });
+  mo.observe(host, { childList: true });
+  place();
+  window.MuxMasthead = { place: place, open: open, close: close };
+})();
+</script>
 <script>
 /* Tap-to-close scrim for the overlays: closes the sessions rail and the file panel. */
 (function(){
