@@ -42,7 +42,7 @@ public class WebUiReadingPolishTests
     {
         var f = Fn("friendlyToolName");
         Assert.Contains("'<span class=\"tr-verb\">'", f);
-        Assert.Contains("' <span class=\"tr-target\" title=\"'", f);
+        Assert.Contains("' <span class=\"tr-target\" title=\"' + escAttr(target)", f);
         Assert.DoesNotContain("File System:", Html);
         Assert.DoesNotContain("Shell:</span>", Html);
         Assert.DoesNotContain("color:var(--blue)\">Reading", Html);
@@ -67,6 +67,16 @@ public class WebUiReadingPolishTests
         Assert.Contains("font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }", Html);
         Assert.Contains(".tr-stat .add { color: var(--green); }", Html);
         Assert.Contains(":is(.tool-group, #output > .tool-call) { max-width: calc(var(--mux-measure) + 4px); }", Html);
+    }
+
+    [Fact]
+    public void ToolTarget_InTheTitleAttribute_EscapesQuotes()
+    {
+        // A command line with a quote must not break out of title="..." (esc() leaves quotes unescaped).
+        Assert.Contains("' <span class=\"tr-target\" title=\"' + escAttr(target) + '\">' + esc(target) + '</span>'", Fn("friendlyToolName"));
+        var a = Fn("escAttr");
+        Assert.Contains("'\"': '&quot;'", a);
+        Assert.Contains("\"'\": '&#39;'", a);
     }
 
     [Fact]

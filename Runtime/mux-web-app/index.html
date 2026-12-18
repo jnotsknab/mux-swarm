@@ -5512,6 +5512,8 @@ const icons = {
   try { window.__muxScrollToBottom = scrollToBottom; } catch (_) {} // test/debug hook
 
   function esc(s) { const el = document.createElement('span'); el.textContent = s; return el.innerHTML; }
+  // For attribute values: esc() leaves " and ' as they are (text nodes do not escape quotes).
+  function escAttr(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
   function renderMarkdown(raw) {
     let lines = esc(raw).split('\n');
@@ -5705,7 +5707,8 @@ const icons = {
       if (!target) for (const k of Object.keys(parsedArgs)) { if (typeof parsedArgs[k] === 'string' && parsedArgs[k].trim()) { target = toolTarget(k, parsedArgs[k]); break; } }
     }
     if (!target && !rule) target = words.slice(1).join(' ');
-    return '<span class="tr-verb">' + esc(verb) + '</span>' + (target ? ' <span class="tr-target" title="' + esc(target) + '">' + esc(target) + '</span>' : '');
+    // escAttr, not esc: esc leaves quotes as they are, and the target (a raw command line) goes into an attribute.
+    return '<span class="tr-verb">' + esc(verb) + '</span>' + (target ? ' <span class="tr-target" title="' + escAttr(target) + '">' + esc(target) + '</span>' : '');
   }
   // The text of a tool result (MCP envelopes unwrapped), for the row's stat.
   function toolResultText(raw) {
