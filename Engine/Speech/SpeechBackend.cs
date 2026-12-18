@@ -53,6 +53,9 @@ internal interface ISpeechBackend : IAsyncDisposable
     Task InterruptAsync(string? itemId, int heardMs, CancellationToken ct);
     /// <summary>Return a tool result and let the voice model respond to it.</summary>
     Task ToolResultAsync(string callId, string output, CancellationToken ct);
+    /// <summary>Return a tool result WITHOUT a reply: the voice model stays silent until the user speaks again
+    /// (<c>wait_for_user</c>). Backends that cannot hold back a reply fall back to <see cref="ToolResultAsync"/>.</summary>
+    Task ToolResultSilentAsync(string callId, string output, CancellationToken ct) => ToolResultAsync(callId, output, ct);
     /// <summary>Tell the voice model something happened in Mux (not from the user) and let it speak if it should.</summary>
     Task NotifyAsync(string note, CancellationToken ct);
 }
@@ -140,6 +143,10 @@ internal sealed class RealtimeBackend(RealtimeSession rt, SpeechConfig? cfg = nu
         await rt.SendAsync(RealtimeProtocol.FunctionOutput(callId, output), ct).ConfigureAwait(false);
         await rt.SendAsync(RealtimeProtocol.ResponseCreate(), ct).ConfigureAwait(false);
     }
+
+    /// <summary>The result goes into the conversation; no <c>response.create</c>, so the model says nothing.</summary>
+    public Task ToolResultSilentAsync(string callId, string output, CancellationToken ct) =>
+        rt.SendAsync(RealtimeProtocol.FunctionOutput(callId, output), ct);
 
     public async Task NotifyAsync(string note, CancellationToken ct)
     {

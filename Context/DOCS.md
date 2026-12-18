@@ -214,7 +214,10 @@ running task), `stop` (like Esc), `run_command` (any slash command, e.g. "start 
 session-ending commands need a spoken yes, `blockedCommands` removes commands, `!` shell never) and `panel_keys` (presses
 keys in an open full-screen panel such as the `/resume` or `/history` list, `/setmodel`, `/settings` or `/theme`: arrows,
 enter, escape, `down x3`, `type:words` for a search box, ended by a comma: `type:notes, enter`; keys go one at a time and a call stops as soon as the panel closes or changes, so no keys outlive it; the extensions panels are read-only to the voice), so "open the third session" works by voice. With
-`progressUpdates` on, Mux tells the voice model when a question opens or a task finishes. The voice keeps replies to one
+`progressUpdates` on, Mux tells the voice model when a question opens or a task finishes. The voice answers only speech
+meant for it: for side talk, a call, thinking aloud or background audio it calls `wait_for_user` and stays silent (no
+reply is requested), and when unsure it stays silent; saying "Mux, ..." always counts as addressed. The local narrator
+gets the same tool and rule. The voice keeps replies to one
 or two short sentences unless you ask for detail, and knows the common Mux commands. With `confirmBeforeSend` on
 (default), a request for the agent is held while the voice asks "Ready to send, or anything to add?", so a pause
 mid-thought never sends half a request; say "send" (or add more first). Small talk, status, stop and answers to
