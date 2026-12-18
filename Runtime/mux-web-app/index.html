@@ -15741,8 +15741,8 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   .mux-thr { padding: 0 6px 6px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
   .mux-thr[hidden] { display: none; }
   .mux-thr-head { display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px; }
-  .mux-thr-head .ttl { flex: 1; font-size: calc(10.5px * var(--ui-font-scale, 1)); color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
-  .mux-thr-head .n { font-size: calc(10.5px * var(--ui-font-scale, 1)); color: var(--muted); font-variant-numeric: tabular-nums; }
+  .mux-thr-head .ttl { flex: 1; font-size: var(--t-xs, calc(11px * var(--ui-font-scale, 1))); color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
+  .mux-thr-head .n { font-size: var(--t-xs, calc(11px * var(--ui-font-scale, 1))); color: var(--muted); font-variant-numeric: tabular-nums; }
   .mux-thr-row { position: relative; display: flex; align-items: center; border: 1px solid transparent; border-radius: var(--radius, 6px); }
   .mux-thr-row:hover, .mux-thr-row:focus-within { background: rgba(var(--mux-tint-rgb), .05); }
   .mux-thr-row.on { border-color: var(--border); background: rgba(var(--accent-rgb), .10); }
@@ -15772,15 +15772,15 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   .mux-thr-stop { flex: 0 0 auto; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 6px 8px; margin-left: 2px; border-radius: var(--radius, 6px); line-height: 0; }
   .mux-thr-stop:hover { color: var(--red); }
   .mux-thr-new { display: flex; align-items: center; gap: 6px; width: 100%; margin-top: 6px; border: 1px solid var(--border); background: none; color: var(--muted);
-    font: inherit; font-size: calc(12.5px * var(--ui-font-scale, 1)); cursor: pointer; padding: 6px 8px; border-radius: var(--radius, 6px); text-align: left; }
+    font: inherit; font-size: var(--t-sm, calc(12px * var(--ui-font-scale, 1))); cursor: pointer; padding: 6px 8px; border-radius: var(--radius, 6px); text-align: left; }
   .mux-thr-new:hover:not(:disabled) { color: var(--text); border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
   .mux-thr-new:disabled { opacity: .55; cursor: default; }
   .mux-thr-pop { margin: 4px 0 2px; border: 1px solid var(--border); border-radius: var(--radius, 6px); background: var(--mux-surface-solid, var(--bg)); padding: 4px; }
   .mux-thr-pop[hidden] { display: none; }
-  .mux-thr-pop button { display: block; width: 100%; border: 0; background: none; color: var(--text); font: inherit; font-size: calc(12.5px * var(--ui-font-scale, 1));
+  .mux-thr-pop button { display: block; width: 100%; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--t-sm, calc(12px * var(--ui-font-scale, 1)));
     text-align: left; cursor: pointer; padding: 6px 8px; border-radius: var(--radius, 6px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mux-thr-pop button:hover, .mux-thr-pop button:focus-visible { background: rgba(var(--mux-tint-rgb), .06); outline: none; }
-  .mux-thr-msg { padding: 4px 8px; font-size: calc(11.5px * var(--ui-font-scale, 1)); color: var(--muted); line-height: 1.45; }
+  .mux-thr-msg { padding: 4px 8px; font-size: var(--t-sm, calc(12px * var(--ui-font-scale, 1))); color: var(--muted); line-height: 1.45; }
   .mux-thr-msg.warn { color: var(--amber); }
   /* The open thread's frame covers the main session's column (header to bottom); the rail stays usable. */
   /* An iframe is a replaced element: width:auto would be its 300px default, so the width is set explicitly. */
@@ -15886,8 +15886,8 @@ html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-
   var userAt = 0;
   function markUser(e){ if (e.type !== 'keydown' || e.key === 'Tab') userAt = Date.now(); }
   document.addEventListener('pointerdown', markUser, true); document.addEventListener('keydown', markUser, true);
-  var PEN_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><line x1="13.5" y1="6.5" x2="17.5" y2="10.5"/></svg>';
-  var STOP_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>';
+  var PEN_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><line x1="13.5" y1="6.5" x2="17.5" y2="10.5"/></svg>';
+  var STOP_ICON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>';
 
   function say(text, warn){ msg.textContent = text || ''; msg.classList.toggle('warn', !!warn); }
 
@@ -15926,8 +15926,8 @@ html[data-mux-style]:not([data-mux-style="classic"]) :is(.mux-thr-row, .mux-thr-
   // colour alone would carry (ask, error) also get a small-caps word, so state never relies on colour.
   var RING = { busy: 'work', ask: 'ask', err: 'err', off: 'err' };
   var WORD = { ask: 'needs you', err: 'error', off: 'stopped' };
-  function ringHtml(st){ return '<span class="mux-ring" data-ring="' + (RING[st] || 'idle') + '" aria-hidden="true"></span>'; }
-  function wordHtml(st){ return WORD[st] ? '<span class="mux-state-word" data-state="' + st + '">' + WORD[st] + '</span>' : ''; }
+  function ringHtml(st){ return '<span class="mux-ring" data-ring="' + window.escHtml(RING[st] || 'idle') + '" aria-hidden="true"></span>'; }
+  function wordHtml(st){ return WORD[st] ? '<span class="mux-state-word" data-state="' + window.escHtml(st) + '">' + WORD[st] + '</span>' : ''; }
   window.MuxRing = { html: ringHtml, word: wordHtml };
 
   function show(id){

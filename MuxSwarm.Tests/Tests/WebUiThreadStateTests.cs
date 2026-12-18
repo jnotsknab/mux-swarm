@@ -29,7 +29,7 @@ public class WebUiThreadStateTests
     public void ThreadRows_CarryAStateWord_NotOnlyAColour()
     {
         Assert.Contains("var WORD = { ask: 'needs you', err: 'error', off: 'stopped' };", Html);
-        Assert.Contains("function wordHtml(st){ return WORD[st] ? '<span class=\"mux-state-word\" data-state=\"' + st + '\">' + WORD[st] + '</span>' : ''; }", Html);
+        Assert.Contains("function wordHtml(st){ return WORD[st] ? '<span class=\"mux-state-word\" data-state=\"' + window.escHtml(st) + '\">' + WORD[st] + '</span>' : ''; }", Html);
         Assert.Contains("b.innerHTML = ring + '<span class=\"nm\"></span>' + wordHtml(st) + '<span class=\"ag\"></span>';", Html);
         Assert.Contains(".mux-state-word { flex: 0 0 auto; text-transform: lowercase; font-variant-caps: all-small-caps;", Html);
         Assert.Contains("window.MuxRing = { html: ringHtml, word: wordHtml };", Html);

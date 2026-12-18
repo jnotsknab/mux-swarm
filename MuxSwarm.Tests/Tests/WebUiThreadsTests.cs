@@ -92,7 +92,7 @@ public class WebUiThreadsTests
     {
         var js = Block("<!-- ===== Threads:", "<!-- ===== /Threads ===== -->");
         Assert.Contains("var RING = { busy: 'work', ask: 'ask', err: 'err', off: 'err' };", js);
-        Assert.Contains("'<span class=\"mux-ring\" data-ring=\"' + (RING[st] || 'idle') + '\" aria-hidden=\"true\"></span>'", js);
+        Assert.Contains("'<span class=\"mux-ring\" data-ring=\"' + window.escHtml(RING[st] || 'idle') + '\" aria-hidden=\"true\"></span>'", js);
         Assert.Contains("else if (t === 'error') s = 'err';", js);
         Assert.Contains("watch('', window);", js);                            // Main gets a ring too
         Assert.DoesNotContain("mux-thr-dot", Html);                           // the old square mark is gone
