@@ -237,6 +237,7 @@ internal sealed class LocalBackend : ISpeechBackend
         var said = new StringBuilder();
         var pending = new StringBuilder();
         var calls = new List<FunctionCallContent>();
+        _events.Writer.TryWrite(new SpeechEvent(SpeechEventKind.ResponseStarted));
         try
         {
             await foreach (var upd in _narrator.GetStreamingResponseAsync(Snapshot(), _options, reply.Token).ConfigureAwait(false))
@@ -259,7 +260,12 @@ internal sealed class LocalBackend : ISpeechBackend
             if (said.Length > 0) lock (_gate) _history.Add(new ChatMessage(ChatRole.Assistant, said.ToString().Trim() + " [interrupted]"));
             return;
         }
-        finally { lock (_gate) { if (_reply == reply) _reply = null; } reply.Dispose(); }
+        finally
+        {
+            lock (_gate) { if (_reply == reply) _reply = null; }
+            reply.Dispose();
+            _events.Writer.TryWrite(new SpeechEvent(SpeechEventKind.ResponseDone));
+        }
 
         var assistant = new ChatMessage(ChatRole.Assistant, []);
         if (said.Length > 0) assistant.Contents.Add(new TextContent(said.ToString().Trim()));

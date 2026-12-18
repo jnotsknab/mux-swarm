@@ -175,6 +175,50 @@ public class VoiceBargeInTests
     }
 
     [Fact]
+    public async Task ReplyInFlight_NotYetAudible_IsCancelledWhenTheUserKeepsTalking()
+    {
+        await using var r = await Rig.StartAsync();
+        await r.Server.SendAsync("""{"type":"response.created","response":{"id":"resp1"}}""");   // generating, no audio yet
+        await Task.Delay(100);
+        await r.Server.SendAsync("""{"type":"input_audio_buffer.speech_started"}""");
+        r.Server.Expect("response.cancel", 3000);   // old code: nothing cancelled it (server cancel is off with a window)
+        // Its late audio is not played over the user.
+        await r.Server.SendAsync("""{"type":"response.output_audio.delta","item_id":"it1","delta":"AAAAAA=="}""");
+        await Task.Delay(200);
+        Assert.Equal(0, r.Speaker.Writes);
+    }
+
+    [Fact]
+    public async Task ReplyInFlight_TwoWords_CancelAtOnce()
+    {
+        await using var r = await Rig.StartAsync(bargeInMs: 5000);
+        await r.Server.SendAsync("""{"type":"response.created","response":{"id":"resp1"}}""");
+        await r.Server.SendAsync("""{"type":"input_audio_buffer.speech_started"}""");
+        await r.Server.SendAsync(Transcript("actually wait"));
+        r.Server.Expect("response.cancel", 2000);
+    }
+
+    [Fact]
+    public async Task StopWord_MutesOnlyTheCutReply_LaterRepliesAreHeard()
+    {
+        await using var r = await Rig.StartAsync(bargeInMs: 5000);
+        await r.PlayAsync();
+        await r.Server.SendAsync(Transcript("stop"));
+        r.Server.Expect("response.cancel", 2000);
+        // The model's reply to "stop" itself stays silent...
+        await r.Server.SendAsync("""{"type":"response.created","response":{"id":"r2"}}""");
+        await r.Server.SendAsync("""{"type":"response.output_audio.delta","item_id":"it2","delta":"AAAAAA=="}""");
+        await r.Server.SendAsync("""{"type":"response.done","response":{"status":"completed"}}""");
+        await Task.Delay(200);
+        Assert.Equal(1, r.Speaker.Writes);
+        // ...but the agent's answer that arrives later (no new speech from the user in between) is heard.
+        await Task.Delay(LiveSpeechSession.StopMuteMs + 200);
+        await r.Server.SendAsync("""{"type":"response.created","response":{"id":"r3"}}""");
+        await r.Server.SendAsync("""{"type":"response.output_audio.delta","item_id":"it3","delta":"AAAAAA=="}""");
+        await Until(() => r.Speaker.Writes >= 2);   // old code: muted until the user spoke again
+    }
+
+    [Fact]
     public async Task ZeroWindow_CancelsAtTheFirstSound()
     {
         await using var r = await Rig.StartAsync(bargeInMs: 0);
