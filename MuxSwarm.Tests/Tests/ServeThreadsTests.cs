@@ -318,6 +318,98 @@ public sealed class ServeThreadsTests : IAsyncLifetime
         if (warns) Assert.Contains($"{perMb} MB", w);
     }
 
+    [Fact]
+    public async Task Start_CancelledWhileWaiting_LeavesNoProcessBehind()
+    {
+        // Review round 1: a start whose caller goes away while the child boots must not leave that child running
+        // outside the list (invisible to GET /api/threads and the cap). The child here is a plain sleeper that never
+        // serves /api/health; its PID is captured so only it is checked and cleaned up.
+        var prev = (ServeThreads.ReadyTimeout, ServeThreads.StartStagger);
+        ServeThreads.ReadyTimeout = TimeSpan.FromSeconds(30);
+        ServeThreads.StartStagger = TimeSpan.Zero;
+        ServeThreads.StartInfoOverride = (_, _, _) =>
+        {
+            var psi = OperatingSystem.IsWindows()
+                ? new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "ping.exe"), "-n 60 127.0.0.1")
+                : new System.Diagnostics.ProcessStartInfo("sleep", "60");
+            psi.UseShellExecute = false; psi.CreateNoWindow = true;
+            psi.RedirectStandardInput = psi.RedirectStandardOutput = psi.RedirectStandardError = true;
+            return psi;
+        };
+        var before = ChildPids();
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1.5));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ServeThreads.StartAsync(null, cts.Token));
+            var started = ChildPids().Except(before).ToList();
+            await Task.Delay(500);
+            Assert.Empty(started.Where(Alive));
+            Assert.Empty(ServeThreads.List());
+        }
+        finally
+        {
+            ServeThreads.StartInfoOverride = null;
+            (ServeThreads.ReadyTimeout, ServeThreads.StartStagger) = prev;
+            foreach (var pid in ChildPids().Except(before)) { try { System.Diagnostics.Process.GetProcessById(pid).Kill(true); } catch { } }
+        }
+    }
+
+    private static HashSet<int> ChildPids() =>
+        System.Diagnostics.Process.GetProcessesByName(OperatingSystem.IsWindows() ? "PING" : "sleep").Select(p => p.Id).ToHashSet();
+
+    private static bool Alive(int pid)
+    {
+        try { return !System.Diagnostics.Process.GetProcessById(pid).HasExited; } catch { return false; }
+    }
+
+    [Fact]
+    public void ProcessCleanup_RunsThreadStopFirst_SoChildrenDieWithTheirWholeTree()
+    {
+        // Review round 1: on Unix ProcessCleanup kills tracked PIDs alone (orphaning a child's MCP servers);
+        // ServeThreads.StopAll (tree kills) must run before that on every exit path.
+        var src = File.ReadAllText(Path.Combine(RepoRoot(), "Engine", "ServeThreads.cs"));
+        Assert.Contains("ProcessCleanup.BeforeShutdown += StopAll;", src);
+        var pc = File.ReadAllText(Path.Combine(RepoRoot(), "Engine", "ProcessCleanup.cs"));
+        int start = pc.IndexOf("public void Shutdown()", StringComparison.Ordinal);
+        int hook = pc.IndexOf("before?.Invoke()", start, StringComparison.Ordinal);
+        int kill = pc.IndexOf("Process.GetProcessById(pid)", start, StringComparison.Ordinal);
+        Assert.True(start > 0 && hook > start && kill > hook, "the before-stop hook must run before tracked PIDs are killed");
+    }
+
+    [Fact]
+    public void LoopbackSockets_BypassAnyProxy_AndPrunedChildrenAreUntracked()
+    {
+        // Review round 1: ClientWebSocket inherits HTTP(S)_PROXY; a pruned/exited child's PID must leave ProcessCleanup.
+        var src = File.ReadAllText(Path.Combine(RepoRoot(), "Engine", "ServeThreads.cs"));
+        Assert.Contains("ws.Options.Proxy = null;", src);
+        Assert.DoesNotContain("new ClientWebSocket()", src.Replace("var ws = new ClientWebSocket();", ""));
+        Assert.Contains("if (t.Process is { HasExited: true } p && _threads.TryRemove(t.Id, out _)) Kill(p);", src);
+        Assert.Contains("if (pid > 0) ProcessCleanup.Instance.Untrack(pid);", src);
+    }
+
+    [Fact]
+    public async Task Start_ReadsAChunkedBody()
+    {
+        // Review round 1: a POST without Content-Length (chunked) had its agent ignored and started the default
+        // agent. An unknown agent in a chunked body must now be read and rejected (404).
+        App.Config.Serve.Threads.Max = 0;   // never reach a real start
+        using var http = Client();
+        var content = new StreamContent(new MemoryStream(Encoding.UTF8.GetBytes("""{"agent":"NoSuchAgent-xyz"}""")));
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{_mainUrl}/api/threads") { Content = content };
+        req.Headers.TransferEncodingChunked = true;
+        var res = await http.SendAsync(req);
+        Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
+        Assert.Contains("NoSuchAgent-xyz", await res.Content.ReadAsStringAsync());
+    }
+
+    private static string RepoRoot()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+            if (File.Exists(Path.Combine(d.FullName, "MuxSwarm.csproj"))) return d.FullName;
+        throw new DirectoryNotFoundException("MuxSwarm.csproj not found");
+    }
+
     private static async Task<string> ReceiveText(ClientWebSocket ws)
     {
         using var cts = new CancellationTokenSource(5000);

@@ -29,6 +29,9 @@ public sealed class ProcessCleanup : IDisposable
     // ── Shutdown grace period ──
     private static readonly TimeSpan ShutdownGrace = TimeSpan.FromSeconds(5);
 
+    /// <summary>Runs once at the start of <see cref="Shutdown"/>, before tracked PIDs are killed.</summary>
+    internal static Action? BeforeShutdown;
+
     /// <summary>
     /// Gets the singleton instance, creating it on first access.
     /// The job object (Windows) is created immediately.
@@ -129,6 +132,10 @@ public sealed class ProcessCleanup : IDisposable
     public void Shutdown()
     {
         if (_disposed) return;
+
+        // Owners that stop their children more carefully than a single-PID kill (whole trees) go first.
+        var before = Interlocked.Exchange(ref BeforeShutdown, null);
+        try { before?.Invoke(); } catch (Exception ex) { Debug.WriteLine($"[CLEANUP] before-stop hook failed: {ex.Message}"); }
 
         List<int> pids;
         lock (_pidLock)

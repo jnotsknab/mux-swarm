@@ -56,6 +56,9 @@ internal static class ServeThreads
     /// <summary>Test seam: the executable children run (default: this process's own executable).</summary>
     internal static string? ExecutableOverride;
 
+    /// <summary>Test seam: builds a child's start info from (port, agent, token file); default <see cref="BuildStartInfo"/>.</summary>
+    internal static Func<int, string?, string?, ProcessStartInfo>? StartInfoOverride;
+
     /// <summary>True when this process is a thread child (it never hosts threads itself or runs the daemon).</summary>
     internal static bool IsChild { get; private set; }
 
@@ -118,7 +121,7 @@ internal static class ServeThreads
             if (TryGetThreadId(context, out var id)) await ForwardAsync(context, id);
             else await next();
         });
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => StopAll();
+        ProcessCleanup.BeforeShutdown += StopAll;   // runs first on every exit path of the serve process
     }
 
     /// <summary>
@@ -154,7 +157,7 @@ internal static class ServeThreads
     private static async Task HandleStart(HttpContext context)
     {
         string? agent = null;
-        if (context.Request.ContentLength is > 0)
+        if (context.Request.ContentLength is > 0 || context.Request.Headers.TransferEncoding.Count > 0)
         {
             try
             {
@@ -202,6 +205,8 @@ internal static class ServeThreads
     {
         await _startGate.WaitAsync(ct);
         string? tokenFile = null;
+        Process? process = null;
+        bool registered = false;
         try
         {
             Prune();
@@ -221,8 +226,8 @@ internal static class ServeThreads
             }
 
             if (_threads.IsEmpty) _freeBeforeThreads = AvailableMemoryBytes();
-            var process = Process.Start(BuildStartInfo(port, agent, tokenFile))
-                          ?? throw new InvalidOperationException("the child process did not start");
+            process = Process.Start((StartInfoOverride ?? BuildStartInfo)(port, agent, tokenFile))
+                      ?? throw new InvalidOperationException("the child process did not start");
             _lastStartUtc = DateTime.UtcNow;
             ProcessCleanup.Instance.Track(process);   // Windows: kill-on-close job; elsewhere: stopped on exit
             try { process.StandardInput.Close(); } catch { /* the child never reads stdin */ }
@@ -236,12 +241,10 @@ internal static class ServeThreads
                 Process = process,
             };
             if (!await WaitReadyAsync(thread, ct))
-            {
-                await StopAsync(thread);
                 return (null, "The thread did not become ready in time.", 504);
-            }
             thread = thread with { FootprintBytes = WorkingSet(process) };
             _threads[thread.Id] = thread;
+            registered = true;
             return (thread, null, 201);
         }
         catch (OperationCanceledException) { throw; }
@@ -251,6 +254,8 @@ internal static class ServeThreads
         }
         finally
         {
+            // Any path that did not register the thread (not ready, error, caller gone) must not leave its process.
+            if (!registered && process is not null) Kill(process);
             if (tokenFile is not null) { try { File.Delete(tokenFile); } catch { /* the child deletes it first */ } }
             _startGate.Release();
         }
@@ -332,10 +337,11 @@ internal static class ServeThreads
     private static async Task StopAsync(ThreadInfo t)
     {
         var p = t.Process;
-        if (p is null || p.HasExited) return;
+        if (p is null) return;
+        if (p.HasExited) { Kill(p); return; }
         try
         {
-            using var ws = new ClientWebSocket();
+            using var ws = NewLoopbackSocket();
             if (t.Token.Length > 0) ws.Options.SetRequestHeader("Authorization", "Bearer " + t.Token);
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
             await ws.ConnectAsync(new Uri($"ws://127.0.0.1:{t.Port}/ws?replay=0"), cts.Token);
@@ -356,25 +362,41 @@ internal static class ServeThreads
             await p.WaitForExitAsync(wait.Token);
         }
         catch { /* killed below */ }
-        try { if (!p.HasExited) p.Kill(entireProcessTree: true); } catch { /* already gone */ }
-        ProcessCleanup.Instance.Untrack(p.Id);
+        Kill(p);
     }
 
-    /// <summary>Kill every child (the main serve is exiting). PID-scoped: only processes this serve started.</summary>
+    /// <summary>Kill a child's whole process tree (its MCP servers too) by its own PID and stop tracking that PID.</summary>
+    private static void Kill(Process p)
+    {
+        int pid = -1;
+        try { pid = p.Id; } catch { /* never started */ }
+        try { if (!p.HasExited) p.Kill(entireProcessTree: true); } catch { /* already gone */ }
+        if (pid > 0) ProcessCleanup.Instance.Untrack(pid);   // a reused PID must never be killed later
+    }
+
+    /// <summary>
+    /// Kill every child (the main serve is exiting). PID-scoped: only processes this serve started. Runs before
+    /// <see cref="ProcessCleanup"/> kills tracked PIDs, which on Unix would end a child alone and orphan its MCP servers.
+    /// </summary>
     internal static void StopAll()
     {
         foreach (var id in _threads.Keys.ToList())
-        {
-            if (!_threads.TryRemove(id, out var t) || t.Process is not { } p) continue;
-            try { if (!p.HasExited) p.Kill(entireProcessTree: true); } catch { /* already gone */ }
-        }
+            if (_threads.TryRemove(id, out var t) && t.Process is { } p) Kill(p);
     }
 
     /// <summary>Forget threads whose child exited on its own (e.g. <c>/exit</c> typed in it).</summary>
     private static void Prune()
     {
         foreach (var t in _threads.Values)
-            if (t.Process is { HasExited: true }) _threads.TryRemove(t.Id, out _);
+            if (t.Process is { HasExited: true } p && _threads.TryRemove(t.Id, out _)) Kill(p);
+    }
+
+    /// <summary>A WebSocket client for a loopback child: never routed through a system or environment proxy.</summary>
+    private static ClientWebSocket NewLoopbackSocket()
+    {
+        var ws = new ClientWebSocket();
+        ws.Options.Proxy = null;
+        return ws;
     }
 
     // ---- forwarding ---------------------------------------------------------------------------------------
@@ -436,7 +458,7 @@ internal static class ServeThreads
 
     private static async Task ForwardWebSocketAsync(HttpContext context, ThreadInfo t)
     {
-        using var upstream = new ClientWebSocket();
+        using var upstream = NewLoopbackSocket();
         if (t.Token.Length > 0) upstream.Options.SetRequestHeader("Authorization", "Bearer " + t.Token);
         try { await upstream.ConnectAsync(new Uri(ChildUrl(t, context.Request, "ws")), context.RequestAborted); }
         catch (Exception ex) when (ex is WebSocketException or HttpRequestException)
