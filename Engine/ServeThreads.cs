@@ -29,7 +29,13 @@ internal static class ServeThreads
 
         /// <summary>This child's own working set when it became ready (bytes; 0 = unknown).</summary>
         public long FootprintBytes { get; init; }
+
+        /// <summary>The name a user gave the thread (empty = none; clients show their default).</summary>
+        public string Name { get; init; } = "";
     }
+
+    /// <summary>Longest thread name accepted by <c>PATCH /api/threads/{id}</c>.</summary>
+    internal const int MaxNameLength = 80;
 
     /// <summary>Marks a process as a thread child (set only in a child's environment, cleared at its startup).</summary>
     internal const string ChildEnv = "MUX_THREAD_CHILD";
@@ -115,6 +121,7 @@ internal static class ServeThreads
         app.MapGet("/api/threads", HandleList);
         app.MapPost("/api/threads", HandleStart);
         app.MapDelete("/api/threads/{id}", HandleStop);
+        app.MapMethods("/api/threads/{id}", new[] { "PATCH" }, HandleRename);
         // Middleware, so a request naming a thread never reaches the main serve's own handler for that path.
         app.Use(async (context, next) =>
         {
@@ -143,6 +150,7 @@ internal static class ServeThreads
     {
         id = t.Id,
         agent = t.Agent,
+        name = t.Name,
         pid = t.Process?.Id,
         startedUtc = t.StartedUtc.ToString("o"),
         footprintMb = t.FootprintBytes / (1024 * 1024),
@@ -198,6 +206,62 @@ internal static class ServeThreads
         }
         await StopAsync(t);
         await WriteJson(context, 200, new { stopped = id });
+    }
+
+    /// <summary>
+    /// <c>PATCH /api/threads/{id}</c> with <c>{"name": "..."}</c>: rename a thread. The name is plain text: control
+    /// characters and whitespace runs become one space, then it is trimmed; at most <see cref="MaxNameLength"/>
+    /// characters; an empty name clears it. Kept on the main serve's thread record only (never sent to the child).
+    /// </summary>
+    private static async Task HandleRename(HttpContext context)
+    {
+        var id = context.Request.RouteValues["id"]?.ToString() ?? "";
+        if (!_threads.ContainsKey(id))
+        {
+            await WriteJson(context, 404, new { error = $"No such thread: {id}" });
+            return;
+        }
+        string? name = null;
+        try
+        {
+            using var doc = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: context.RequestAborted);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("name", out var n)
+                && n.ValueKind == JsonValueKind.String)
+                name = CleanName(n.GetString());
+        }
+        catch (JsonException) { /* reported below */ }
+        if (name is null)
+        {
+            await WriteJson(context, 400, new { error = "Expected a JSON body like {\"name\": \"...\"}" });
+            return;
+        }
+        if (name.Length > MaxNameLength)
+        {
+            await WriteJson(context, 400, new { error = $"The name is longer than {MaxNameLength} characters." });
+            return;
+        }
+        while (_threads.TryGetValue(id, out var t))
+        {
+            var renamed = t with { Name = name };
+            if (_threads.TryUpdate(id, renamed, t))
+            {
+                await WriteJson(context, 200, new { thread = Describe(renamed) });
+                return;
+            }
+        }
+        await WriteJson(context, 404, new { error = $"No such thread: {id}" });   // stopped meanwhile
+    }
+
+    /// <summary>A thread name as plain text: control characters and whitespace runs become one space, then trimmed.</summary>
+    internal static string CleanName(string? name)
+    {
+        var sb = new StringBuilder();
+        foreach (char c in name ?? "")
+        {
+            if (!char.IsWhiteSpace(c) && !char.IsControl(c)) sb.Append(c);
+            else if (sb.Length > 0 && sb[^1] != ' ') sb.Append(' ');
+        }
+        return sb.ToString().Trim();
     }
 
     /// <summary>Start a child serve and wait until it answers. Returns the thread, or an error and HTTP status.</summary>

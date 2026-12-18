@@ -430,6 +430,85 @@ public sealed class ServeThreadsTests : IAsyncLifetime
         Assert.Contains("NoSuchAgent-xyz", await res.Content.ReadAsStringAsync());
     }
 
+    private static Task<HttpResponseMessage> Patch(HttpClient http, string url, string body) =>
+        http.SendAsync(new HttpRequestMessage(HttpMethod.Patch, url) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+
+    [Fact]
+    public async Task Rename_StoresTheCleanedName_ListsIt_AndNeverReachesTheChild()
+    {
+        var t = ServeThreads.AddForTests("CodeAgent", _childPort);
+        using var http = Client();
+
+        var res = await Patch(http, $"{_mainUrl}/api/threads/{t.Id}?thread={t.Id}", """{"name":"  Fix\tthe\n  build  "}""");
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.Equal("Fix the build", JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement
+            .GetProperty("thread").GetProperty("name").GetString());
+
+        var list = JsonDocument.Parse(await http.GetStringAsync($"{_mainUrl}/api/threads")).RootElement;
+        Assert.Equal("Fix the build", list.GetProperty("items")[0].GetProperty("name").GetString());
+        Assert.Equal(0, _childHits);
+
+        // An empty name clears it (clients fall back to their default).
+        Assert.Equal(HttpStatusCode.OK, (await Patch(http, $"{_mainUrl}/api/threads/{t.Id}", """{"name":"   "}""")).StatusCode);
+        list = JsonDocument.Parse(await http.GetStringAsync($"{_mainUrl}/api/threads")).RootElement;
+        Assert.Equal("", list.GetProperty("items")[0].GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task Rename_UnknownThread_Is404()
+    {
+        using var http = Client();
+        var res = await Patch(http, $"{_mainUrl}/api/threads/nope", """{"name":"x"}""");
+        Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("""{"name":5}""")]
+    [InlineData("""{"title":"x"}""")]
+    [InlineData("""["x"]""")]
+    [InlineData("")]
+    public async Task Rename_BadBody_Is400_AndTheNameIsUnchanged(string body)
+    {
+        var t = ServeThreads.AddForTests("CodeAgent", _childPort);
+        using var http = Client();
+        var res = await Patch(http, $"{_mainUrl}/api/threads/{t.Id}", body);
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        Assert.Equal("", ServeThreads.List().Single().Name);
+    }
+
+    [Fact]
+    public async Task Rename_TooLong_Is400()
+    {
+        var t = ServeThreads.AddForTests("CodeAgent", _childPort);
+        using var http = Client();
+        var res = await Patch(http, $"{_mainUrl}/api/threads/{t.Id}", JsonSerializer.Serialize(new { name = new string('a', ServeThreads.MaxNameLength + 1) }));
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        res = await Patch(http, $"{_mainUrl}/api/threads/{t.Id}", JsonSerializer.Serialize(new { name = new string('a', ServeThreads.MaxNameLength) }));
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task Rename_WithAuthOn_NeedsTheMainToken()
+    {
+        ServeMode.SetAuthForTests("main-secret");
+        var t = ServeThreads.AddForTests("CodeAgent", _childPort, token: "child-secret");
+        using var http = Client();
+
+        var denied = await Patch(http, $"{_mainUrl}/api/threads/{t.Id}", """{"name":"x"}""");
+        Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+        Assert.Equal("", ServeThreads.List().Single().Name);
+
+        using var req = new HttpRequestMessage(HttpMethod.Patch, $"{_mainUrl}/api/threads/{t.Id}")
+        {
+            Content = new StringContent("""{"name":"x"}""", Encoding.UTF8, "application/json"),
+        };
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "main-secret");
+        Assert.Equal(HttpStatusCode.OK, (await http.SendAsync(req)).StatusCode);
+        Assert.Equal("x", ServeThreads.List().Single().Name);
+        Assert.Equal(0, _childHits);
+    }
+
     private static string RepoRoot()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
