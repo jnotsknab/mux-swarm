@@ -565,6 +565,21 @@ public class ServeConfig
     /// <summary>Built-in browser shown in the preview panel and shared with the Playwright tools.</summary>
     [JsonPropertyName("browser")]
     public ServeBrowserConfig Browser { get; set; } = new();
+
+    /// <summary>Threads: extra agent sessions running at the same time, each in its own Mux process.</summary>
+    [JsonPropertyName("threads")]
+    public ServeThreadsConfig Threads { get; set; } = new();
+}
+
+/// <summary>
+/// Serve threads (<c>/api/threads</c>): each thread is a separate Mux process with its own session and its own MCP
+/// servers, reached through the main serve. Additive; absent in older configs.
+/// </summary>
+public class ServeThreadsConfig
+{
+    /// <summary>Most threads running at once (default 4, 0 = threads off). Each one costs a full Mux process.</summary>
+    [JsonPropertyName("max")]
+    public int Max { get; set; } = 4;
 }
 
 /// <summary>

@@ -163,7 +163,8 @@ runtime **zero-auth-by-design** behind an nginx perimeter.
   "fileEventsIgnore": ["*.log", "*.lock"],
   "browser": { "enabled": true, "engine": "auto", "playwright": true, "headless": true, "homePage": "https://duckduckgo.com", "profileDir": "" },
   "auth": { "enabled": false, "token": "", "scheme": "bearer" },
-  "editor": { "autoFetch": true, "version": "" }
+  "editor": { "autoFetch": true, "version": "" },
+  "threads": { "max": 4 }
 }
 ```
 
@@ -180,6 +181,7 @@ runtime **zero-auth-by-design** behind an nginx perimeter.
 | *(identity)* | automatic | The browser presents the User-Agent and client hints of a Chromium browser installed on this machine (the one `browser.engine` runs, else the first found), else of the managed version, instead of `HeadlessChrome`. `GET /api/browser` reports the identity in use. |
 | `browser.homePage` | `"https://duckduckgo.com"` | Address new tabs (and the Home button) open. A bare host such as `example.com` becomes https; empty = blank page. |
 | `browser.profileDir` | `""` | Profile directory (cookies, logins). Empty = `BrowserProfiles/<engine>` in the install folder (`managed` for the downloaded build). Keep profiles out of `Sessions`. |
+| `threads.max` | `4` | Most [threads](#threads) (extra agent sessions, each its own Mux process) running at once; `0` turns threads off and hides the web UI's Threads list. Starting one more returns `409`. |
 | `auth.enabled` | `false` | Master switch for app-level bearer auth. When false, behaves exactly as before (open). |
 | `auth.token` | `""` | Literal token, or an env-var reference: `{VAR}`, `${VAR}`, or `$VAR` (resolved at startup). |
 | `auth.scheme` | `"bearer"` | Auth scheme. |
@@ -859,6 +861,7 @@ Pass-through for provider-specific parameters not covered by standard fields:
 --session-retention <n>    Keep only the newest N sessions (default 0 = keep all)
 --stdio                    Machine-readable NDJSON output
 --serve [port]             Start web UI (default 6723)
+--bind <addr>              Listen address for --serve/--telemetry this run (overrides serveAddress; not saved)
 --telemetry [port]         Standalone telemetry dashboard (default 6725)
 --selftest [checks]        Run built-in end-to-end checks against this binary, exit 0/1 (CI harness)
 --daemon                   Enable daemon triggers
@@ -2234,6 +2237,30 @@ Combine with `--daemon` for background triggers alongside the web UI. Combine wi
   connection from the `speech` config (no key reaches the browser) and hands requests to the lead agent exactly like
   `/speech live`. One Live socket at a time (`409` otherwise); same `serve.auth` gate as `/api`.
 - `POST /api/voice/transcribe`: raw audio body (`audio/wav`; `webm`/`ogg`/`mpeg` need ffmpeg on PATH, max 25 MB / 5 min) -> `{ text, ms, model }` via the local whisper.cpp assets from `/voice`. Non-speech annotations are filtered and silence returns `""`; `429` when a transcription is already running, `503` when the assets are not installed. Same `serve.auth` gate as `/api`.
+
+### Threads
+
+Several agent sessions at once, like running several TUIs side by side. The sessions rail's **Threads** list shows
+**Main** (this serve's own session) and every thread; **+ New thread** picks an agent and starts one; selecting a row
+switches instantly (each open thread keeps its own transcript); the stop button ends the thread's session the normal
+way (it is saved and shows under Sessions) and stops its process. Double-click a thread's name (or its pencil) to
+rename it: Enter or leaving the field saves, Escape cancels; the name is kept by the serve, so it survives a reload.
+Each row's ring shows its state: plain = idle, a turning amber arc = working, solid amber = waiting for your answer,
+red = error. The desktop app works the same way.
+
+- **A thread is its own Mux process**: a child `MuxSwarm --serve <port> --bind 127.0.0.1` on the same config files and
+  workspace, booted into an agent session. It starts its own MCP servers, so each thread costs about as much memory as
+  another Mux instance (a lean config: tens of MB; a config with many MCP servers: a few GB). Starting a thread returns
+  a `warning` when another one may not fit in free memory; it never refuses for memory.
+- **One origin, one token**: children listen on loopback only and are reached through this serve:
+  `/ws?thread=<id>` and `/api/...?thread=<id>` are forwarded to the child after this serve's own `serve.auth` check.
+  With auth on, each child gets its own random token in a one-shot user-only file; the main token never reaches a child.
+- Children never run the daemon (triggers and bridges stay in the main process), the watchdog or the telemetry
+  dashboard. They are stopped by their own PID (never by name) when stopped from the list or when the serve exits.
+- **Shared state** is the same as several TUIs on one install: `/set` and `/setmodel` write the shared config files
+  (last write wins), memory files and the knowledge graph have several writers, and all threads share the provider proxy.
+- Cap: `serve.threads.max` (default 4, `0` = off). API: `GET/POST /api/threads`, `PATCH/DELETE /api/threads/<id>`
+  (see `docs/serve-api.md`).
 
 ### In-app editor & auth
 

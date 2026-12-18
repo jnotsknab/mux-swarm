@@ -64,6 +64,14 @@ internal class App
     private static CancellationTokenSource _cts = new();
     private static readonly Lock CtsLock = new();
     public static int ServePort;
+
+    /// <summary>Listen address from <c>--bind</c> for this process only (never saved to config); null = use <c>serveAddress</c>.</summary>
+    internal static string? ServeBindOverride;
+
+    /// <summary>The address <c>--serve</c> (and the telemetry dashboard) binds: <c>--bind</c> when given, else config <c>serveAddress</c>.</summary>
+    internal static string ServeBindAddress =>
+        string.IsNullOrWhiteSpace(ServeBindOverride) ? Config?.ServeAddress ?? "127.0.0.1" : ServeBindOverride;
+
     public static DaemonRunner? DaemonRunner;
 
     /// <summary>True from startup (when <c>--daemon</c> is requested and enabled) until
@@ -432,9 +440,12 @@ internal class App
         }
 
         
-        if (_watchDogEnabled)
+        if (_watchDogEnabled && !ServeThreads.IsChild)   // a thread is stopped on purpose; never restart it
             Common.StartExternalWatchdog(args: args, baseDir: BaseDir, cts: new CancellationTokenSource());
         
+        // A serve thread never runs the daemon (even via startupArgs): triggers and bridges stay in the main process,
+        // nor the telemetry dashboard (its fixed port belongs to the main process).
+        if (ServeThreads.IsChild) parsed = parsed with { DaemonMode = false, TelemetryPort = null };
         DaemonPending = parsed.DaemonMode && Config.Daemon is { Enabled: true };
         if (parsed.ServePort > 0)
             await ServeMode.StartAsync((int)parsed.ServePort);
@@ -2160,6 +2171,17 @@ internal class App
                 case "--serve":
                     if (Common.TryNextUInt(args, ref i, out var sp)) ServePort = (int)sp;
                     else ServePort = 6723;
+                    break;
+                case "--bind":
+                    // Process-only listen address (e.g. a loopback-only child serve); config is untouched.
+                    var bindAddr = NextValue(args, ref i);
+                    if (!string.IsNullOrWhiteSpace(bindAddr) && !bindAddr.StartsWith("-", StringComparison.Ordinal))
+                        ServeBindOverride = bindAddr.Trim();
+                    else
+                    {
+                        if (bindAddr != null) i--;
+                        MuxConsole.WriteWarning("--bind requires an address (e.g. --bind 127.0.0.1)");
+                    }
                     break;
                 case "--telemetry":
                     // Standalone telemetry dashboard (parity with /telemetry). Optional port.
