@@ -57,6 +57,16 @@ internal sealed class PuppetSession : IDisposable
     /// <summary>Test seam: sleep used by waits (tests replace it to run instantly).</summary>
     internal Action<int> Sleep = Thread.Sleep;
 
+    /// <summary>Test seam: the spoken pause before a send or delete; returns true when it ran out, false when Puppet was
+    /// stopped meanwhile (the user said stop, pressed the hotkey or Esc).</summary>
+    internal Func<int, CancellationToken, bool> Pause = (ms, stop) =>
+    {
+        try { return !stop.WaitHandle.WaitOne(ms); }
+        catch (ObjectDisposedException) { return false; }   // /puppet off disposes the session right after stopping it
+    };
+
+    private int _failedBatches;   // failed batches in a row (stuck detection for the voice)
+
     /// <summary>The area Puppet looks at now (virtual-screen pixels): one monitor, or every monitor with <c>all</c>.</summary>
     public ScreenRect Area { get; private set; }
 
@@ -385,7 +395,9 @@ internal sealed class PuppetSession : IDisposable
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { elements = $"Elements: could not read them ({ex.Message})."; }
             var summary = Summarize(before, shot, fgBefore, _lastForeground);
-            return new PuppetBatchResult(steps, settled is null ? summary : settled + "\n" + summary, shot, elements);
+            var result = new PuppetBatchResult(steps, settled is null ? summary : settled + "\n" + summary, shot, elements);
+            TellVoice(steps, result.Summary);
+            return result;
         }
     }
 
@@ -411,6 +423,26 @@ internal sealed class PuppetSession : IDisposable
         }
         LogSettle(last, "no change", null);
         return ExpectsChange(last) ? $"No visible change after {last.Describe()} (waited {_settleMs} ms); check the screenshot before going on." : null;
+    }
+
+    /// <summary>
+    /// Keep a live voice informed without making it talk: every batch is context only; three failed batches in a row
+    /// (not pauses for the user's own input, not a stop) make Puppet "stuck", the one thing said out loud.
+    /// </summary>
+    private void TellVoice(List<PuppetResult> steps, string summary)
+    {
+        if (PuppetVoice.Listener is not { } voice) return;
+        bool failed = steps.Count > 0 && !steps.All(s => s.Done);
+        bool expected = steps.Any(s => s.Message.StartsWith("Paused", StringComparison.Ordinal) || s.Message.StartsWith("Stopped", StringComparison.Ordinal)
+                                       || s.Message.StartsWith("Puppet is stopped", StringComparison.Ordinal));
+        _failedBatches = failed && !expected ? _failedBatches + 1 : 0;
+        try
+        {
+            voice.Note($"Puppet (computer use) did {steps.Count(s => s.Done)} of {steps.Count} actions. {summary}");
+            if (_failedBatches == PuppetVoice.StuckAfter)
+                voice.Milestone($"Puppet seems stuck: its last {PuppetVoice.StuckAfter} attempts failed ({steps.LastOrDefault(s => !s.Done)?.Message}).");
+        }
+        catch { /* the voice never breaks an action */ }
     }
 
     private PuppetWindow SafeForeground()
@@ -444,6 +476,15 @@ internal sealed class PuppetSession : IDisposable
             return new(false, $"Stopped: the window in front changed to \"{fg.Title}\" since the last screenshot; look at the new screenshot before acting.");
         }
         if (_stop.IsCancellationRequested) return new(false, $"Puppet is stopped ({StopReason}).");
+
+        // With live voice on, a send / delete / pay type action is announced and waits a few seconds so the user can say
+        // stop (on-screen approvals stay with the user; voice can only cancel here).
+        if (PuppetVoice.Listener is { } voice && PuppetVoice.Risky(a) is { } verb)
+        {
+            voice.Say($"{verb} in {PuppetVoice.ConfirmPauseMs / 1000} seconds. Say stop to cancel.");
+            Log(a, "announced", verb);
+            if (!Pause(PuppetVoice.ConfirmPauseMs, _stop.Token)) return new(false, $"Puppet is stopped ({StopReason}).");
+        }
 
         var (sx, sy) = a.HasPoint ? frame.ToScreen(a.X, a.Y) : (0, 0);
         var (sx2, sy2) = a.Kind == PuppetActionKind.Drag ? frame.ToScreen(a.X2, a.Y2) : (0, 0);
