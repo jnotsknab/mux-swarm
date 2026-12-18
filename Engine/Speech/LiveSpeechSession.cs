@@ -80,6 +80,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
         _confirmBeforeSend = options?.ConfirmBeforeSend ?? false;
         _agent.Answered += OnAnswered;
         VoiceBridge.Progress += OnProgress;
+        VoiceBridge.Context += OnContext;
     }
 
     /// <summary>Current state (Speaking/Listening are derived from playback).</summary>
@@ -333,16 +334,43 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
         }
     }
 
-    /// <summary>A Mux event the voice model should hear about (progress updates). Dropped while the user talks.</summary>
+    /// <summary>Longest a milestone waits for the user and the voice to be quiet before it is spoken anyway.</summary>
+    internal const int MilestoneWaitMs = 30_000;
+
+    /// <summary>
+    /// A milestone the voice should say (a question opened, a task finished or failed). It waits until the user is not
+    /// talking and the voice is not speaking, so it never talks over either; with <c>progressUpdates</c> off it only
+    /// updates what the model knows.
+    /// </summary>
     internal void OnProgress(string note)
     {
-        if (!_progress || _userSpeaking || _cts is not { IsCancellationRequested: false } cts) return;
-        _ = NotifySafeAsync(note, cts.Token);
+        if (_cts is not { IsCancellationRequested: false } cts) return;
+        _ = _progress ? MilestoneAsync(note, cts.Token) : ContextSafeAsync(note, cts.Token);
     }
 
-    private async Task NotifySafeAsync(string note, CancellationToken ct)
+    /// <summary>Work in progress: the model learns about it, nothing is spoken, no reply is requested.</summary>
+    internal void OnContext(string note)
     {
-        try { await _rt.NotifyAsync(note, ct).ConfigureAwait(false); }
+        if (_cts is not { IsCancellationRequested: false } cts) return;
+        _ = ContextSafeAsync(note, cts.Token);
+    }
+
+    private async Task MilestoneAsync(string note, CancellationToken ct)
+    {
+        try
+        {
+            var waited = System.Diagnostics.Stopwatch.StartNew();
+            while ((_userSpeaking || _audio.IsPlaying(EchoTailMs)) && waited.ElapsedMilliseconds < MilestoneWaitMs)
+                await Task.Delay(100, ct).ConfigureAwait(false);
+            await _rt.NotifyAsync(note, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { _notice($"[speech] update failed: {ex.Message}"); }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task ContextSafeAsync(string note, CancellationToken ct)
+    {
+        try { await _rt.ContextAsync(note, ct).ConfigureAwait(false); }
         catch (Exception ex) when (ex is not OperationCanceledException) { _notice($"[speech] update failed: {ex.Message}"); }
         catch (OperationCanceledException) { }
     }
@@ -396,9 +424,10 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
         }
         if (other)
         {
-            // Still a progress update, so a user who only listens hears that it finished.
-            OnProgress($"A task finished ({outcome}). Its answer, for you to summarize only if the user would want to hear it: " +
-                       AnswerForVoice(answer, outcome));
+            // Not the spoken request: a typed turn the user watched on screen. The voice learns how it went (so "how did that
+            // go?" works) but only speaks up on its own when it failed.
+            var note = $"A task finished ({outcome}). Its answer, for you to summarize only if the user asks: " + AnswerForVoice(answer, outcome);
+            if (outcome is "ok" or "interrupted") OnContext(note); else OnProgress(note);
             return;
         }
         SetState(LiveState.Listening);
@@ -515,6 +544,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
     {
         _agent.Answered -= OnAnswered;
         VoiceBridge.Progress -= OnProgress;
+        VoiceBridge.Context -= OnContext;
         _up.Writer.TryComplete();
         _audio.Clear();
         await _rt.DisposeAsync().ConfigureAwait(false);

@@ -41,8 +41,20 @@ internal static class VoiceBridge
     /// <summary>An answer the voice session gives to the open question (index/indices, or text).</summary>
     internal sealed record PromptAnswer(int Index, IReadOnlyList<int>? Checked, string? Text, bool Cancel);
 
-    /// <summary>Raised when something worth telling the user happens (a question opened, a turn ended). Never blocks.</summary>
+    /// <summary>Raised for a milestone worth saying out loud (a question opened, a task finished or failed). Never blocks.</summary>
     internal static event Action<string>? Progress;
+
+    /// <summary>Raised for something the voice should know but not say unprompted (work in progress). Never blocks.</summary>
+    internal static event Action<string>? Context;
+
+    /// <summary>Tell the voice about work in progress without making it speak: it can mention it when the user asks.</summary>
+    internal static void Note(string text)
+    {
+        try { Context?.Invoke(text); } catch { /* listeners never break the caller */ }
+    }
+
+    /// <summary>A milestone the voice should say out loud (done, stuck, failed, needs the user).</summary>
+    internal static void Milestone(string text) => Raise(text);
 
     // ------------------------------------------------------------ reporting (TUI + orchestrator)
 
