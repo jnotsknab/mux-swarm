@@ -1889,6 +1889,9 @@ earlier name of Gazette) still loads as Gazette.
 
 **Hide status updates** (Settings, on by default) hides background status chatter (success, info, debug and step rows).
 Errors and warnings always show, and every reply to a `/command` you type shows until the next prompt.
+**Status line style** (Settings > Status lines & Cards): `line` (default) draws each status row as a hairline rule plus a
+small-caps level word (DONE / INFO / WARN / ERROR / DEBUG) in the level colour; `compact` keeps the tinted tag on a filled
+row. A saved `pill` value from older builds loads as `line`.
 
 **Hooks** (stable contract; class names are not): `data-mux="header | header-actions | transcript |
 msg-user | msg-agent | prose | tool | event | thinking | composer | composer-input | composer-actions |

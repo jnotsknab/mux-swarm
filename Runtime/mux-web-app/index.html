@@ -1570,7 +1570,6 @@ body.hide-all-pills .event-group { display: none !important; }
 }
 .mux-splash-new:hover { background: color-mix(in srgb, var(--accent) 85%, var(--text)); }
 .mux-splash-new:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.mux-splash-hint { color: var(--muted); font-size: calc(12px * var(--ui-font-scale, 1)); max-width: 46ch; }
 
 @media (max-width: 640px) {
   .mux-splash-mark { font-size: calc(30px * var(--ui-font-scale, 1)); letter-spacing: 0.07em; }
@@ -2083,7 +2082,7 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
 .btn-group { display: flex; gap: 6px; flex-shrink: 0; align-items: center; }
 
 .send-btn {
-  background: var(--accent); color: var(--bg); border: 1px solid transparent; border-radius: 999px;
+  background: var(--accent); color: var(--bg); border: 1px solid transparent; border-radius: var(--radius, 6px);
   height: 40px; padding: 0 18px; font-family: var(--font-mono); font-size: calc(12px * var(--ui-font-scale, 1)); font-weight: 600;
   cursor: pointer; transition: background 0.15s, transform 0.1s, box-shadow 0.15s; white-space: nowrap;
   display: inline-flex; align-items: center; justify-content: center;
@@ -2095,7 +2094,7 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
 
 .upload-btn {
   background: transparent; color: var(--muted); border: 1px solid var(--border);
-  border-radius: 999px; width: 40px; height: 40px; padding: 0;
+  border-radius: 50%; width: 40px; height: 40px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
   cursor: pointer; transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.1s;
 }
@@ -2105,7 +2104,7 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
 
 .mic-btn {
   background: transparent; color: var(--muted); border: 1px solid var(--border);
-  border-radius: 999px; width: 40px; height: 40px; padding: 0;
+  border-radius: 50%; width: 40px; height: 40px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
   cursor: pointer; transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.1s;
 }
@@ -2346,7 +2345,7 @@ body.hide-cmd-palette .cmd-palette { display: none !important; }
   width: 34px; height: 34px;
   margin: 0 auto 10px;
   display: flex; align-items: center; justify-content: center;
-  border-radius: 999px;
+  border-radius: 50%;
   background: rgba(var(--muted-rgb), 0.10);
   color: var(--muted);
   font-size: 16px;
@@ -3762,7 +3761,6 @@ const icons = {
         // Empty state = onboarding: one primary action (same as the Sessions rail's "+ New") and the alternatives.
         '<div class="mux-splash-cta" data-mux="splash-cta">' +
           '<button type="button" class="mux-splash-new" id="muxSplashNew" title="Start a new agent session (/agent)">New session</button>' +
-          '<div class="mux-splash-hint">or pick a mode with the mode button below, or just type</div>' +
         '</div>' +
       '</div>';
     output.appendChild(el);
@@ -9143,7 +9141,7 @@ const icons = {
   .mux-settings-search { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--border); border-radius: var(--radius, 8px);
     background: var(--mux-inset-bg); color: var(--text); font: inherit; font-size: calc(13px * var(--ui-font-scale, 1)); }
   .mux-settings-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
-  .mux-settings-chip { border: 1px solid var(--border); background: none; color: var(--muted); border-radius: 999px; padding: 2px 9px;
+  .mux-settings-chip { border: 1px solid var(--border); background: none; color: var(--muted); border-radius: 3px; padding: 2px 9px;
     font: inherit; font-size: calc(11.5px * var(--ui-font-scale, 1)); cursor: pointer; }
   .mux-settings-chip:hover { color: var(--text); border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
   html[data-mux-style="gazette"] .mux-settings-chip { border-radius: 3px; }
@@ -9391,7 +9389,7 @@ const icons = {
     line-height: 1.2;
     padding: 3px 8px;
     margin: 8px 0;
-    border-radius: 999px;
+    border-radius: 3px;
     background: var(--bg-input);
     border: 1px solid var(--border);
     color: var(--muted, #9ca0aa);
@@ -9715,7 +9713,24 @@ const icons = {
 /* Former !important overrides: precedence now comes from the mux.strong layer. */
 @layer mux.strong {
 .mux-token-badge::before, .mux-token-badge::after, .mux-compact-row::before, .mux-compact-row::after, .mux-save-banner::before, .mux-save-banner::after { content: none; display: none; }
-.event-success, .event-warning, .event-error, .event-info, .event-debug { border-radius: 999px; padding: 3px 10px 3px 8px; display: inline-flex; align-items: center; gap: 6px; font-size: calc(11px * var(--ui-font-scale, 1)); line-height: 1.2; width: fit-content; max-width: 90%; }
+.event-success, .event-warning, .event-error, .event-info, .event-debug { border-radius: 0; padding: 3px 10px 3px 8px; display: inline-flex; align-items: center; gap: 6px; font-size: calc(11px * var(--ui-font-scale, 1)); line-height: 1.2; width: fit-content; max-width: 90%; }
+/* Status lines (default `line` style): no filled capsule. A hairline left rule in the level's color, a
+   small-caps level word in that color, plain message text. The word stays, so level never relies on color. */
+body:not(.status-style-compact) :is(.event-success, .event-warning, .event-error, .event-info, .event-debug) {
+  background: transparent; border: 0; border-left: 1px solid var(--mux-status-ink, var(--border)); border-radius: 0;
+  padding: 2px 10px 2px 10px; color: var(--text);
+}
+.event-success { --mux-status-ink: var(--green); }
+.event-warning { --mux-status-ink: var(--amber); }
+.event-error   { --mux-status-ink: var(--red); }
+.event-info, .event-debug { --mux-status-ink: var(--muted); }
+body:not(.status-style-compact) :is(.event-success, .event-warning, .event-error, .event-info, .event-debug) > .pill-tag {
+  background: transparent; padding: 0; border-radius: 0; color: var(--mux-status-ink, var(--muted)); opacity: 1;
+  text-transform: lowercase; font-variant-caps: all-small-caps; font-size: calc(12px * var(--ui-font-scale, 1)); letter-spacing: 0.08em;
+}
+body:not(.status-style-compact) .event-debug { color: var(--muted); }
+/* `compact` status style: the earlier tinted tag + filled row, with squared corners. */
+body.status-style-compact :is(.event-success, .event-warning, .event-error, .event-info, .event-debug) { border-radius: 3px; }
 .event-success::after, .event-warning::after, .event-error::after, .event-info::after, .event-debug::after { content: none; display: none; }
 .event-success, .event-warning, .event-error, .event-info, .event-debug { padding-left: 8px; }
 .agent-badge { background: transparent; border: none; color: var(--accent, #a78bfa); font-size: calc(10px * var(--ui-font-scale, 1)); font-weight: 700; padding: 0; letter-spacing: 0.08em; box-shadow: none; text-transform: uppercase; line-height: 1.2; }
@@ -9767,6 +9782,7 @@ const icons = {
     composerOpacity: 0.62,
     collapseCardsByDefault: true,
     collapseThreshold: 200,
+    statusStyle: 'line',
     hideAllPills: false,
     hideCompactingPills: true,
     hideTaskCompletePills: false,
@@ -9795,8 +9811,13 @@ const icons = {
     flowsAutoActivity: true,
     fileChips: true
   };
+  // Status lines used to render as filled capsules ('pill'); a saved 'pill' look maps to the line style.
+  function migrateState(s){
+    if (s.statusStyle === 'pill' || !['line', 'compact'].includes(s.statusStyle)) s.statusStyle = 'line';
+    return s;
+  }
   function loadState(){
-    try { return Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(LS_KEY) || '{}')); }
+    try { return migrateState(Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(LS_KEY) || '{}'))); }
     catch(_) { return Object.assign({}, DEFAULTS); }
   }
   function saveState(st){ try { localStorage.setItem(LS_KEY, JSON.stringify(st)); } catch(_) {} }
@@ -9859,6 +9880,7 @@ const icons = {
     b.dataset.collapseThreshold = String(state.collapseThreshold || 200);
     b.classList.toggle('hide-compacting-pills', !!state.hideCompactingPills);
     b.classList.toggle('hide-all-pills',         !!state.hideAllPills);
+    b.classList.toggle('status-style-compact',   state.statusStyle === 'compact');
     b.classList.toggle('hide-task-complete-pills', !!state.hideTaskCompletePills);
     b.classList.toggle('no-glass', !!state.noGlass);
     b.classList.toggle('hide-sub-roster',        !!state.hideSubRoster);
@@ -10136,11 +10158,14 @@ const icons = {
       toggleRow('noGlass', 'Flat surfaces (no frosted glass)',
         'Disable the backdrop-blur glassmorphism on the header, sidebar, composer, palettes and panels for a flatter, cleaner look.'),
     ]);
-    section('Pills & Cards', [
-      toggleRow('hideAllPills', 'Hide all pills & status cards',
-        'Master switch: hide every pill/status card (tokens, saved, compacting, completions, status rows, and the sub-agent roster).'),
-      toggleRow('hideCompactingPills',   'Hide compacting pills',
-        'Suppress the "Compacting / Compacted <Agent>" status pills.'),
+    section('Status lines & Cards', [
+      segRow('statusStyle', 'Status line style',
+        [{label:'Line', value:'line'}, {label:'Compact', value:'compact'}],
+        'Line: a hairline rule and a small-caps level word in the level color. Compact: a tinted tag on a filled row.'),
+      toggleRow('hideAllPills', 'Hide all status lines & cards',
+        'Master switch: hide every status line and card (tokens, saved, compacting, completions, status rows, and the sub-agent roster).'),
+      toggleRow('hideCompactingPills',   'Hide compacting status',
+        'Suppress the "Compacting / Compacted <Agent>" status lines.'),
       toggleRow('hideTaskCompletePills', 'Hide task-complete cards',
         'Suppress the rich "<Agent> completed" cards (orchestrator/lead completions; sub-agent completions fold into the roster).'),
       toggleRow('hideSubRoster',         'Hide sub-agent roster',
@@ -10329,7 +10354,7 @@ const icons = {
       r.onload = () => {
         try {
           const data = JSON.parse(r.result);
-          state = Object.assign({}, DEFAULTS, data); saveState(state); apply(); renderUI();
+          state = migrateState(Object.assign({}, DEFAULTS, data)); saveState(state); apply(); renderUI();
         } catch(_) { alert('Invalid settings file'); }
       };
       r.readAsText(file);
@@ -10787,9 +10812,10 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 .mng-header .mng-title { font-size: calc(12px * var(--ui-font-scale, 1)); font-weight: 600; color: var(--muted); margin-right: auto; letter-spacing: 0.04em; text-transform: uppercase; }
 .mng-header .mng-active-pill {
   font-size: calc(11px * var(--ui-font-scale, 1)); padding: 2px 8px;
-  background: rgba(var(--accent-rgb), 0.12);
-  border: 1px solid rgba(var(--accent-rgb), 0.35);
-  border-radius: 10px; color: var(--accent); margin-right: 6px;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 2px; color: var(--text); margin-right: 6px;
+  font-family: var(--font-mono);
   max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .mng-btn {
@@ -11316,7 +11342,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 .mng-bridge-peers-count {
   font-variant-numeric: tabular-nums;
   background: rgba(var(--accent-rgb), 0.14); color: var(--accent);
-  padding: 1px 6px; border-radius: 10px;
+  padding: 1px 6px; border-radius: 2px;
   text-transform: none; letter-spacing: 0;
   font-size: calc(9.5px * var(--ui-font-scale, 1)); font-weight: 500;
 }
@@ -11326,7 +11352,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   color: var(--muted); cursor: pointer;
   font: inherit; font-size: calc(9.5px * var(--ui-font-scale, 1));
   text-transform: uppercase; letter-spacing: 0.06em;
-  padding: 1px 6px; border-radius: 10px;
+  padding: 1px 6px; border-radius: 2px;
   transition: color 0.12s, border-color 0.12s, background 0.12s;
 }
 .mng-bridge-peers-btn:hover { color: var(--text); border-color: var(--accent); background: rgba(var(--accent-rgb), 0.10); }
@@ -11344,7 +11370,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
 }
 .mng-bridge-peer-chip {
   display: inline-flex; align-items: center; gap: 5px;
-  padding: 2px 8px; border-radius: 999px;
+  padding: 2px 8px; border-radius: 2px;
   background: var(--bg-card); border: 1px solid var(--border);
   color: var(--muted); cursor: pointer; user-select: none;
   font-size: calc(11px * var(--ui-font-scale, 1)); font-family: var(--font-mono);
