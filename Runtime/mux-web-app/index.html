@@ -1087,7 +1087,8 @@ body.hide-all-pills .event-group { display: none !important; }
 }
 .sub-row-head:hover { background: rgba(var(--mux-tint-rgb), .025); }
 /* Working ring (thread rows + sub-agent rows): a thin circle in a muted border colour. Working = a short amber arc
-   turning once a second (static with reduced motion); needs input = solid amber; error = red; sub-agent done = green. */
+   turning once a second (slower, never still, with reduced motion: it is state, not decoration); needs input = solid
+   amber; error = red; sub-agent done = green. */
 .mux-ring, .sub-row .sub-dot { position: relative; flex: 0 0 auto; box-sizing: border-box; width: 10px; height: 10px; border-radius: 50%;
   background: none; border: 1.5px solid color-mix(in srgb, var(--muted) 55%, transparent); }
 .mux-ring[data-ring="work"]::after, .sub-row .sub-dot.running::after { content: ''; position: absolute; inset: -1.5px; border-radius: 50%;
@@ -1096,7 +1097,7 @@ body.hide-all-pills .event-group { display: none !important; }
 .mux-ring[data-ring="err"] { border-color: var(--red, #ef4444); }
 .sub-row .sub-dot.done { border-color: var(--green, #10b981); }
 @keyframes muxRingSpin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { :is(.mux-ring, .sub-row .sub-dot)::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) { :is(.mux-ring[data-ring="work"], .sub-row .sub-dot.running)::after { animation-duration: 2.4s; } }
 /* State words beside a ring: small caps, so a state never relies on colour alone (needs you, error, stopped). */
 .mux-state-word { flex: 0 0 auto; text-transform: lowercase; font-variant-caps: all-small-caps; letter-spacing: .06em;
   font-size: calc(12px * var(--ui-font-scale, 1)); color: var(--muted); white-space: nowrap; }
