@@ -102,24 +102,11 @@ public static partial class ServeMode
             KeepAliveInterval = TimeSpan.FromSeconds(30),
         });
 
-        // Opt-in auth gate (D2/D3). When enabled, every /api/* request and the /ws
-        // upgrade must carry the bearer token. Static assets stay open so the web
-        // app can load and present its token prompt. No-op when auth disabled.
-        app.Use(async (context, next) =>
-        {
-            if (_authEnabled && RequiresAuth(context) && !IsAuthorized(context))
-            {
-                if (context.WebSockets.IsWebSocketRequest)
-                {
-                    context.Response.StatusCode = 401; // upgrade refused
-                    return;
-                }
-                context.Response.Headers.Append("WWW-Authenticate", "Bearer");
-                await WriteJson(context, 401, new { error = "Unauthorized" });
-                return;
-            }
-            await next();
-        });
+        UseAuthGate(app);
+
+        // Threads: list/start/stop + forwarding of ?thread= requests to the child (after the auth gate above).
+        // A thread child never hosts threads itself.
+        if (!ServeThreads.IsChild) ServeThreads.Map(app);
 
         app.Map("/ws", HandleWebSocket);
 
@@ -581,6 +568,14 @@ public static partial class ServeMode
     /// </summary>
     private static void InitAuth()
     {
+        // A thread child authenticates with its own one-shot token from the parent, never the shared one.
+        if (ServeThreads.TakeChildToken() is { } childToken)
+        {
+            _authToken = childToken;
+            _authEnabled = true;
+            return;
+        }
+
         var auth = App.Config.Serve?.Auth;
         if (auth is null || !auth.Enabled) { _authEnabled = false; _authToken = ""; return; }
 
@@ -629,6 +624,37 @@ public static partial class ServeMode
         if (name != null)
             return Environment.GetEnvironmentVariable(name)?.Trim() ?? "";
         return raw;
+    }
+
+    /// <summary>
+    /// Opt-in auth gate (D2/D3). When enabled, every /api/* request and the /ws upgrade must carry the bearer
+    /// token. Static assets stay open so the web app can load and present its token prompt. No-op when auth is off.
+    /// Registered before every route, thread forwarding included.
+    /// </summary>
+    internal static void UseAuthGate(WebApplication app)
+    {
+        app.Use(async (context, next) =>
+        {
+            if (_authEnabled && RequiresAuth(context) && !IsAuthorized(context))
+            {
+                if (context.WebSockets.IsWebSocketRequest)
+                {
+                    context.Response.StatusCode = 401; // upgrade refused
+                    return;
+                }
+                context.Response.Headers.Append("WWW-Authenticate", "Bearer");
+                await WriteJson(context, 401, new { error = "Unauthorized" });
+                return;
+            }
+            await next();
+        });
+    }
+
+    /// <summary>Test seam: turn the serve auth gate on with <paramref name="token"/>, or off with null.</summary>
+    internal static void SetAuthForTests(string? token)
+    {
+        _authToken = token ?? "";
+        _authEnabled = !string.IsNullOrEmpty(token);
     }
 
     /// <summary>Strict gate: all /api/* and the /ws upgrade require auth.</summary>
