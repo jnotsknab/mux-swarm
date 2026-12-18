@@ -33,15 +33,23 @@ internal sealed class PuppetSession : IDisposable
     internal const int UserQuietMs = 3000;
     /// <summary>Most actions in one batch.</summary>
     internal const int MaxBatch = 16;
+    /// <summary>Poll step (ms) while waiting for the screen to react after an action.</summary>
+    internal const int SettleStepMs = 50;
+    /// <summary>A window straddling monitors moves the view only once this share of it is on another monitor.</summary>
+    internal const double SwitchShare = 0.75;
 
     private readonly IPuppetHost _host;
     private readonly PuppetGate _gate;
     private readonly string? _logPath;
+    private readonly int _maxEdge;
+    private readonly int _settleMs;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly object _lock = new();
     private readonly CancellationTokenSource _stop = new();
     private int _actions;
-    private PuppetShot? _last;           // what the model last saw
+    private string _monitor;             // auto | primary | all | N (config, or the model's puppet_screenshot choice)
+    private int _viewIndex = -1;         // the monitor in view in auto mode (-1 = not picked yet)
+    private PuppetShot? _last;           // what the model last saw (its frame maps every action planned on it)
     private PuppetPixels? _baselineCapture;  // the screen right before the latest input (baseline for wait_for change)
     private PuppetWindow _lastForeground; // the window in front when it saw it
     private IReadOnlyList<PuppetElement>? _elements; // the element view the model last saw (null = none / no UI tree)
@@ -49,14 +57,18 @@ internal sealed class PuppetSession : IDisposable
     /// <summary>Test seam: sleep used by waits (tests replace it to run instantly).</summary>
     internal Action<int> Sleep = Thread.Sleep;
 
-    /// <summary>The area Puppet sees and controls (virtual-screen pixels).</summary>
-    public ScreenRect Area { get; }
+    /// <summary>The area Puppet looks at now (virtual-screen pixels): one monitor, or every monitor with <c>all</c>.</summary>
+    public ScreenRect Area { get; private set; }
 
     /// <summary>The monitors under <see cref="Area"/> (the border goes on these).</summary>
-    public IReadOnlyList<ScreenRect> Controlled { get; }
+    public IReadOnlyList<ScreenRect> Controlled { get; private set; } = [];
 
-    /// <summary>Frame size the model works in.</summary>
-    public PuppetFrame Frame { get; }
+    /// <summary>The frame of the area in view now. Actions map with the frame of the screenshot they were planned on
+    /// (<see cref="PuppetShot.Frame"/>), not with this.</summary>
+    public PuppetFrame Frame { get; private set; } = null!;
+
+    /// <summary>The area in view for the model, e.g. <c>Monitor 2 of 3 (2560x1440)</c>.</summary>
+    public string View { get; private set; } = "";
 
     /// <summary>Fires when the session is stopped (hotkey, /puppet off, Esc cancelling the turn).</summary>
     public CancellationToken Stopped => _stop.Token;
@@ -76,15 +88,16 @@ internal sealed class PuppetSession : IDisposable
         _host = host;
         _gate = gate;
         _logPath = logPath;
-        (Area, Controlled) = ResolveArea(host.Monitors, cfg.Monitor);
-        Frame = PuppetFrame.For(Area, cfg.MaxEdge);
+        _maxEdge = cfg.MaxEdge;
+        _settleMs = Math.Clamp(cfg.SettleMs, 0, 5000);
+        _monitor = string.IsNullOrWhiteSpace(cfg.Monitor) ? "auto" : cfg.Monitor.Trim().ToLowerInvariant();
+        ResolveView(force: true);
         _host.StopRequested += OnHotkey;
-        _host.ShowBorder(Controlled, true);
     }
 
     /// <summary>
     /// The area for <paramref name="monitor"/>: <c>all</c> = the bounding box of every monitor, <c>primary</c> = the first,
-    /// <c>N</c> = the N-th (1-based). Unknown values fall back to <c>all</c>.
+    /// <c>N</c> = the N-th (1-based). Unknown values fall back to <c>all</c>. (<c>auto</c> is resolved by the session.)
     /// </summary>
     internal static (ScreenRect Area, IReadOnlyList<ScreenRect> Controlled) ResolveArea(IReadOnlyList<ScreenRect> monitors, string? monitor)
     {
@@ -97,7 +110,115 @@ internal sealed class PuppetSession : IDisposable
         return (new ScreenRect(l, t, rgt - l, b - t), monitors);
     }
 
-    /// <summary>A fresh screenshot; remembered as what the model saw (and the window in front then).</summary>
+    /// <summary>
+    /// The monitor to look at in <c>auto</c> mode: the one holding most of <paramref name="window"/> (the window in front),
+    /// else the one under <paramref name="cursor"/>, else <paramref name="current"/> (else the primary). Hysteresis: while
+    /// the window still touches the <paramref name="current"/> monitor, the view moves only once at least
+    /// <see cref="SwitchShare"/> of it is on another one, so a window straddling an edge does not flip the view.
+    /// </summary>
+    internal static int PickMonitor(IReadOnlyList<ScreenRect> monitors, ScreenRect? window, (int X, int Y)? cursor, int current)
+    {
+        bool hasCurrent = current >= 0 && current < monitors.Count;
+        if (window is { } w)
+        {
+            var overlap = monitors.Select(m => Overlap(m, w)).ToArray();
+            long total = overlap.Sum();
+            if (total > 0)
+            {
+                int best = Array.IndexOf(overlap, overlap.Max());
+                if (hasCurrent && overlap[current] > 0 && overlap[best] < total * SwitchShare) return current;
+                return best;
+            }
+        }
+        if (cursor is { } c)
+            for (int i = 0; i < monitors.Count; i++)
+                if (monitors[i].Contains(c.X, c.Y)) return i;
+        return hasCurrent ? current : 0;
+    }
+
+    private static long Overlap(ScreenRect a, ScreenRect b)
+    {
+        long w = Math.Min(a.Left + a.Width, b.Left + b.Width) - Math.Max(a.Left, b.Left);
+        long h = Math.Min(a.Top + a.Height, b.Top + b.Height) - Math.Max(a.Top, b.Top);
+        return w > 0 && h > 0 ? w * h : 0;
+    }
+
+    /// <summary>
+    /// Switch what Puppet looks at (the <c>puppet_screenshot</c> <c>monitor</c> argument): <c>auto</c>, <c>primary</c>,
+    /// <c>all</c> or a 1-based monitor number. Returns an error for anything else (the view stays as it was).
+    /// </summary>
+    public string? SetMonitor(string monitor)
+    {
+        var m = (monitor ?? "").Trim().ToLowerInvariant();
+        lock (_lock)
+        {
+            int count = _host.Monitors.Count;
+            bool ok = m is "auto" or "primary" or "all" || (int.TryParse(m, out int n) && n >= 1 && n <= count);
+            if (!ok) return $"there is no monitor \"{monitor}\": use auto, primary, all or 1-{count}";
+            _monitor = m;
+            _viewIndex = -1;
+            ResolveView(force: true);
+            return null;
+        }
+    }
+
+    /// <summary>Pick the area in view now (auto: follow the window in front) and move the border when it changed.</summary>
+    private PuppetFrame ResolveView(bool force = false)
+    {
+        var monitors = _host.Monitors;
+        if (monitors.Count == 0) throw new InvalidOperationException("no monitors found");
+        ScreenRect area;
+        IReadOnlyList<ScreenRect> controlled;
+        string view;
+        if (_monitor == "auto")
+        {
+            ScreenRect? window = null;
+            try
+            {
+                var fg = _host.Foreground();
+                // Mux's own window (the terminal it runs in) does not pull the view: the model never acts there.
+                if (fg.Handle != 0 && !_host.IsMuxProcess(fg.Pid)) window = _host.WindowBounds(fg.Handle);
+            }
+            catch { }
+            (int, int)? cursor = null;
+            try { cursor = _host.Cursor(); } catch { }
+            _viewIndex = PickMonitor(monitors, window, cursor, _viewIndex);
+            area = monitors[_viewIndex];
+            controlled = [area];
+            view = monitors.Count > 1 ? $"Monitor {_viewIndex + 1} of {monitors.Count} ({area.Width}x{area.Height})" : "";
+        }
+        else
+        {
+            (area, controlled) = ResolveArea(monitors, _monitor);
+            int n = monitors.ToList().IndexOf(area);
+            view = monitors.Count == 1 ? ""
+                : controlled.Count > 1 ? $"All {monitors.Count} monitors ({area.Width}x{area.Height})"
+                : $"Monitor {n + 1} of {monitors.Count} ({area.Width}x{area.Height})";
+        }
+        if (force || area != Area || Frame is null)
+        {
+            Area = area;
+            Frame = PuppetFrame.For(area, _maxEdge);
+            View = view;
+            var old = Controlled;
+            Controlled = controlled;
+            if (!_stop.IsCancellationRequested && (force || !old.SequenceEqual(controlled))) _host.ShowBorder(Controlled, true);
+        }
+        return Frame;
+    }
+
+    /// <summary>The frame the model planned on (its last screenshot), else the one in view.</summary>
+    private PuppetFrame PlanFrame => _last?.Frame ?? Frame;
+
+    /// <summary>Capture <paramref name="frame"/> as a shot (PNG encoded later, on first use).</summary>
+    private PuppetShot Shoot(PuppetFrame frame, string view)
+    {
+        long t0 = _clock.ElapsedMilliseconds, ts = Stopwatch.GetTimestamp();
+        var px = _host.Capture(frame);
+        return new PuppetShot(px, frame, view) { CapturedAtMs = t0, CaptureMs = Stopwatch.GetElapsedTime(ts).TotalMilliseconds };
+    }
+
+    /// <summary>A fresh screenshot of the area in view; remembered as what the model saw (and the window in front then).</summary>
     public PuppetShot Capture()
     {
         lock (_lock) return CaptureLocked();
@@ -109,31 +230,31 @@ internal sealed class PuppetSession : IDisposable
         lock (_lock)
         {
             var shot = CaptureLocked();
-            return (shot, ReadElements(out _) is { } now ? PuppetUi.List(now, Frame) : "");
+            return (shot, ReadElements(out _) is { } now ? PuppetUi.List(now, shot.Frame) : "");
         }
     }
 
     /// <summary>
     /// A screenshot that does NOT become what the model saw (live mode's background watcher: most of these frames are never
-    /// sent). Call <see cref="Saw"/> with it once it is actually sent, so the stale-target guard compares against the
-    /// frame the model really has, not one taken a moment ago behind its back.
+    /// sent). Pixels only: the PNG is encoded when the frame is actually sent. Call <see cref="Saw"/> with it once it is
+    /// sent, so the stale-target guard compares against the frame the model really has, not one taken behind its back.
     /// </summary>
     public (PuppetShot Shot, PuppetWindow Front) Peek()
     {
         lock (_lock)
         {
-            var px = _host.Capture(Frame);
+            var shot = Shoot(ResolveView(), View);
             PuppetWindow front;
             try { front = _host.Foreground(); } catch { front = default; }
-            return (new PuppetShot(PuppetImage.Png(px), "image/png", Frame, px), front);
+            return (shot, front);
         }
     }
 
-    /// <summary>The element view of the window in front as text, without moving the guard baseline (empty when the host
-    /// has no UI tree). For context-only frames.</summary>
-    public string ElementsText()
+    /// <summary>The element view of the window in front as text in <paramref name="frame"/> coordinates, without moving
+    /// the guard baseline (empty when the host has no UI tree). For context-only frames.</summary>
+    public string ElementsText(PuppetFrame frame)
     {
-        lock (_lock) return ReadElements(out _) is { } now ? PuppetUi.List(now, Frame) : "";
+        lock (_lock) return ReadElements(out _) is { } now ? PuppetUi.List(now, frame) : "";
     }
 
     /// <summary>The model now plans on <paramref name="shot"/> (taken with <see cref="Peek"/>): it becomes the guard baseline.</summary>
@@ -158,35 +279,43 @@ internal sealed class PuppetSession : IDisposable
         return _elements;
     }
 
-    /// <summary>An action that names an element gets that element's centre as its point (frame coordinates).</summary>
-    private PuppetAction? ResolveElement(PuppetAction a, out string? error)
+    /// <summary>An action that names an element gets that element's centre as its point (in <paramref name="frame"/>).</summary>
+    private PuppetAction? ResolveElement(PuppetAction a, PuppetFrame frame, out string? error)
     {
         error = null;
         if (a.Element is not { } id) return a;
         if (PuppetUi.Find(_elements, id) is not { } e) { error = $"no element {id} in the last element view; take a screenshot to get current ids"; return null; }
-        if (PuppetUi.Centre(e, Frame) is not { } c) { error = $"element {id} is outside the screen area Puppet controls"; return null; }
+        if (PuppetUi.Centre(e, frame) is not { } c) { error = $"element {id} is outside the screenshot"; return null; }
         return a with { X = c.X, Y = c.Y, Reason = a.Reason ?? $"{e.Role} \"{e.Name}\"" };
     }
 
     private PuppetShot CaptureLocked()
     {
-        var px = _host.Capture(Frame);
-        var shot = new PuppetShot(PuppetImage.Png(px), "image/png", Frame, px);
+        var shot = Shoot(ResolveView(), View);
         _last = shot;
         _lastForeground = _host.Foreground();
         return shot;
     }
 
-    /// <summary>Run one action through the safety rules.</summary>
+    /// <summary>Run one action through the safety rules (mapped with the frame of the last screenshot).</summary>
     public PuppetResult Act(PuppetAction a)
     {
-        lock (_lock) return ActLocked(a, staleGuard: false);
+        lock (_lock) return ActLocked(a, PlanFrame, staleGuard: false);
     }
 
+    /// <summary>True for input that can change what is on screen (the settle wait follows these).</summary>
+    internal static bool Mutates(PuppetAction a) => a.Kind is not (PuppetActionKind.Wait or PuppetActionKind.Move);
+
+    /// <summary>True for a click or Enter: when nothing visible follows one, the model is told so.</summary>
+    internal static bool ExpectsChange(PuppetAction a) =>
+        a.Kind is PuppetActionKind.Click or PuppetActionKind.DoubleClick or PuppetActionKind.RightClick
+        || (a.Kind == PuppetActionKind.Keypress && a.Keys?.Trim().ToLowerInvariant() is "enter" or "return");
+
     /// <summary>
-    /// Run up to <see cref="MaxBatch"/> actions in order, stopping at the first one that does not complete. Before each
-    /// input the window in front must still be the one the model last saw (stale-target guard). Afterwards returns a
-    /// change summary and a fresh screenshot.
+    /// Run up to <see cref="MaxBatch"/> actions in order, stopping at the first one that does not complete. Every action
+    /// maps with the frame of the screenshot the model planned on. Before each input the window in front must still be the
+    /// one the model last saw (stale-target guard). After the last input that can change the screen, waits up to
+    /// <c>puppet.settleMs</c> for the screen to react, then returns a change summary and a fresh screenshot.
     /// </summary>
     public PuppetBatchResult ActBatch(IReadOnlyList<PuppetAction> actions, CancellationToken cancel = default)
     {
@@ -195,22 +324,32 @@ internal sealed class PuppetSession : IDisposable
             var before = _last;
             var fgBefore = SafeForeground();
             var steps = new List<PuppetResult>();
+            string? settled = null;
             if (actions.Count == 0) steps.Add(new(false, "No actions given."));
             else if (actions.Count > MaxBatch) steps.Add(new(false, $"Too many actions ({actions.Count}); at most {MaxBatch} per call."));
             else
             {
                 if (before is null) { try { CaptureLocked(); } catch (Exception ex) when (ex is not OperationCanceledException) { } before = _last; }
+                var frame = PlanFrame;   // fixed for the whole batch: the frame the model planned on
+                // The last input that can change the screen gets a "before" capture: the settle wait (and the "no visible
+                // change" note) compare with it. Not when a wait_for follows it: that wait already watches the screen.
+                int lastMut = -1;
+                for (int i = actions.Count - 1; i >= 0 && lastMut < 0; i--) if (Mutates(actions[i])) lastMut = i;
+                bool settle = _settleMs > 0 && lastMut >= 0 && !actions.Skip(lastMut + 1).Any(x => x.WaitFor is not null);
+                PuppetPixels? settleBase = null;
+                long lastInputMs = 0;
                 for (int i = 0; i < actions.Count; i++)
                 {
                     var a = actions[i];
                     if (cancel.IsCancellationRequested) { steps.Add(new(false, "Stopped: the user cancelled the turn.")); break; }
                     // A following "wait_for change" compares with the screen just before this input, so a change the input
                     // causes at once still counts (only captured when such a wait follows).
+                    bool waitFollows = i + 1 < actions.Count && actions[i + 1] is { Kind: PuppetActionKind.Wait, WaitFor: "change" };
                     if (a.Kind != PuppetActionKind.Wait)
-                        _baselineCapture = i + 1 < actions.Count && actions[i + 1] is { Kind: PuppetActionKind.Wait, WaitFor: "change" }
-                            ? TryCapture() : null;
+                        _baselineCapture = waitFollows ? TryCapture(frame) : null;
+                    if (settle && i == lastMut) settleBase = TryCapture(frame);
                     PuppetResult r;
-                    try { r = ActLocked(a, staleGuard: true); }
+                    try { r = ActLocked(a, frame, staleGuard: true); }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         // An unexpected error stops the batch like any failure, with its message (never a bare tool error).
@@ -218,10 +357,13 @@ internal sealed class PuppetSession : IDisposable
                         r = new(false, $"Failed: {a.Describe()}: {ex.Message}.");
                     }
                     steps.Add(r);
+                    if (i == lastMut) lastInputMs = _clock.ElapsedMilliseconds;
                     if (!r.Done) break;
                 }
                 int skipped = actions.Count - steps.Count;
                 if (skipped > 0) steps.Add(new(false, $"Skipped the remaining {skipped} action(s)."));
+                if (settleBase is not null && steps.Count > lastMut && steps[lastMut].Done)
+                    settled = Settle(actions[lastMut], frame, settleBase, lastInputMs);
             }
             // The actions above already ran: a failing screenshot (a locked desktop, a shell menu or modal in the way) must
             // not hide what happened. Retry once, then report the steps with the error instead of failing the whole call.
@@ -239,11 +381,36 @@ internal sealed class PuppetSession : IDisposable
             try
             {
                 var now = ReadElements(out var prevElements);
-                elements = now is null ? "" : prevElements is null ? PuppetUi.List(now, Frame) : PuppetUi.Diff(prevElements, now, Frame);
+                elements = now is null ? "" : prevElements is null ? PuppetUi.List(now, shot.Frame) : PuppetUi.Diff(prevElements, now, shot.Frame);
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { elements = $"Elements: could not read them ({ex.Message})."; }
-            return new PuppetBatchResult(steps, Summarize(before, shot, fgBefore, _lastForeground), shot, elements);
+            var summary = Summarize(before, shot, fgBefore, _lastForeground);
+            return new PuppetBatchResult(steps, settled is null ? summary : settled + "\n" + summary, shot, elements);
         }
+    }
+
+    /// <summary>
+    /// Wait (up to <c>puppet.settleMs</c>) for the first frame that differs from <paramref name="baseline"/> (the screen
+    /// right before <paramref name="last"/>), so the "after" screenshot shows the app's reaction, not the screen before it
+    /// repainted. Logs the app-response time. Returns "No visible change after ..." when a click or Enter changed nothing,
+    /// else null.
+    /// </summary>
+    private string? Settle(PuppetAction last, PuppetFrame frame, PuppetPixels baseline, long inputMs)
+    {
+        for (int waited = 0; ; waited += SettleStepMs)
+        {
+            PuppetPixels now;
+            try { now = _host.Capture(frame); } catch { return null; }
+            if (PuppetImage.Differs(baseline, now))
+            {
+                LogSettle(last, "changed", _clock.ElapsedMilliseconds - inputMs);
+                return null;
+            }
+            if (waited >= _settleMs || _stop.IsCancellationRequested) break;
+            Sleep(SettleStepMs);
+        }
+        LogSettle(last, "no change", null);
+        return ExpectsChange(last) ? $"No visible change after {last.Describe()} (waited {_settleMs} ms); check the screenshot before going on." : null;
     }
 
     private PuppetWindow SafeForeground()
@@ -251,21 +418,21 @@ internal sealed class PuppetSession : IDisposable
         try { return _host.Foreground(); } catch { return default; }
     }
 
-    private PuppetPixels? TryCapture()
+    private PuppetPixels? TryCapture(PuppetFrame frame)
     {
-        try { return _host.Capture(Frame); } catch { return null; }
+        try { return _host.Capture(frame); } catch { return null; }
     }
 
-    private PuppetResult ActLocked(PuppetAction requested, bool staleGuard)
+    private PuppetResult ActLocked(PuppetAction requested, PuppetFrame frame, bool staleGuard)
     {
         if (_stop.IsCancellationRequested) return new(false, $"Puppet is stopped ({StopReason}).");
-        if (ResolveElement(requested, out var elementError) is not { } a)
+        if (ResolveElement(requested, frame, out var elementError) is not { } a)
         {
             Log(requested, "refused", elementError);
             return new(false, "Refused: " + elementError + ".");
         }
-        if (_gate.Refusal(a, Frame, _host, _clock.ElapsedMilliseconds) is { } why) { Log(a, "refused", why); return new(false, "Refused: " + why + "."); }
-        if (a.Kind == PuppetActionKind.Wait) return WaitLocked(a);
+        if (_gate.Refusal(a, frame, _host, _clock.ElapsedMilliseconds) is { } why) { Log(a, "refused", why); return new(false, "Refused: " + why + "."); }
+        if (a.Kind == PuppetActionKind.Wait) return WaitLocked(a, frame);
         if (_host.MsSinceUserInput() < UserQuietMs)
         {
             Log(a, "paused", "user input");
@@ -278,30 +445,31 @@ internal sealed class PuppetSession : IDisposable
         }
         if (_stop.IsCancellationRequested) return new(false, $"Puppet is stopped ({StopReason}).");
 
-        var (sx, sy) = a.HasPoint ? Frame.ToScreen(a.X, a.Y) : (0, 0);
-        var (sx2, sy2) = a.Kind == PuppetActionKind.Drag ? Frame.ToScreen(a.X2, a.Y2) : (0, 0);
+        var (sx, sy) = a.HasPoint ? frame.ToScreen(a.X, a.Y) : (0, 0);
+        var (sx2, sy2) = a.Kind == PuppetActionKind.Drag ? frame.ToScreen(a.X2, a.Y2) : (0, 0);
         if (a.Kind == PuppetActionKind.Drag && a.Via is { Count: > 0 } via)
-            a = a with { ScreenVia = via.Select(p => Frame.ToScreen(p.X, p.Y)).ToList() };
+            a = a with { ScreenVia = via.Select(p => frame.ToScreen(p.X, p.Y)).ToList() };
+        long t0 = Stopwatch.GetTimestamp();
         try { _host.Perform(a, sx, sy, sx2, sy2); }
         catch (Exception ex) { Log(a, "failed", ex.Message); return new(false, $"Failed: {a.Describe()}: {ex.Message}."); }
         _actions++;
-        Log(a, "done", null);
+        Log(a, "done", null, Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
         return new(true, $"Done: {a.Describe()}.");
     }
 
-    private PuppetResult WaitLocked(PuppetAction a)
+    private PuppetResult WaitLocked(PuppetAction a, PuppetFrame frame)
     {
         int ms = Math.Clamp(a.Amount <= 0 ? 2000 : a.Amount, 0, 10_000);
         if (a.WaitFor is null) { Sleep(ms); return new(true, $"Waited {ms} ms."); }
         bool change = a.WaitFor.Equals("change", StringComparison.OrdinalIgnoreCase);
         // "change" compares with the screen before the previous input, so a change that input already caused counts.
-        var prev = change && _baselineCapture is { } b ? b : _host.Capture(Frame);
+        var prev = change && _baselineCapture is { } b ? b : _host.Capture(frame);
         _baselineCapture = null;
-        if (change && PuppetImage.Changed(prev, _host.Capture(Frame)) is not null) return new(true, "The screen changed.");
+        if (change && PuppetImage.Changed(prev, _host.Capture(frame)) is not null) return new(true, "The screen changed.");
         for (int waited = 0; waited < ms && !_stop.IsCancellationRequested; waited += 250)
         {
             Sleep(250);
-            var now = _host.Capture(Frame);
+            var now = _host.Capture(frame);
             bool differs = PuppetImage.Changed(prev, now) is not null;
             if (change && differs) return new(true, $"The screen changed after {waited + 250} ms.");
             if (!change && !differs) return new(true, $"The screen is stable after {waited + 250} ms.");
@@ -316,6 +484,8 @@ internal sealed class PuppetSession : IDisposable
         sb.Append(fgAfter.Handle == fgBefore.Handle
             ? $"the window in front is still \"{fgAfter.Title}\""
             : $"the window in front changed from \"{fgBefore.Title}\" to \"{fgAfter.Title}\"");
+        if (before is not null && before.Frame != after.Frame)
+            return sb.Append($"; the view moved to {(after.View.Length > 0 ? after.View : "another screen area")}: coordinates now refer to the new screenshot.").ToString();
         var ch = PuppetImage.Changed(before?.Pixels, after.Pixels);
         sb.Append(ch is not { } r
             ? "; the screen did not change."
@@ -334,22 +504,41 @@ internal sealed class PuppetSession : IDisposable
 
     private void OnHotkey() => Stop("stop hotkey");
 
-    private void Log(PuppetAction a, string outcome, string? why)
+    /// <summary>
+    /// One action log line. Timing clocks (ms) of the screenshot the action was planned on: <c>captureMs</c>,
+    /// <c>encodeMs</c> and <c>frameAgeMs</c> (its age when the action ran); <c>dispatchMs</c> = sending the input.
+    /// </summary>
+    private void Log(PuppetAction a, string outcome, string? why, double? dispatchMs = null)
     {
         if (_logPath is null) return;
-        try
+        var shot = _last;
+        Write(new
         {
-            var line = JsonSerializer.Serialize(new
-            {
-                t = DateTime.UtcNow.ToString("o"),
-                action = a.Kind.ToString().ToLowerInvariant(),
-                a.X, a.Y, a.X2, a.Y2,
-                // Typed text is logged by length only (it may be private).
-                textLength = a.Text?.Length,
-                a.Keys, a.Amount, a.WaitFor, a.Reason, outcome, why,
-            });
-            File.AppendAllText(_logPath, line + "\n");
-        }
+            t = DateTime.UtcNow.ToString("o"),
+            action = a.Kind.ToString().ToLowerInvariant(),
+            a.X, a.Y, a.X2, a.Y2,
+            // Typed text is logged by length only (it may be private).
+            textLength = a.Text?.Length,
+            a.Keys, a.Amount, a.WaitFor, a.Reason, outcome, why,
+            captureMs = Ms(shot?.CaptureMs),
+            encodeMs = Ms(shot?.EncodeMs),
+            frameAgeMs = shot is null ? (long?)null : _clock.ElapsedMilliseconds - shot.CapturedAtMs,
+            dispatchMs = Ms(dispatchMs),
+        });
+    }
+
+    /// <summary>The settle wait after <paramref name="a"/>: <c>appResponseMs</c> = input to the first changed frame.</summary>
+    private void LogSettle(PuppetAction a, string outcome, long? appResponseMs)
+    {
+        if (_logPath is null) return;
+        Write(new { t = DateTime.UtcNow.ToString("o"), action = "settle", after = a.Kind.ToString().ToLowerInvariant(), outcome, appResponseMs });
+    }
+
+    private static double? Ms(double? v) => v is { } d ? Math.Round(d, 1) : null;
+
+    private void Write(object entry)
+    {
+        try { File.AppendAllText(_logPath!, JsonSerializer.Serialize(entry) + "\n"); }
         catch { /* the log never breaks an action */ }
     }
 
