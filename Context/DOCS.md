@@ -285,7 +285,7 @@ Audio: Windows (NAudio) and Linux (`arecord`/`aplay` from alsa-utils); macOS is 
 Optional; absent = defaults.
 
 ```json
-"speech": { "backend": "realtime", "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "endpoint": "", "apiKeyEnvVar": "", "headers": {}, "duplex": true, "blockedCommands": [], "progressUpdates": true, "confirmBeforeSend": true, "turnDetection": "semantic", "eagerness": "medium", "noiseReduction": "near_field", "transcribeModel": "gpt-4o-mini-transcribe", "maxReplyTokens": 400, "reasoning": "low" }
+"speech": { "backend": "realtime", "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "endpoint": "", "apiKeyEnvVar": "", "headers": {}, "duplex": true, "blockedCommands": [], "progressUpdates": true, "confirmBeforeSend": true, "turnDetection": "semantic", "eagerness": "medium", "noiseReduction": "near_field", "transcribeModel": "gpt-4o-mini-transcribe", "maxReplyTokens": 1500, "reasoning": "low" }
 ```
 
 | Key | Default | Meaning |
@@ -306,7 +306,7 @@ Optional; absent = defaults.
 | `eagerness` | `"medium"` | Semantic detection only: `low` waits longest for you to go on (up to about 8 s), `medium` about 4 s, `high` about 2 s, `auto` = medium. |
 | `noiseReduction` | `"near_field"` | Input noise reduction before turn detection: `near_field` (headset or laptop mic), `far_field` (a room mic), `off`. |
 | `transcribeModel` | `"gpt-4o-mini-transcribe"` | Transcribes what you said so it shows on screen as `[speech] You: ...`. Empty = no transcript. |
-| `maxReplyTokens` | `400` | Most tokens in one spoken reply (a hard stop for rambling). 0 = no cap. |
+| `maxReplyTokens` | `1500` | Most tokens in one spoken reply (a hard stop for rambling). The provider counts audio, transcript and reasoning tokens together, about 25-30 per second of speech, so 1500 is roughly a minute; a reply cut by it shows `[speech] the reply hit speech.maxReplyTokens ...`. 0 = no cap. |
 | `reasoning` | `"low"` | Reasoning effort for realtime models that reason (`low`, `medium`, `high`); empty = the model's default. |
 
 The last six are optional realtime session settings. A provider that rejects one (an `error` naming it, before it

@@ -28,7 +28,7 @@ public class VoiceSessionSettingsTests
         Assert.False(turn.TryGetProperty("silence_duration_ms", out _));
         Assert.Equal("near_field", Input(s).GetProperty("noise_reduction").GetProperty("type").GetString());
         Assert.Equal("gpt-4o-mini-transcribe", Input(s).GetProperty("transcription").GetProperty("model").GetString());
-        Assert.Equal(400, s.GetProperty("max_output_tokens").GetInt32());
+        Assert.Equal(1500, s.GetProperty("max_output_tokens").GetInt32());
         Assert.Equal("low", s.GetProperty("reasoning").GetProperty("effort").GetString());
     }
 
@@ -81,7 +81,7 @@ public class VoiceSessionSettingsTests
         Assert.Equal("medium", cfg.Eagerness);
         Assert.Equal("near_field", cfg.NoiseReduction);
         Assert.Equal("gpt-4o-mini-transcribe", cfg.TranscribeModel);
-        Assert.Equal(400, cfg.MaxReplyTokens);
+        Assert.Equal(1500, cfg.MaxReplyTokens);   // audio counts too (~25-30 tokens per second of speech): about a minute
         Assert.Equal("low", cfg.Reasoning);
         var round = JsonSerializer.Deserialize<AppConfig>("""{"speech":{"turnDetection":"server","maxReplyTokens":0,"transcribeModel":""}}""")!.Speech;
         Assert.Equal("server", round.TurnDetection);
@@ -217,6 +217,27 @@ public class VoiceSessionSettingsTests
         r.Server.Expect("session.update");
         await r.Server.SendAsync("""{"type":"conversation.item.input_audio_transcription.completed","item_id":"u1","transcript":" what time is it "}""");
         await Until(() => r.Notices.Contains("[speech] You: what time is it"));
+    }
+
+    [Theory]
+    [InlineData("""{"type":"response.done","response":{"status":"incomplete","status_details":{"type":"incomplete","reason":"max_output_tokens"}}}""", true)]
+    [InlineData("""{"type":"response.done","response":{"status":"completed"}}""", false)]
+    [InlineData("""{"type":"response.done","response":{"status":"cancelled","status_details":{"reason":"turn_detected"}}}""", false)]
+    public void Map_ReplyCutAtTheCap_IsReported(string json, bool reported)
+    {
+        var ev = RealtimeBackend.Map(RealtimeProtocol.Parse(json)!);
+        if (!reported) { Assert.Null(ev); return; }
+        Assert.Equal(SpeechEventKind.Notice, ev!.Kind);
+        Assert.Contains("maxReplyTokens", ev.Text);
+    }
+
+    [Fact]
+    public async Task ReplyCutAtTheCap_ShowsANotice()
+    {
+        await using var r = await Rig.StartAsync(new SpeechConfig());
+        r.Server.Expect("session.update");
+        await r.Server.SendAsync("""{"type":"response.done","response":{"status":"incomplete","status_details":{"type":"incomplete","reason":"max_output_tokens"}}}""");
+        await Until(() => r.Notices.Any(n => n.Contains("was cut short")));
     }
 
     [Fact]

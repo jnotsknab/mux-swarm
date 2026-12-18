@@ -22,6 +22,10 @@ internal sealed record RealtimeEvent(string Type)
     public string? ErrorCode { get; init; }
     /// <summary>The request field an <c>error</c> is about, when the provider names it (<c>error.param</c>).</summary>
     public string? ErrorParam { get; init; }
+    /// <summary>For <c>response.done</c>: the response status (<c>completed</c>, <c>incomplete</c>, <c>cancelled</c>...) and,
+    /// when not completed, its reason (e.g. <c>max_output_tokens</c>).</summary>
+    public string? Status { get; init; }
+    public string? StatusReason { get; init; }
 }
 
 /// <summary>
@@ -281,6 +285,11 @@ internal static class RealtimeProtocol
                     Name = Str(r, "name"),
                     Arguments = Str(r, "arguments"),
                     ItemId = Str(r, "item_id"),
+                },
+                "response.done" when r.TryGetProperty("response", out var resp) => new RealtimeEvent(type)
+                {
+                    Status = Str(resp, "status"),
+                    StatusReason = resp.TryGetProperty("status_details", out var sd) ? Str(sd, "reason") : null,
                 },
                 "error" => new RealtimeEvent(type)
                 {

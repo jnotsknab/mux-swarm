@@ -156,6 +156,9 @@ internal sealed class RealtimeBackend(RealtimeSession rt, SpeechConfig? cfg = nu
         "input_audio_buffer.speech_stopped" => new SpeechEvent(SpeechEventKind.SpeechStopped) { ItemId = ev.ItemId },
         "response.output_audio_transcript.done" or "response.audio_transcript.done"
             => new SpeechEvent(SpeechEventKind.ReplyTranscript) { Text = ev.Text, ItemId = ev.ItemId },
+        // A reply the provider cut at the token cap: say so, or it just stops mid-sentence with no hint why.
+        "response.done" when ev.Status == "incomplete" && ev.StatusReason is "max_output_tokens" or "max_response_output_tokens"
+            => new SpeechEvent(SpeechEventKind.Notice) { Text = "the reply hit speech.maxReplyTokens and was cut short; ask for the rest, or raise the cap." },
         "conversation.item.input_audio_transcription.completed" when !string.IsNullOrWhiteSpace(ev.Text)
             => new SpeechEvent(SpeechEventKind.UserTranscript) { Text = ev.Text, ItemId = ev.ItemId },
         "response.function_call_arguments.done" when ev.CallId != null

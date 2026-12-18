@@ -89,9 +89,11 @@ public sealed class SpeechConfig
     [JsonPropertyName("transcribeModel")]
     public string TranscribeModel { get; set; } = "gpt-4o-mini-transcribe";
 
-    /// <summary>Most tokens in one spoken reply (default 400, a hard stop for rambling). 0 = no cap.</summary>
+    /// <summary>Most tokens in one spoken reply, a hard stop for rambling. The provider counts audio, transcript and
+    /// reasoning tokens together: about 25-30 tokens per second of speech, so the default 1500 is roughly a minute. A reply
+    /// cut by the cap is reported. 0 = no cap.</summary>
     [JsonPropertyName("maxReplyTokens")]
-    public int MaxReplyTokens { get; set; } = 400;
+    public int MaxReplyTokens { get; set; } = 1500;
 
     /// <summary>Reasoning effort for realtime models that reason: <c>low</c> (default; fastest replies), <c>medium</c>,
     /// <c>high</c>, or empty (send nothing, the model's own default).</summary>
