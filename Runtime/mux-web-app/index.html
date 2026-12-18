@@ -1731,7 +1731,7 @@ body.hide-all-pills .event-group { display: none !important; }
 .session-btn.is-live .session-btn-dot { background: var(--green, #10b981); opacity: 1;
   animation: sessDotPulse 1.4s ease-in-out infinite; }
 @keyframes sessDotPulse { 0%,100% { opacity: 1; } 50% { opacity: .4; } }
-@media (prefers-reduced-motion: reduce) { .session-btn.is-live .session-btn-dot { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .session-btn.is-live .session-btn-dot { animation-duration: 2.4s; } }   /* state: slower, never still */
 
 .session-menu {
   position: fixed; z-index: 200;
@@ -4078,19 +4078,15 @@ const icons = {
   }
 
   // ─── Thinking bar ───
-  // The Mux mark (an orchestrator node and four agent nodes) as the working glyph: the links stay still and the
-  // nodes brighten one after another on a 1.2s loop. CSS only; static under prefers-reduced-motion.
-  const MUX_GLYPH = '<svg class="mux-glyph" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">' +
-    '<g class="l" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"><path d="M12 11 6 6M12 11l6-5M12 11l-6 7M12 11l6 7"/></g>' +
-    '<circle class="n n0" cx="12" cy="11" r="3"/><circle class="n n1" cx="6" cy="6" r="2"/><circle class="n n2" cx="18" cy="6" r="2"/>' +
-    '<circle class="n n3" cx="18" cy="18" r="2"/><circle class="n n4" cx="6" cy="18" r="2"/></svg>';
+  // The working ring (the same thin circle and turning amber arc as thread and sub-agent rows). CSS only.
+  const WORK_RING = '<span class="mux-think-ring" aria-hidden="true"></span>';
   function appendThinkingBar(agentName, status) {
     removeThinkingBar();
     const bar = document.createElement('div');
     bar.className = 'thinking-bar';
     bar.dataset.mux = 'thinking';
     bar.id = '_thinking';
-    bar.innerHTML = MUX_GLYPH + `<span>${esc(agentName)}${status ? ' — ' + esc(status) : ''}</span>`;
+    bar.innerHTML = WORK_RING + `<span>${esc(agentName)}${status ? ' — ' + esc(status) : ''}</span>`;
     // Append inside current stream block if exists, else to output
     if (currentStreamEl) {
       currentStreamEl.appendChild(bar);
@@ -4103,7 +4099,7 @@ const icons = {
   function updateThinkingBar(agentName, status) {
     const bar = document.getElementById('_thinking');
     if (bar) {
-      bar.innerHTML = MUX_GLYPH + `<span>${esc(agentName)}${status ? ' — ' + status : ''}</span>`;
+      bar.innerHTML = WORK_RING + `<span>${esc(agentName)}${status ? ' — ' + esc(status) : ''}</span>`;
     }
   }
 
@@ -4282,8 +4278,11 @@ const icons = {
         break;
 
       case 'splash':
-      case 'banner':
         break; // suppressed
+      case 'banner':
+        // A session just started: its boot lines (the /qc hint, tool-count warnings) are chatter, not a reply.
+        _cmdReplyWindow = false;
+        break;
 
       case 'ui_themes_changed':
         try { window.__muxLoadExtensionThemes && window.__muxLoadExtensionThemes(true); } catch (_) {}
@@ -5027,14 +5026,15 @@ const icons = {
   let _cmdReplyWindow = false;
   function routePill(node) {
     const _txt = node.textContent || '';
-    // Errors and warnings always show; so does everything answering the user's own /command.
-    const _keep = _cmdReplyWindow || (node.classList && (node.classList.contains('event-error') || node.classList.contains('event-warning')));
+    // Errors always show; so does everything answering the user's own /command.
+    const _keep = _cmdReplyWindow || (node.classList && node.classList.contains('event-error'));
     if (/Ready for next input/i.test(_txt)) _cmdReplyWindow = false;
-    // DEBUG lines are hidden unless 'Show debug lines' is on. A reply to the user's own /command
-    // and the important rows (token usage etc.) still show; the CSS rule keeps a mid-session toggle in step.
+    // DEBUG and WARN lines are hidden unless 'Show debug and warning lines' is on. A reply to the user's own
+    // /command and the important rows (token usage etc.) still show; the CSS rules keep a mid-session toggle in step.
     let _debugOptIn = false;
-    if (node.classList && node.classList.contains('event-debug')) {
-      if (_cmdReplyWindow || isImportantPill(_txt)) node.classList.add('mux-debug-keep');
+    const _quiet = node.classList && (node.classList.contains('event-debug') ? 'mux-debug-keep' : node.classList.contains('event-warning') ? 'mux-warn-keep' : '');
+    if (_quiet) {
+      if (_cmdReplyWindow || isImportantPill(_txt)) node.classList.add(_quiet);
       else if (!document.body.classList.contains('show-debug-lines')) return;
       // Opted in: show them even while 'Hide status updates' drops the other chatter.
       else _debugOptIn = document.body.classList.contains('hide-status-updates');
@@ -6509,7 +6509,7 @@ const icons = {
         if (typeof window.__muxClearScreen === 'function') window.__muxClearScreen();
         return;
       }
-      if (t === '/clear') { appendText('/clear is disabled in web mode — use /clear-screen (Ctrl+L) to clear the view only', 'event-warning'); return; }
+      if (t === '/clear') { appendText('/clear is disabled in web mode — use /clear-screen (Ctrl+L) to clear the view only', 'event-warning mux-warn-keep'); return; }
       // Batch6: /copy — copy the last assistant message to the clipboard. Purely
       // client-side; never sent to the agent.
       if (t === '/copy' || t === '/yank') {
@@ -6518,7 +6518,7 @@ const icons = {
           const last = blocks && blocks.length ? blocks[blocks.length - 1] : null;
           const body = last ? (last.querySelector('.stream-body') || last) : null;
           const copyText = body ? ((window.MuxFileChips && window.MuxFileChips.plainText) ? window.MuxFileChips.plainText(body) : (body.innerText || '')).trim() : '';
-          if (!copyText) { appendText('Nothing to copy yet.', 'event-warning'); return; }
+          if (!copyText) { appendText('Nothing to copy yet.', 'event-warning mux-warn-keep'); return; }
           (async () => {
             try {
               if (navigator.clipboard && window.isSecureContext) {
@@ -6842,7 +6842,30 @@ const icons = {
     return score;
   }
 
+  // ── @ files: '@' plus a few letters lists sandbox files (the Files panel's index); picking one attaches it like
+  // an upload, so the message carries a [file: <path>] ref. ──
+  function atQuery() {
+    const m = /(?:^|\s)@([^\s@]*)$/.exec(input.value.slice(0, input.selectionStart == null ? input.value.length : input.selectionStart));
+    return m ? m[1] : null;
+  }
+  function buildFilePalette(q) {
+    const ix = sbxGetIdx('sandbox');
+    if (!ix.complete && !ix.building) sbxBuildIndex('sandbox', () => { const aq = atQuery(); if (paletteOpen && aq !== null) { paletteItems = buildFilePalette(aq); renderPalette(); } });
+    return ix.entries.filter(e => !e.isDir).map(e => [sbxScore(q, e), e]).filter(x => x[0] >= 0)
+      .sort((a, b) => b[0] - a[0]).slice(0, 30).map(([, e]) => ({ cmd: '@' + e.path, desc: formatSize(e.size || 0), file: e }));
+  }
+  async function attachSandboxFile(e) {
+    const caret = input.selectionStart == null ? input.value.length : input.selectionStart;
+    const before = input.value.slice(0, caret).replace(/@[^\s@]*$/, '');
+    input.value = before + input.value.slice(caret);
+    input.setSelectionRange(before.length, before.length);
+    let abs = e.path;   // the engine reads the absolute path; /api/file/meta resolves it under the sandbox
+    try { const m = await (await fetch('/api/file/meta?path=' + encodeURIComponent(e.path))).json(); if (m && m.path) abs = m.path; } catch (_) {}
+    addPendingFile(abs, e.name, e.size || 0, null);
+  }
+
   function buildPalette(query) {
+    if (query[0] !== '/') return buildFilePalette(atQuery() || '');
     // ── /agent <name> sub-completion (lead agents from /api/agents; the engine picks the best match) ──
     const agentMatch = query.match(/^\/agent\s+(.*)$/i);
     if (agentMatch) {
@@ -6894,10 +6917,10 @@ const icons = {
 
   function renderPalette() {
     if (!paletteItems.length) {
-      cmdPalette.innerHTML = '<div class="cmd-palette-empty">No matching commands</div>';
+      cmdPalette.innerHTML = '<div class="cmd-palette-empty">' + (input.value[0] === '/' ? 'No matching commands' : 'No matching files') + '</div>';
       return;
     }
-    const header = activeSessionMode ? ('Slash commands  ·  in ' + activeSessionMode + ' session') : 'Slash commands';
+    const header = paletteItems[0] && paletteItems[0].file ? 'Sandbox files' : activeSessionMode ? ('Slash commands  ·  in ' + activeSessionMode + ' session') : 'Slash commands';
     const rows = paletteItems.map((c, i) =>
       '<div class="cmd-item' + (i === paletteActive ? ' active' : '') + '" data-idx="' + i + '" role="option">' +
         '<span class="cmd-name">' + esc(c.cmd) + '</span>' +
@@ -6926,11 +6949,12 @@ const icons = {
   function shouldShowPalette() {
     if (document.body.classList.contains('hide-cmd-palette')) return false;
     const v = input.value;
-    return v.length > 0 && v[0] === '/' && !v.includes('\n');
+    return v.length > 0 && ((v[0] === '/' && !v.includes('\n')) || atQuery() !== null);
   }
 
   function applyPaletteSelection(item) {
     if (!item) return;
+    if (item.file) { closePalette(); attachSandboxFile(item.file); input.focus(); return; }
     input.value = item.cmd + ' ';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     closePalette();
@@ -7066,7 +7090,7 @@ const icons = {
   document.addEventListener('click', () => statusMenu.classList.remove('open'));
   function restartServer() {
     if (confirm('Are you sure you want to restart the server?')) {
-      appendHTML(`<div class="event event-warning"><span style="margin-top:2px">${icons.refresh}</span> <span>Restarting server...</span></div>`);
+      appendHTML(`<div class="event event-warning mux-warn-keep"><span style="margin-top:2px">${icons.refresh}</span> <span>Restarting server...</span></div>`);
       // Native restart route: spawns a successor that waits for this process to exit, then rebinds
       // the serve port. Replaces the old flaky "__CANCEL__ -> /qc -> /exit over WS" timing dance.
       fetch('/api/restart', { method: 'POST' })
@@ -7512,7 +7536,7 @@ const icons = {
             ? `<span class="crumb cur">${esc(p)}</span>`
             : `<button type="button" class="crumb" data-path="${esc(at)}">${esc(p)}</button>`);
         });
-        html += `<div class="file-path"><button type="button" class="back-btn" data-path="${esc(parent)}" title="Up one folder" aria-label="Up one folder">\u2190</button><span class="crumbs">${crumbs}</span></div>`;
+        html += `<div class="file-path"><button type="button" class="back-btn" data-path="${esc(parent)}" title="Up one folder" aria-label="Up one folder"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg></button><span class="crumbs">${crumbs}</span></div>`;
       }
       if (data.items?.length) {
         html += '<div class="file-list">';
@@ -7829,7 +7853,7 @@ const icons = {
       .wf-dot.warn { background: var(--amber, #f59e0b); }
       .wf-dot.run  { background: var(--amber, #f59e0b); animation: wf-pulse 1.4s ease-in-out infinite; }
       @keyframes wf-pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
-      @media (prefers-reduced-motion: reduce) { .wf-dot.run { animation: none; } }
+      @media (prefers-reduced-motion: reduce) { .wf-dot.run { animation-duration: 2.4s; } }
 
       /* ── Skills / Tools catalog tabs ── */
       .mux-cat-root { display: flex; flex-direction: column; height: 100%; min-height: 0; }
@@ -9456,6 +9480,7 @@ const icons = {
   body.hide-sub-roster .sub-roster { display: none !important; }
   body.hide-task-status-pills .event.no-default-icon:not(.event-warning):not(.event-error) { display: none !important; }
   body:not(.show-debug-lines) .event-debug:not(.mux-debug-keep) { display: none !important; }
+  body:not(.show-debug-lines) .event-warning:not(.mux-warn-keep) { display: none !important; }
   /* Master suppression for the coalesced status-update clusters. Covers rows
      already in the DOM when the setting is toggled on mid-session; new pills
      are dropped at the source in appendPill(). */
@@ -9742,9 +9767,7 @@ const icons = {
     to   { transform: rotate(360deg); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .mux-compacting-status.is-active .mux-compact-spinner svg {
-      animation: none !important;
-    }
+    .mux-compacting-status.is-active .mux-compact-spinner svg { animation-duration: 2.4s; }   /* state: slower, never still */
   }
 
   @media (max-width: 640px) {
@@ -10265,10 +10288,10 @@ const icons = {
         'Disable the backdrop-blur glassmorphism on the header, sidebar, composer, palettes and panels for a flatter, cleaner look.'),
     ]);
     section('Status lines & Cards', [
-      toggleRow('showDebugLines', 'Show debug lines',
-        'Show DEBUG status lines in the transcript. Off by default; replies to a /command you send always show.'),
+      toggleRow('showDebugLines', 'Show debug and warning lines',
+        'Show DEBUG and WARN status lines in the transcript. Off by default; errors and replies to a /command you send always show.'),
       toggleRow('hideAllPills', 'Hide all status lines & cards',
-        'Master switch: hide every status line and card (tokens, saved, compacting, completions, status rows, and the sub-agent roster). Errors and warnings always show.'),
+        'Master switch: hide every status line and card (tokens, saved, compacting, completions, status rows, and the sub-agent roster). Errors always show.'),
       toggleRow('hideCompactingPills',   'Hide compacting status',
         'Suppress the "Compacting / Compacted <Agent>" status lines.'),
       toggleRow('hideTaskCompletePills', 'Hide task-complete cards',
@@ -10280,7 +10303,7 @@ const icons = {
       toggleRow('hideTaskStatusPills',   'Hide task status rows',
         'Suppress generic task_start/task_done status rows (hourglass/check inline events).'),
       toggleRow('hideStatusUpdates',     'Hide status updates',
-        'Suppress background status chatter (success/info/debug/step rows). On by default. Errors and warnings always show, and so does every reply to a /command you send, until the next prompt. Token counts, compaction results and \'Ready for next input\' still show.'),
+        'Suppress background status chatter (success/info/debug/step rows). On by default. Errors always show (warnings too once \'Show debug and warning lines\' is on), and so does every reply to a /command you send, until the next prompt. Token counts, compaction results and \'Ready for next input\' still show.'),
       toggleRow('toolGrouping', 'Group tool calls',
         'Fold consecutive tool calls into a collapsible "N tool calls" cluster. Off: flat rows.'),
       toggleRow('hideToolCalls', 'Hide tool calls in chat',
@@ -11277,7 +11300,7 @@ body:has(.theme-panel.open) .mng-trigger { opacity: 0; pointer-events: none; }
   background-image: linear-gradient(180deg, rgba(var(--accent-rgb),.55) 50%, transparent 0);
   background-size: 2px 10px; background-repeat: repeat-y; animation: mngFlow .6s linear infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .mng-wfg-node.is-running .wf-dot.run,
+  .mng-wfg-node.is-running .wf-dot.run { animation-duration: 2.4s; }   /* state: slower, never still */
   .mng-wfg-node.is-running::after,
   .mng-wfg-rail.is-running { animation: none; }
 }
@@ -16380,21 +16403,6 @@ body.mux-xp-docked .input-area { --composer-right-inset: var(--mux-xp-dock); }
     border-bottom-width: 2px; border-radius: 3px; font-family: var(--font-mono); font-size: var(--t-xs); line-height: 1.5; text-align: center; color: var(--text); }
   @media (max-width: 640px) { .mux-ask-keys { display: none; } .prompt-block .mux-ask-opt { min-height: 44px; } }
 
-  /* Working glyph: the Mux mark; nodes brighten in sequence on a calm 1.2s loop. */
-  /* 24px box on a 24 grid: whole-pixel nodes, so the mark stays crisp; only opacity animates (no scaling blur). */
-  .thinking-bar .mux-glyph { flex: 0 0 auto; width: 24px; height: 24px; color: var(--accent); shape-rendering: geometricPrecision; }
-  .mux-glyph .l { opacity: .32; }
-  .mux-glyph .n { fill: currentColor; opacity: .28; }
-  .mux-glyph .n0 { opacity: .6; }
-  @media (prefers-reduced-motion: no-preference) {
-    .mux-glyph .n { animation: muxGlyphNode 1.2s cubic-bezier(.45, 0, .55, 1) infinite; }
-    .mux-glyph .n0 { animation-name: muxGlyphCore; }
-    .mux-glyph .n1 { animation-delay: .12s; } .mux-glyph .n2 { animation-delay: .27s; }
-    .mux-glyph .n3 { animation-delay: .42s; } .mux-glyph .n4 { animation-delay: .57s; }
-  }
-  @keyframes muxGlyphNode { 0%, 100% { opacity: .25; } 30% { opacity: 1; } 60% { opacity: .4; } }
-  @keyframes muxGlyphCore { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
-
   /* Masthead: a hairline between the session icons and the view icons; on phones one overflow menu. */
   .mux-mast-sep { flex: 0 0 auto; align-self: center; width: 1px; height: 16px; margin: 0 6px; background: var(--border); }
   .mux-mast-more[hidden] { display: none; }
@@ -16504,6 +16512,97 @@ body.mux-xp-docked .input-area { --composer-right-inset: var(--mux-xp-dock); }
   }
   @media (prefers-reduced-motion: no-preference) { .mux-scrim { animation: muxScrimIn 0.18s ease-out; } }
   @keyframes muxScrimIn { from { opacity: 0; } to { opacity: 1; } }
+}
+/* ===== Feedback round 2: working ring + motion, one tool edge, one centred column, themed rail / settings / confirm ===== */
+@layer mux.strong {
+  /* Working indicators move under reduced motion too (Windows "Animation effects" off reports reduce): a slower
+     turn or a soft pulse, never a frozen frame. Decorative motion (scrim, slides) still honours the setting. */
+  /* Thinking: the working ring of thread and sub-agent rows (a thin muted circle, a short amber arc turning). */
+  .mux-think-ring { position: relative; flex: 0 0 auto; box-sizing: border-box; width: 14px; height: 14px; border-radius: 50%;
+    border: 1.5px solid color-mix(in srgb, var(--muted) 55%, transparent); }
+  .mux-think-ring::after { content: ''; position: absolute; inset: -1.5px; border-radius: 50%; border: 1.5px solid transparent;
+    border-top-color: var(--amber, #f59e0b); animation: muxThinkSpin 1s linear infinite; }
+  @keyframes muxThinkSpin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .mux-think-ring::after { animation-duration: 2.4s; } }
+
+  /* Tool rows: one left edge. Rows without a detail get the chevron's slot, so the verb never jumps left of an
+     expandable row's verb; the open detail sits under the verb, not at the row edge. */
+  .tool-call:not(.expandable)::before { content: ''; flex: 0 0 10px; }
+  .tool-call .tc-chev { flex: 0 0 10px; justify-content: center; }
+
+  /* One centred reading column: prose, tool lists, tables, the user bubble, status lines and the turn summary
+     share the measure, centred in the transcript. The scrollbar gutter is kept on both edges, so the column does
+     not shift when the transcript starts to scroll (start screen vs a resumed session). */
+  html[data-mux-style="gazette"] #output { scrollbar-gutter: stable both-edges; }
+  html[data-mux-style="gazette"] #output > :not(.mux-splash) { width: auto; max-width: min(calc(var(--mux-measure) + 4px), 100%); margin-inline: auto; }
+  html[data-mux-style="gazette"] .stream-block > :not(.stream-body, .msg-copy-btn, .thinking-bar),
+  html[data-mux-style="gazette"] .stream-block > .stream-body > * { max-width: none; }
+  html[data-mux-style="gazette"] :is(.tool-group, #output > .tool-call) { max-width: min(calc(var(--mux-measure) + 4px), 100%); }
+  html[data-mux-style="gazette"] #output > :is(.event-success, .event-warning, .event-error, .event-info, .event-debug) { display: block; width: auto; }
+}
+@layer mux.base {
+  /* Sessions rail: slides like the file panel (same duration and easing), and wears the theme's chrome. */
+  .mux-rail { display: flex; transform: translateX(-100%); visibility: hidden; box-shadow: none;
+    transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), visibility 0s linear 0.3s; }
+  body.mux-rail-open .mux-rail { transform: none; visibility: visible; transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), visibility 0s; }
+  .app { transition: margin-right 0.2s, margin-left 0.3s cubic-bezier(0.16, 1, 0.3, 1); }
+  .mux-thr-frame { transition: left 0.3s cubic-bezier(0.16, 1, 0.3, 1), width 0.3s cubic-bezier(0.16, 1, 0.3, 1); }
+  @media (prefers-reduced-motion: reduce) { .mux-rail, body.mux-rail-open .mux-rail, .app, .mux-thr-frame { transition: none; } }
+  html[data-mux-style="gazette"] .mux-rail { background: var(--bg); color: var(--text); font-family: var(--mux-font-ui); }
+  html[data-mux-style="gazette"] .mux-rail-head { padding: 14px 10px 10px 14px; border-bottom: 1px solid var(--border); margin-bottom: 8px; }
+  html[data-mux-style="gazette"] .mux-rail-head .ttl { font-family: var(--mux-font-ui); text-transform: lowercase; font-variant-caps: all-small-caps;
+    letter-spacing: .1em; font-size: calc(14px * var(--ui-font-scale, 1)); color: var(--text); }
+  html[data-mux-style="gazette"] :is(.mux-rail-btn, .mux-rail-btn.primary, .mux-thr-new) { background: transparent; color: var(--text);
+    border: 1px solid var(--border); border-radius: var(--radius); font-family: var(--mux-font-ui); font-weight: 500; }
+  html[data-mux-style="gazette"] :is(.mux-rail-btn, .mux-rail-btn.primary, .mux-thr-new):hover { background: transparent; color: var(--text); border-color: var(--text); }
+  html[data-mux-style="gazette"] .mux-rail-btn.ghost { border-color: transparent; color: var(--muted); }
+  html[data-mux-style="gazette"] .mux-rail-btn.ghost:hover { border-color: transparent; color: var(--text); box-shadow: inset 0 -1px 0 currentColor; }
+  html[data-mux-style="gazette"] :is(.mux-rail-sec, .mux-thr-head .ttl) { font-family: var(--mux-font-ui); text-transform: lowercase; font-variant-caps: all-small-caps;
+    letter-spacing: .08em; font-size: calc(13px * var(--ui-font-scale, 1)); }
+  html[data-mux-style="gazette"] :is(.mux-rail-row, .mux-thr-row) { border-radius: 0; border: 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+  html[data-mux-style="gazette"] :is(.mux-rail-row, .mux-thr-row):is(:hover, :focus-within) { background: rgba(var(--mux-tint-rgb), .035); }
+  html[data-mux-style="gazette"] :is(.mux-rail-row.current, .mux-thr-row.on) { background: transparent; box-shadow: inset 2px 0 0 var(--accent); border-color: color-mix(in srgb, var(--border) 60%, transparent); }
+  html[data-mux-style="gazette"] :is(.mux-rail-item .t, .mux-thr-pick) { font-family: var(--mux-font-prose); }
+  html[data-mux-style="gazette"] .mux-rail-acts { border-radius: 0; background: var(--bg); }
+
+  /* Settings overlay: the same paper, rules and square corners as the rest of the Gazette chrome. */
+  html[data-mux-style="gazette"] .mux-settings { border-radius: var(--radius); box-shadow: var(--mux-shadow-md, 0 12px 34px rgba(0,0,0,.25)); font-family: var(--mux-font-ui); }
+  html[data-mux-style="gazette"] :is(.mux-settings-head, .mux-settings-foot) { background: transparent; }
+  html[data-mux-style="gazette"] .mux-settings-head h3 { font-family: var(--mux-font-ui); font-size: calc(18px * var(--ui-font-scale, 1)); font-weight: 600; letter-spacing: .02em; }
+  html[data-mux-style="gazette"] .mux-settings details { border-radius: 0; border-width: 1px 0 0; background: transparent; margin-top: 0; }
+  html[data-mux-style="gazette"] .mux-settings details[open] { background: transparent; }
+  html[data-mux-style="gazette"] .mux-settings summary { font-family: var(--mux-font-ui); text-transform: lowercase; font-variant-caps: all-small-caps;
+    letter-spacing: .08em; font-size: calc(14px * var(--ui-font-scale, 1)); padding: 12px 4px; }
+  html[data-mux-style="gazette"] .mux-row { font-family: var(--mux-font-ui); padding: 12px 4px; }
+  html[data-mux-style="gazette"] :is(.mux-settings-btn, .mux-settings select, .mux-settings-search, .mux-row .mux-range-value, .mux-settings-chip) { border-radius: var(--radius); font-family: var(--mux-font-ui); }
+
+  /* Switch-session confirm: themed surface, a filled primary and a quiet secondary, a themed checkbox. */
+  .mux-confirm-card { background: var(--mux-surface, var(--bg-card)); border: 1px solid var(--border); border-radius: var(--radius);
+    font-family: var(--mux-font-ui); padding: 14px 16px; gap: 12px; }
+  .mux-confirm-tag { background: transparent; padding: 0; border-radius: 0; color: var(--amber); font-family: var(--mux-font-ui); font-weight: 600;
+    text-transform: lowercase; font-variant-caps: all-small-caps; letter-spacing: .08em; font-size: calc(13px * var(--ui-font-scale, 1)); }
+  .mux-confirm-title { font-family: var(--mux-font-ui); font-size: var(--t-base); }
+  .mux-confirm-body { font-family: var(--mux-font-prose); font-size: var(--t-base); color: var(--text); }
+  .mux-confirm-body code { color: var(--text); }
+  .mux-confirm-actions { gap: 10px; }
+  .mux-confirm-btn { height: var(--mux-control-h); padding: 0 14px; border-radius: var(--radius); font-family: var(--mux-font-ui); font-size: var(--t-sm);
+    background: transparent; border: 1px solid var(--border); color: var(--text); }
+  .mux-confirm-btn:hover:not(:disabled) { background: transparent; border-color: var(--text); }
+  .mux-confirm-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--mux-on-accent, var(--accent-fg, #fff)); font-weight: 600; }
+  .mux-confirm-btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 85%, var(--text)); border-color: transparent; }
+  .mux-confirm-dontask { margin-left: 6px; font-size: var(--t-sm); font-family: var(--mux-font-ui); }
+  .mux-confirm-dontask input[type="checkbox"] { appearance: none; -webkit-appearance: none; display: inline-grid; place-content: center; width: 14px; height: 14px;
+    border: 1px solid color-mix(in srgb, var(--text) 60%, transparent); border-radius: 2px; background: transparent; }
+  .mux-confirm-dontask input[type="checkbox"]::before { content: ''; width: 8px; height: 8px; transform: scale(0); background: var(--accent);
+    clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0, 43% 62%); transition: transform .12s; }
+  .mux-confirm-dontask input[type="checkbox"]:checked { border-color: var(--accent); }
+  .mux-confirm-dontask input[type="checkbox"]:checked::before { transform: scale(1); }
+
+  /* File panel breadcrumb: the up button is an icon button like the panel's close button. */
+  .file-path .back-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0;
+    background: transparent; border: 1px solid transparent; border-radius: var(--radius); color: var(--muted); }
+  .file-path .back-btn:hover { color: var(--text); background: rgba(var(--mux-tint-rgb), .06); border-color: transparent; }
+  .file-path .back-btn svg { width: 14px; height: 14px; }
 }
 </style>
 <script>

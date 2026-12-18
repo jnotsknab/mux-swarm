@@ -72,14 +72,14 @@ public class WebUiPolishTests
     }
 
     [Fact]
-    public void HideStatusUpdates_NeverDropsErrorsWarningsOrCommandReplies()
+    public void HideStatusUpdates_NeverDropsErrorsOrCommandReplies()
     {
-        var route = Html[Html.IndexOf("function routePill(node) {", StringComparison.Ordinal)..][..700];
+        var route = Html[Html.IndexOf("function routePill(node) {", StringComparison.Ordinal)..][..1100];
         Assert.Contains("_cmdReplyWindow ||", route);
         Assert.Contains("contains('event-error')", route);
-        Assert.Contains("contains('event-warning')", route);
+        Assert.Contains("contains('event-warning') ? 'mux-warn-keep'", route);   // a command's own warning stays
         Assert.Contains("_cmdReplyWindow = text.trim().startsWith('/');", Html);   // opened by the composer send
         Assert.Contains("case 'prompt':\n        _cmdReplyWindow = false;", Html.Replace("\r\n", "\n")); // closed at the next prompt
-        Assert.Contains("Errors and warnings always show", Html);
+        Assert.Contains("Errors always show", Html);
     }
 }

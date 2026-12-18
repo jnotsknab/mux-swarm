@@ -1877,6 +1877,8 @@ remembers your choice (toggle next to the wordmark). With no session yet the lan
 run a turn, a **context gauge** (tokens until auto-compact, from `/api/status`) with a **Compact now** action, and an
 **Actions** menu (Compact, Undo, Retry, Copy last reply, Wipe with a confirm). The chevron at the left of the controls
 collapses the composer to a slim bar (`/` or Ctrl+Shift+Space reopens it; it also reopens when the agent asks a question).
+Typing `@` and a few letters in the composer lists sandbox files (the Files panel's index); picking one attaches it like an
+upload, so the message carries a `[file: <path>]` reference.
 
 **Default theme: Gazette.** New installs (and Settings > Reset) open in Gazette: a 760px centered reading column,
 the bundled Newsreader serif for all text (`--font-serif`; change it under Settings > Typography > Reading font; code,
@@ -1888,11 +1890,13 @@ original layout (`data-mux-style="classic"`). A theme already picked in the brow
 earlier name of Gazette) still loads as Gazette.
 
 **Hide status updates** (Settings, on by default) hides background status chatter (success, info, debug and step rows).
-Errors and warnings always show, and every reply to a `/command` you type shows until the next prompt.
+Errors always show, and every reply to a `/command` you type shows until the next prompt.
 **Status lines** are centred in the transcript column (readable width about 72ch; long lines wrap centred): a small-caps
 level word (DONE / INFO / WARN / ERROR / DEBUG) in the level colour, then the message. No capsule and no side rule.
-**DEBUG lines are hidden by default** in the web UI and desktop app; turn on **Show debug lines** (Settings > Status lines &
-Cards) to see them. Warnings and errors always show, even with the hide settings on. The earlier "Status line style"
+**DEBUG and WARN lines are hidden by default** in the web UI and desktop app; turn on **Show debug and warning lines**
+(Settings > Status lines & Cards) to see them. A warning that answers a `/command` you just typed still shows. Errors
+always show, even with the hide settings on. Working indicators (the thinking ring, thread and sub-agent rings, the live
+session dot) keep a slower motion when the system asks for reduced motion; decorative motion stops. The earlier "Status line style"
 setting is gone: a saved `line`, `compact` or `pill` value is ignored.
 
 **Hooks** (stable contract; class names are not): `data-mux="header | header-actions | transcript |

@@ -59,7 +59,7 @@ public class WebUiShapeTests
     public void DebugLines_AreHiddenByDefault_UntilTheSettingIsOn()
     {
         Assert.Contains("showDebugLines: false,", Html);
-        Assert.Contains("toggleRow('showDebugLines', 'Show debug lines',", Html);
+        Assert.Contains("toggleRow('showDebugLines', 'Show debug and warning lines',", Html);
         Assert.Contains("b.classList.toggle('show-debug-lines',       !!state.showDebugLines);", Html);
         // Dropped at the source when off, and hidden by CSS for rows already rendered.
         Assert.Contains("else if (!document.body.classList.contains('show-debug-lines')) return;", Html);
@@ -69,6 +69,8 @@ public class WebUiShapeTests
     [Fact]
     public void WarningsAndErrors_SurviveEveryHideSetting()
     {
+        // (Warnings are hidden by default since feedback round 2; once 'Show debug and warning lines' is on, no other
+        // hide setting drops them.)
         Assert.Contains("body.hide-all-pills .event.no-default-icon:not(.event-warning):not(.event-error),", Html);
         Assert.Contains("body.hide-task-status-pills .event.no-default-icon:not(.event-warning):not(.event-error) { display: none !important; }", Html);
         Assert.DoesNotContain("body.hide-all-pills .event.no-default-icon,", Html);

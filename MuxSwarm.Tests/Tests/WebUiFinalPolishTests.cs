@@ -4,7 +4,7 @@ namespace MuxSwarm.Tests.Tests;
 
 /// <summary>
 /// Web UI final polish: one composer control height and radius, 44px touch hit areas, a themed focus ring,
-/// the ask_user card (numbered rows, key hints, custom answer in the card), the Mux-mark working glyph,
+/// the ask_user card (numbered rows, key hints, custom answer in the card), the thinking indicator,
 /// the phone masthead overflow menu, empty states, named transitions, the type tokens and one icon stroke.
 /// </summary>
 public class WebUiFinalPolishTests
@@ -73,14 +73,10 @@ public class WebUiFinalPolishTests
     }
 
     [Fact]
-    public void Thinking_IsTheMuxGlyph_NotTheShimmerBar_AndRespectsReducedMotion()
+    public void Thinking_IsNotTheShimmerBar()
     {
         Assert.DoesNotContain("@keyframes shimmer", Html);
         Assert.DoesNotContain("<div class=\"bar\"></div>", Html);
-        Assert.Contains("const MUX_GLYPH = '<svg class=\"mux-glyph\" viewBox=\"0 0 24 24\"", Html);
-        Assert.Contains("bar.innerHTML = MUX_GLYPH + `<span>", Fn("appendThinkingBar"));
-        Assert.Contains("@media (prefers-reduced-motion: no-preference) {\n    .mux-glyph .n { animation: muxGlyphNode 1.2s", Html);
-        Assert.Contains("@keyframes muxGlyphNode { 0%, 100% { opacity: .25; } 30% { opacity: 1; } 60% { opacity: .4; } }", Html);
     }
 
     [Fact]
