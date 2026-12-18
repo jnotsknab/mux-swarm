@@ -29,13 +29,16 @@ internal sealed class RealtimeSession : IAsyncDisposable
     public bool IsOpen => _ws.State == WebSocketState.Open;
 
     /// <summary>
-    /// Pick the provider for the realtime socket: <paramref name="speech"/>.Provider by name (case-insensitive), else the
-    /// active provider. Header values get environment variables expanded, the same as chat requests.
+    /// Pick the realtime socket: <paramref name="speech"/>.Endpoint when set (its own key env var and headers, no chat
+    /// provider needed), else <paramref name="speech"/>.Provider by name (case-insensitive), else the active provider.
+    /// Header values get environment variables expanded, the same as chat requests.
     /// </summary>
     public static RealtimeTarget ResolveTarget(SpeechConfig speech, IReadOnlyList<ProviderConfig> providers, ProviderConfig? active)
     {
         ProviderConfig? p;
-        if (!string.IsNullOrWhiteSpace(speech.Provider))
+        if (!string.IsNullOrWhiteSpace(speech.Endpoint))
+            p = new ProviderConfig { Name = "speech.endpoint", Endpoint = speech.Endpoint.Trim(), ApiKeyEnvVar = speech.ApiKeyEnvVar, Headers = speech.Headers };
+        else if (!string.IsNullOrWhiteSpace(speech.Provider))
         {
             p = providers.FirstOrDefault(x => x.Name.Equals(speech.Provider.Trim(), StringComparison.OrdinalIgnoreCase));
             if (p == null)

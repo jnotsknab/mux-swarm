@@ -187,15 +187,15 @@ public static class CliCmdUtils
     }
 
     /// <summary>
-    /// /voice [auto|off|on] - local speech-to-text dictation into the compose field (whisper.cpp,
-    /// downloaded in the background on first use). TUI renderer only in v1: stdio/serve has the
-    /// web app's browser mic, and the classic line renderer has no live compose buffer to inject
-    /// into. Bare /voice toggles manual mode; "auto" submits on ~1.8s silence; saying exactly
-    /// "send" submits in manual mode. Hard defaults, no config block.
+    /// <c>/speech dictate [auto|on|off|vol &lt;1-10&gt;]</c> - local speech-to-text dictation into the compose field
+    /// (whisper.cpp, downloaded in the background on first use); nothing is spoken back. <paramref name="arg"/> is the
+    /// text after <c>dictate</c>. TUI renderer only: stdio/serve has the web app's browser mic, and the classic line
+    /// renderer has no live compose buffer to inject into. Bare toggles manual mode; "auto" submits on ~1.8s silence;
+    /// saying exactly "send" submits in manual mode. Hard defaults, no config block.
     /// </summary>
-    public static void HandleVoice(string input)
+    public static void HandleDictate(string arg)
     {
-        var arg = input.Length > "/voice".Length ? input.Substring("/voice".Length).Trim().ToLowerInvariant() : "";
+        arg = (arg ?? "").Trim().ToLowerInvariant();
 
         if (arg == "off")
         {
@@ -203,7 +203,7 @@ public static class CliCmdUtils
             return;
         }
 
-        // /voice vol [1-10]: mic sensitivity tune. Bare "vol" shows the current level; a number
+        // dictate vol [1-10]: mic sensitivity tune. Bare "vol" shows the current level; a number
         // sets it (takes effect immediately, works while voice is live). 1 = least sensitive
         // (noisy room), 10 = most sensitive (quiet/far speech). Runtime-only, not persisted.
         if (arg == "vol" || arg.StartsWith("vol "))
@@ -211,12 +211,12 @@ public static class CliCmdUtils
             var volArg = arg.Length > 3 ? arg.Substring(3).Trim() : "";
             if (volArg.Length == 0)
             {
-                MuxConsole.WriteInfo($"Mic sensitivity: {Voice.VoiceSession.Sensitivity}/10 (higher = picks up quieter speech). Set with /voice vol <1-10>.");
+                MuxConsole.WriteInfo($"Mic sensitivity: {Voice.VoiceSession.Sensitivity}/10 (higher = picks up quieter speech). Set with /speech dictate vol <1-10>.");
                 return;
             }
             if (!int.TryParse(volArg, out int lvl) || lvl < 1 || lvl > 10)
             {
-                MuxConsole.WriteMuted("Usage: /voice vol <1-10>  - 1 = least sensitive (noisy room), 10 = most sensitive (quiet room).");
+                MuxConsole.WriteMuted("Usage: /speech dictate vol <1-10>  - 1 = least sensitive (noisy room), 10 = most sensitive (quiet room).");
                 return;
             }
             Voice.VoiceSession.Sensitivity = lvl;
@@ -227,19 +227,19 @@ public static class CliCmdUtils
         if (!MuxConsole.IsTui)
         {
             MuxConsole.WriteWarning(MuxConsole.StdioMode
-                ? "/voice is a TUI feature - the web app has its own mic button (voice toggle in the composer)."
-                : "/voice needs the live TUI renderer (/tui). The classic renderer has no live compose field.");
+                ? "/speech dictate is a TUI feature - the web app has its own mic button (voice toggle in the composer)."
+                : "/speech dictate needs the live TUI renderer (/tui). The classic renderer has no live compose field.");
             return;
         }
 
         bool auto = arg == "auto";
         if (arg is not ("" or "auto" or "on"))
         {
-            MuxConsole.WriteMuted("Usage: /voice [auto|off|vol <1-10>]  - bare = manual (say 'send' or press Enter), auto = submit on silence, vol = mic sensitivity.");
+            MuxConsole.WriteMuted("Usage: /speech dictate [auto|off|vol <1-10>]  - bare = manual (say 'send' or press Enter), auto = submit on silence, vol = mic sensitivity.");
             return;
         }
 
-        // Bare /voice while already on (same mode) = toggle off, matching /hooks-style ergonomics.
+        // Bare dictate while already on (same mode) = toggle off, matching /hooks-style ergonomics.
         if (Voice.VoiceSession.IsActive && !auto && !Voice.VoiceSession.AutoMode && arg != "on")
         {
             MuxConsole.WriteInfo(Voice.VoiceSession.Stop());
@@ -2286,7 +2286,7 @@ public static class CliCmdUtils
             return null;
         }
         bool process = (parts & Extensions.ExtensionScaffold.ProcessParts) != 0;
-        if (process && MuxConsole.Confirm($"Trust '{name}' so its process starts? It runs with your user permissions.", true))
+        if (process && MuxConsole.Confirm($"[approve] Trust '{name}' so its process starts? It runs with your user permissions.", true))
             Extensions.ExtensionCatalog.SetTrusted(cfg, name, true);
         SaveExtensionsConfig();
         App.LoadExtensions(announce: false, quiet: true);

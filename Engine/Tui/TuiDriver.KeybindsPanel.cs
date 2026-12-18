@@ -33,7 +33,9 @@ internal sealed partial class TuiDriver
             while (!cancellationToken.IsCancellationRequested && !pump.Disposed && !_shuttingDown)
             {
                 int width = Math.Max(1, _term.Width - 1), height = Math.Max(1, _term.Height);
-                var rows = view.Render(width, height, hits).Select(TuiMarkup.ToAnsi).ToList();
+                var marked = view.Render(width, height, hits).ToList();
+                Speech.VoiceBridge.PanelShown("keybinds", marked);
+                var rows = marked.Select(TuiMarkup.ToAnsi).ToList();
                 lock (MuxConsole.ConsoleLock) presenter.Present(rows);
                 if (!pump.TryTake(out var ev, 100)) continue;
                 if (width < KeybindsPanelView.MinWidth || height < KeybindsPanelView.MinHeight
@@ -72,6 +74,7 @@ internal sealed partial class TuiDriver
                 {
                     _frame.Invalidate();
                     _navActive = false;
+                    Speech.VoiceBridge.PanelClosed();
                     ConsoleInputPump.ModalActive = previousModal;
                     ConsoleInputPump.PromptActive = previousPrompt;
                 }
