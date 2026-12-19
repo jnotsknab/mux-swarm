@@ -2728,6 +2728,11 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
     --mux-header-border: var(--border);
     --composer-opacity: 1;
   }
+  /* Reading width (Settings > Appearance): Narrow keeps the ~70-character measure; Comfortable grows with the window;
+     Wide matches the message bar. The measure drives prose, tool rows, tables, status lines and the user bubble.
+     Phones are unaffected: the column is capped at 100% of the transcript. */
+  html[data-mux-style="gazette"][data-mux-reading-width="comfortable"] { --mux-measure: clamp(calc(30 * var(--mux-prose-size)), 45vw, calc(900px * var(--ui-font-scale, 1))); }
+  html[data-mux-style="gazette"][data-mux-reading-width="wide"] { --mux-measure: var(--mux-content-max); }
   html[data-mux-style="gazette"][data-mux-scheme="light"] {
     --mux-composer-shadow: 0 1px 0 var(--border), 0 8px 24px rgba(20, 24, 32, 0.07);
   }
@@ -9934,6 +9939,7 @@ const icons = {
     toolGroupCollapseAt: 1,
     hideCapabilityHints: false,
     showReasoning: 'show',
+    readingWidth: 'comfortable',
     reasoningCollapseAt: 600,
     uiFontSize: 14,
     uiLineHeight: 1.6,
@@ -10018,6 +10024,7 @@ const icons = {
     b.classList.toggle('hide-compacting-pills', !!state.hideCompactingPills);
     b.classList.toggle('hide-all-pills',         !!state.hideAllPills);
     b.classList.toggle('show-debug-lines',       !!state.showDebugLines);
+    document.documentElement.dataset.muxReadingWidth = ['narrow', 'comfortable', 'wide'].includes(state.readingWidth) ? state.readingWidth : 'comfortable';
     b.classList.toggle('hide-task-complete-pills', !!state.hideTaskCompletePills);
     b.classList.toggle('no-glass', !!state.noGlass);
     b.classList.toggle('hide-sub-roster',        !!state.hideSubRoster);
@@ -10294,6 +10301,9 @@ const icons = {
         (v) => v + ' chars'),
       toggleRow('noGlass', 'Flat surfaces (no frosted glass)',
         'Disable the backdrop-blur glassmorphism on the header, sidebar, composer, palettes and panels for a flatter, cleaner look.'),
+      segRow('readingWidth', 'Reading width',
+        [{label:'Narrow', value:'narrow'}, {label:'Comfortable', value:'comfortable'}, {label:'Wide', value:'wide'}],
+        'Width of the transcript column on large screens. Narrow: short ~70-character lines. Comfortable: grows with the window (514-900 px). Wide: matches the message bar. Phones always use the full width.'),
     ]);
     section('Status lines & Cards', [
       toggleRow('showDebugLines', 'Show debug and warning lines',
