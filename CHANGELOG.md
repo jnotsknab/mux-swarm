@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.15.5-alpha]
+
+### Fixed
+- **Multi-turn `reasoning_content` replay on OpenAI-compatible endpoints.** Added `ReasoningContentReplayClient` in `App.CreateChatClient` to work around upstream `dotnet/extensions#7525`, preserving assistant `reasoning_content` across tool-call turns for interleaved-thinking models (Qwen, DeepSeek, Kimi, GLM, MiniMax) while remaining a zero-allocation pass-through for models that do not emit it, skipping Claude models, and falling back cleanly on strict gateway HTTP 400/422 rejections.
+
 ## [v0.15.4-alpha]
 
 ### Fixed
