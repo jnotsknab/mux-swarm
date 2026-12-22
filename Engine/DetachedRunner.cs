@@ -157,8 +157,11 @@ public static class DetachedRunner
                     }
                 }
                 catch { /* activity is best-effort */ }
+                // A background job runs on its own fresh session: it must neither grow nor clear the shared
+                // specialist session that warm (non-clean) blocking delegations keep reusing.
+                var jobSpecialist = (specialist.Agent, await specialist.Agent.CreateSessionAsync(), specialist.Def);
                 var (raw, status, _, _) = await MultiAgentOrchestrator.RunSubAgentAsync(
-                    specialist, job.Goal, maxIters, job.Cts.Token, prodMode: false, hiddenCapture: true, label: label);
+                    jobSpecialist, job.Goal, maxIters, job.Cts.Token, prodMode: false, hiddenCapture: true, label: label);
                 job.Cts.Token.ThrowIfCancellationRequested();
                 lock (_gate)
                 {

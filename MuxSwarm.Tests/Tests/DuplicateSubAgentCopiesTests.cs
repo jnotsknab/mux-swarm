@@ -188,4 +188,41 @@ public class DuplicateSubAgentCopiesTests : IDisposable
             lock (list) foreach (var j in jobs) list.Remove(j);
         }
     }
+
+    [Fact]
+    public async Task BackgroundJobs_UseOwnSession_NeitherGrowNorClearSharedSession()
+    {
+        var client = new RecordingClient();
+        var specialist = await Register(client);
+        // A warm (non-clean) blocking delegation seeds the shared specialist session.
+        await As("W", () => MultiAgentOrchestrator.RunSubAgentAsync(specialist, "warm task", 1, CancellationToken.None));
+        Assert.True(specialist.Session.TryGetInMemoryChatHistory(out var before));
+        var warmCount = before!.Count;
+        Assert.Contains(before, m => m.Text.Contains("W-reply"));
+
+        var jobs = new List<DetachedJob>();
+        try
+        {
+            foreach (var who in new[] { "J1", "J2" })
+            {
+                var job = (await As(who, () => DetachedRunner.LaunchAsync(_name, "job " + who, _ => client, new(), CancellationToken.None)))!;
+                jobs.Add(job);
+                await job.Task!.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+        }
+        finally
+        {
+            var list = (List<DetachedJob>)typeof(DetachedRunner).GetField("_jobs", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+            lock (list) foreach (var j in jobs) list.Remove(j);
+        }
+
+        // Each job starts from an empty history: no warm turns, no earlier job's transcript.
+        var j2 = client.Seen.Where(s => s.Who == "J2").Select(s => s.Request).ToList();
+        Assert.NotEmpty(j2);
+        Assert.All(j2, r => { Assert.DoesNotContain("W-reply", r); Assert.DoesNotContain("J1-reply", r); });
+        // The shared session is neither cleared nor grown by background jobs.
+        Assert.True(MultiAgentOrchestrator.Specialists[_name].Session.TryGetInMemoryChatHistory(out var after));
+        Assert.Equal(warmCount, after!.Count);
+        Assert.DoesNotContain(after, m => m.Text.Contains("J1-reply") || m.Text.Contains("J2-reply"));
+    }
 }
