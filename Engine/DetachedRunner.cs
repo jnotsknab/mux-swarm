@@ -158,7 +158,7 @@ public static class DetachedRunner
                 }
                 catch { /* activity is best-effort */ }
                 var (raw, status, _, _) = await MultiAgentOrchestrator.RunSubAgentAsync(
-                    specialist, job.Goal, maxIters, job.Cts.Token, prodMode: false, hiddenCapture: true, label: label);
+                    specialist, job.Goal, maxIters, job.Cts.Token, prodMode: false, hiddenCapture: true, cleanSession: true, label: label);
                 job.Cts.Token.ThrowIfCancellationRequested();
                 lock (_gate)
                 {
