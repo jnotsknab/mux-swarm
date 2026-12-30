@@ -114,7 +114,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
         (agentName is null
             ? "No agent session is open yet; to start one use run_command with /agent (or /agent <name>). "
             : $"The work is done by the Mux agent \"{agentName}\", which has tools, files, the web and memory. ") +
-        Brevity + " " +
+        Brevity + " " + Addressee + " " +
         "For any task or question beyond small talk, call ask_agent with the user's full request. Never answer such requests " +
         "yourself or claim you did something. " +
         (confirmBeforeSend
@@ -135,6 +135,17 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
         "detail. No lists, markdown, code, file paths, URLs, ids or numbers longer than a few digits read out: summarize, and " +
         "say the details are on screen. Do not repeat what the user said, do not narrate what you are about to do, and skip " +
         "filler like \"Great question\" or \"Sure thing\".";
+
+    /// <summary>
+    /// Who the voice answers: only speech meant for it. Side talk, a call, thinking aloud or background audio get
+    /// <c>wait_for_user</c> and silence (the OpenAI realtime prompting guide's no-op pattern).
+    /// </summary>
+    internal const string Addressee =
+        "Who you are talking to: the user may be talking to someone else, on a call, thinking aloud, or there may be TV or " +
+        "background speech. Reply only when the user is clearly talking to you: they say \"Mux\", ask you something, give you " +
+        "a task, or follow up on what you just said. Otherwise call wait_for_user and say nothing at all; never say \"I'm here\" " +
+        "or \"I didn't catch that\" to speech that was not for you. When unsure whether it was meant for you, stay silent. When " +
+        "it clearly was for you but you could not make it out, ask once: \"Sorry, say that again?\"";
 
     /// <summary>What the voice needs to know about Mux to help (kept short; /help and the agent know the rest).</summary>
     internal const string MuxGuide =
@@ -236,6 +247,12 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
                     break;
                 }
                 await AskAgentAsync(callId, RealtimeProtocol.AskAgentRequest(ev.Arguments), ct).ConfigureAwait(false);
+                break;
+
+            case SpeechEventKind.ToolCall when ev.Name == RealtimeProtocol.WaitTool && ev.CallId is { } waitId:
+                // Not meant for the voice (side talk, thinking aloud, background audio): record the call, say nothing.
+                try { await _rt.ToolResultSilentAsync(waitId, "Waiting for the user.", ct).ConfigureAwait(false); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { _notice($"[speech] reply failed: {ex.Message}"); }
                 break;
 
             case SpeechEventKind.ToolCall when ev.CallId is { } other:

@@ -76,7 +76,8 @@ internal sealed class LocalBackend : ISpeechBackend
     internal const string NarratorNote =
         "Your replies are turned into speech by a text-to-speech voice: write exactly what should be said, as plain spoken " +
         "sentences, never markdown, lists, code or emoji, and keep them short (every extra sentence is seconds of listening). " +
-        "The user's words reach you as transcribed speech and may contain recognition errors; ask if something is unclear.";
+        "The user's words reach you as transcribed speech and may contain recognition errors; ask if something is unclear. " +
+        "When the speech was not meant for you, call wait_for_user and write no text at all: an empty reply is silence.";
 
     public Task SendAudioAsync(ReadOnlyMemory<byte> pcm, CancellationToken ct)
     {
@@ -113,6 +114,13 @@ internal sealed class LocalBackend : ISpeechBackend
         return Task.CompletedTask;
     }
 
+    /// <summary>The result is recorded, but the narrator is not asked to speak (<c>wait_for_user</c>).</summary>
+    public Task ToolResultSilentAsync(string callId, string output, CancellationToken ct)
+    {
+        _work.Writer.TryWrite(c => ToolDoneAsync(callId, output, c, respond: false));
+        return Task.CompletedTask;
+    }
+
     public Task NotifyAsync(string note, CancellationToken ct)
     {
         _work.Writer.TryWrite(c => RespondAsync(new ChatMessage(ChatRole.User, "[Mux update, not from the user] " + note), c));
@@ -146,7 +154,7 @@ internal sealed class LocalBackend : ISpeechBackend
         await RespondAsync(new ChatMessage(ChatRole.User, text), ct).ConfigureAwait(false);
     }
 
-    private async Task ToolDoneAsync(string callId, string output, CancellationToken ct)
+    private async Task ToolDoneAsync(string callId, string output, CancellationToken ct, bool respond = true)
     {
         bool last;
         string? lateName;
@@ -170,7 +178,7 @@ internal sealed class LocalBackend : ISpeechBackend
                 $"[Mux update, not from the user] The result of your earlier {lateName} call is in: {output}"), ct).ConfigureAwait(false);
             return;
         }
-        if (last) await RespondAsync(null, ct).ConfigureAwait(false);   // all results in: let the narrator speak
+        if (last && respond) await RespondAsync(null, ct).ConfigureAwait(false);   // all results in: let the narrator speak
     }
 
     /// <summary>Placeholder result for a call still running when a new message arrives.</summary>

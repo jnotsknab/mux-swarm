@@ -152,11 +152,12 @@ internal static class RealtimeProtocol
 
     /// <summary>Tool names besides <see cref="AskAgentTool"/>: the voice-control surface.</summary>
     public const string StatusTool = "mux_status", AnswerTool = "answer_prompt", SteerTool = "steer", StopTool = "stop", CommandTool = "run_command",
-        PanelTool = "panel_keys";
+        PanelTool = "panel_keys", WaitTool = "wait_for_user";
 
     /// <summary>
     /// The voice model's tools: <c>ask_agent</c> (real work), and voice control so Mux can be run without a keyboard:
-    /// <c>mux_status</c>, <c>answer_prompt</c>, <c>steer</c>, <c>stop</c>, <c>run_command</c>, <c>panel_keys</c>.
+    /// <c>mux_status</c>, <c>answer_prompt</c>, <c>steer</c>, <c>stop</c>, <c>run_command</c>, <c>panel_keys</c>; and
+    /// <c>wait_for_user</c>, the no-op that lets the model stay silent when the speech was not meant for it.
     /// </summary>
     public static JsonArray Tools() => new(
         Fn(AskAgentTool, "Hand the user's request to the Mux agent, which can use tools, files, the web and memory. " +
@@ -178,7 +179,9 @@ internal static class RealtimeProtocol
         Fn(PanelTool, "Press keys in the panel open on screen (for example the /resume or /history list, /setmodel, /settings, /theme), the way " +
                       "the user would with the keyboard: up, down, left, right, enter, escape, tab, space, backspace, home, end, pageup, " +
                       "pagedown, delete; \"down x3\" repeats; \"type:some words\" types into a search box. Check mux_status afterwards to read the panel.",
-            ("keys", "string", "Keys in order, separated by spaces; typed text runs to the next comma; a call ends as soon as the panel closes or changes, e.g. \"down x2 enter\" or \"type:release notes, enter\".")));
+            ("keys", "string", "Keys in order, separated by spaces; typed text runs to the next comma; a call ends as soon as the panel closes or changes, e.g. \"down x2 enter\" or \"type:release notes, enter\".")),
+        Fn(WaitTool, "Call this when the latest audio does not need a spoken response: silence, background noise, TV or music, a side " +
+                     "conversation, the user thinking aloud, or speech not addressed to you. You say nothing and wait for the user."));
 
     private static JsonObject Fn(string name, string description, params (string Name, string Type, string Description)[] args)
     {
