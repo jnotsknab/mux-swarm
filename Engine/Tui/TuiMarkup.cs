@@ -270,6 +270,17 @@ internal static class TuiMarkup
     }
 
     /// <summary>
+    /// First code point of a text element, surrogate-safe. A lone (unpaired) surrogate can reach
+    /// width math when a stream delta splits a non-BMP character across two chunks and the
+    /// partial buffer is rendered; it maps to U+FFFD (what the terminal encoder will draw)
+    /// instead of throwing.
+    /// </summary>
+    private static int FirstCodePoint(string element)
+        => System.Text.Rune.DecodeFromUtf16(element, out var r, out _) == System.Buffers.OperationStatus.Done
+            ? r.Value
+            : 0xFFFD;
+
+    /// <summary>
     /// Display width of a whole grapheme cluster (text element), not just its first rune. Handles the
     /// emoji variation selector (U+FE0F forces emoji presentation =&gt; width 2 even for a base char that
     /// is otherwise narrow, e.g. the warning sign) and ZWJ sequences (one cluster, width 2). This is the
@@ -278,13 +289,13 @@ internal static class TuiMarkup
     public static int TextElementWidth(string element)
     {
         if (string.IsNullOrEmpty(element)) return 0;
-        int baseW = RuneWidth(char.ConvertToUtf32(element, 0));
+        int cp0 = FirstCodePoint(element);
+        int baseW = RuneWidth(cp0);
         // VS16 (emoji presentation selector) anywhere in the cluster -> emoji -> width 2.
         if (element.Contains('\uFE0F')) return 2;
         // A ZWJ emoji sequence is a single cluster (e.g. family/profession emoji); render as width 2.
         if (element.Contains('\u200D')) return 2;
         // Regional-indicator pair (a flag) is one cluster drawn 2 wide.
-        int cp0 = char.ConvertToUtf32(element, 0);
         if (cp0 is >= 0x1F1E6 and <= 0x1F1FF) return 2;
         return baseW;
     }

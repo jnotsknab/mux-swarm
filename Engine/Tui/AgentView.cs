@@ -18,9 +18,10 @@ namespace MuxSwarm.Engine.Tui;
 internal sealed class AgentView
 {
     /// <summary>One dashboard row: a running (or just-finished) sub-agent and its live status.</summary>
-    internal readonly record struct AgentRow(string Agent, string Status, string Tint, DateTime LastActive);
+    internal readonly record struct AgentRow(string Agent, string Status, string Tint, DateTime LastActive, bool Running = true);
 
-    // Idle rows auto-hide after this much inactivity (Claude-Code parity ~30s), unless selected.
+    // Finished rows (gone from the live snapshot) stay listed this long, then hide unless selected.
+    // Running rows never idle-hide: a copy busy in one long tool call keeps an unchanged status.
     internal static readonly TimeSpan IdleHideAfter = TimeSpan.FromSeconds(30);
     // The list caps at this many visible rows with a "+N more" scroll hint (CC parity ~5).
     internal const int MaxVisible = 5;
@@ -44,8 +45,11 @@ internal sealed class AgentView
     /// <summary>Open the dashboard. Idempotent.</summary>
     public void Open() => _open = true;
 
-    /// <summary>Close the dashboard. Idempotent.</summary>
-    public void Close() { _open = false; _locallyHidden.Clear(); }
+    /// <summary>Close the dashboard. Idempotent. Forgets the rows, so the next open starts from the
+    /// live snapshot: only copies that finish while the view is open are kept as "finished" rows
+    /// (not ones that ended while it was closed, possibly turns ago). The selection survives only
+    /// while its lane is still in the snapshot (see <see cref="SetRows"/>).</summary>
+    public void Close() { _open = false; _locallyHidden.Clear(); _rows.Clear(); }
 
     /// <summary>Mark a row as hidden-from-viewport within this dashboard session (the 'h' key
     /// flipped the lane in the registry; this only re-tags the local render). No-op for unknown
@@ -67,8 +71,10 @@ internal sealed class AgentView
     public void SetRows(IReadOnlyList<(string Agent, string Status, string Tint)> snapshot, DateTime now)
     {
         var next = new List<AgentRow>(snapshot.Count);
+        var live = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (agent, status, tint) in snapshot)
         {
+            live.Add(agent);
             DateTime last = now;
             for (int i = 0; i < _rows.Count; i++)
                 if (string.Equals(_rows[i].Agent, agent, StringComparison.Ordinal))
@@ -79,7 +85,19 @@ internal sealed class AgentView
                 }
             next.Add(new AgentRow(agent, status, tint, last));
         }
+        // A row that left the snapshot finished now: keep it (idle clock starts at its finish) and
+        // drop it once it idled out, unless it is the selection (so finished rows never pile up).
+        foreach (var r in _rows)
+        {
+            if (live.Contains(r.Agent)) continue;
+            var done = r.Running ? r with { Running = false, LastActive = now } : r;
+            if ((now - done.LastActive) < IdleHideAfter || string.Equals(done.Agent, _selectedAgent, StringComparison.Ordinal))
+                next.Add(done);
+        }
         _rows = next;
+        // A selection whose lane is gone (e.g. finished while the view was closed) falls back.
+        if (_selectedAgent is not null && !_rows.Exists(r => string.Equals(r.Agent, _selectedAgent, StringComparison.Ordinal)))
+            _selectedAgent = null;
         _selectedAgent ??= _rows.Count > 0 ? _rows[0].Agent : null;
     }
 
@@ -97,7 +115,7 @@ internal sealed class AgentView
         var live = new List<AgentRow>(_rows.Count);
         foreach (var r in _rows)
         {
-            bool active = (now - r.LastActive) < IdleHideAfter;
+            bool active = r.Running || (now - r.LastActive) < IdleHideAfter;
             bool selected = string.Equals(r.Agent, _selectedAgent, StringComparison.Ordinal);
             if (active || selected) live.Add(r);
         }
@@ -161,7 +179,7 @@ internal sealed class AgentView
         var vis = VisibleRows(now, out int overflow);
         string sel = SelectedAgent(now) ?? "";
 
-        rows.Add($"  [{TuiComponents.Accent}]\u25b8 agents[/] [{TuiComponents.Dim}]\u00b7 {vis.Count} running[/]");
+        rows.Add($"  [{TuiComponents.Accent}]\u25b8 agents[/] [{TuiComponents.Dim}]\u00b7 {vis.Count(r => r.Running)} running[/]");
         if (vis.Count == 0)
         {
             rows.Add($"    [{TuiComponents.Dim}]no active agents[/]");
@@ -170,7 +188,7 @@ internal sealed class AgentView
         {
             foreach (var r in vis)
             {
-                string st = string.IsNullOrWhiteSpace(r.Status) ? "working" : r.Status.Trim();
+                string st = !r.Running ? "finished" : string.IsNullOrWhiteSpace(r.Status) ? "working" : r.Status.Trim();
                 if (st.Length > 56) st = st[..55] + "\u2026";
                 bool isSel = string.Equals(r.Agent, sel, StringComparison.Ordinal);
                 bool isPinned = foregrounded is not null && string.Equals(r.Agent, foregrounded, StringComparison.Ordinal);

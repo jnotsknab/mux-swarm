@@ -9,6 +9,7 @@ using MuxSwarm.Engine.Speech;
 namespace MuxSwarm.Tests.Tests;
 
 /// <summary>/api/speech/live (web Live mode): browser socket <-> engine <-> realtime provider, with a scripted agent.</summary>
+[Collection("ConsoleState")]   // the live session listens to the process-wide VoiceBridge: notes from parallel tests would land here
 public sealed class SpeechLiveRelayTests : IAsyncLifetime
 {
     private sealed class FakeAgent : ILiveAgent
@@ -17,11 +18,12 @@ public sealed class SpeechLiveRelayTests : IAsyncLifetime
         public ConcurrentQueue<string> Submitted { get; } = new();
         public string? Submit(string request) { Submitted.Enqueue(request); return null; }
         public void Steer(string request) { }
+        public string? RunCommand(string line) => null;
         public event Action<string, string, string>? Answered;
         public void Answer(string goal, string text) => Answered?.Invoke(goal, text, "ok");
     }
 
-    private readonly Func<SpeechConfig, CancellationToken, Task<RealtimeSession>> _connect = SpeechLiveRelay.Connect;
+    private readonly Func<SpeechConfig, CancellationToken, Task<ISpeechBackend>> _connect = SpeechLiveRelay.Connect;
     private readonly Func<ILiveAgent> _agentFactory = SpeechLiveRelay.Agent;
     private FakeRealtimeServer _provider = null!;
     private WebApplication _app = null!;
@@ -31,8 +33,8 @@ public sealed class SpeechLiveRelayTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _provider = await FakeRealtimeServer.StartAsync();
-        SpeechLiveRelay.Connect = (cfg, ct) => RealtimeSession.ConnectAsync(
-            new RealtimeTarget("Fake", RealtimeProtocol.BuildSocketUri(_provider.Endpoint, cfg.Model), "k", new Dictionary<string, string>()), ct);
+        SpeechLiveRelay.Connect = async (cfg, ct) => new RealtimeBackend(await RealtimeSession.ConnectAsync(
+            new RealtimeTarget("Fake", RealtimeProtocol.BuildSocketUri(_provider.Endpoint, cfg.Model), "k", new Dictionary<string, string>()), ct));
         SpeechLiveRelay.Agent = () => _agent;
         var b = WebApplication.CreateSlimBuilder();
         b.WebHost.UseUrls("http://127.0.0.1:0");
@@ -98,7 +100,7 @@ public sealed class SpeechLiveRelayTests : IAsyncLifetime
         Assert.Contains("\"item_id\":\"it\"", _provider.Expect("conversation.item.truncate"));
 
         // ask_agent -> agent -> function result back to the provider.
-        await _provider.SendAsync("""{"type":"response.function_call_arguments.done","call_id":"c1","name":"ask_agent","arguments":"{\"request\":\"what time is it\"}"}""");
+        await _provider.SendAsync("""{"type":"response.function_call_arguments.done","call_id":"c1","name":"ask_agent","arguments":"{\"request\":\"what time is it\",\"confirmed\":true}"}""");
         for (int i = 0; i < 100 && _agent.Submitted.IsEmpty; i++) await Task.Delay(20);
         Assert.Equal("what time is it", Assert.Single(_agent.Submitted));
         _agent.Answer("what time is it", "It is noon.");
@@ -126,6 +128,24 @@ public sealed class SpeechLiveRelayTests : IAsyncLifetime
         Assert.Contains("no realtime endpoint", text);
         var (closeType, _) = await Receive(browser);
         Assert.Equal(WebSocketMessageType.Close, closeType);
+    }
+
+    [Theory]
+    [InlineData("?aec=0", false)]
+    [InlineData("?aec=1", true)]
+    [InlineData("", true)]
+    public async Task Relay_WithoutEchoCancellation_GatesTheMicWhileMuxSpeaks(string query, bool expectMic)
+    {
+        using var browser = new ClientWebSocket();
+        await browser.ConnectAsync(new Uri(_relay + query), CancellationToken.None);
+        _provider.Expect("session.update");
+        var second = new byte[48000];
+        await _provider.SendAsync($$"""{"type":"response.output_audio.delta","item_id":"it","delta":"{{Convert.ToBase64String(second)}}"}""");
+        await ReceiveUntil(browser, (t, _) => t == WebSocketMessageType.Binary);   // Mux is speaking now
+        await browser.SendAsync(new byte[] { 7, 0, 7, 0 }, WebSocketMessageType.Binary, true, CancellationToken.None);
+        if (expectMic) _provider.Expect("input_audio_buffer.append", 3000);
+        else Assert.Throws<TimeoutException>(() => _provider.Expect("input_audio_buffer.append", 500));
+        await browser.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None);
     }
 
     [Fact]

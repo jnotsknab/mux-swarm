@@ -137,7 +137,9 @@ Available inside a live lead-agent session (including supported team-lead launch
 | `/kanban` (+ add/assign/block/ready/move/remove/peer) | Editable team task board |
 | `/background` / `/bg` (+ jobs/cancel) | Run an agent goal in the background; watch via `\` |
 | `/detach` | Park the session in the background; re-enter with `/attach` |
-| `/voice [auto\|off\|vol <1-10>]` | Local speech-to-text dictation into the compose field (TUI only) |
+| `/speech local\|realtime\|live\|setup\|off\|status` | Talk with Mux and control it by voice: local speech pipeline or a realtime voice model (TUI only) |
+| `/speech model [id]` | Pick the voice model (realtime) or narrator (local) from your provider's models |
+| `/speech dictate [auto\|off\|vol <1-10>]` | Local speech-to-text dictation into the compose field, nothing spoken back (TUI only) |
 | `/unhide <agent>` | Restore a hidden sub-agent to the viewport (hide via the `\` Agent View `h` key; `/background` lanes start hidden) |
 | `/share [--local\|--lan]` (+ status/control/kick/stop) | Share this session live with guests you approve ([Session sharing](share.md)) |
 | `/join <link>` | Watch (and, if allowed, type into) someone else's shared session |

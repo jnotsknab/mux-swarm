@@ -1377,7 +1377,10 @@ public static class SingleAgentOrchestrator
             var delegationSw = Stopwatch.StartNew();
 
             var flowId = HookWorker.NextFlowId("d");
-            MuxConsole.WriteDelegation(callerName, agentName, task, flowId: flowId);
+            // Per-copy display label: concurrent delegations to the same agent show as distinct
+            // copies ("Name", "Name 2", ...); released when this delegation ends.
+            var label = ParallelSwarmOrchestrator.AcquireInstanceLabel(agentName);
+            MuxConsole.WriteDelegation(callerName, label, task, flowId: flowId);
             string? endStatus = null;
             using var flowScope = HookWorker.BeginFlow(callerName, flowId);
             try
@@ -1388,7 +1391,7 @@ public static class SingleAgentOrchestrator
             using var delegationOwnership = ExecutionCancellation.Enter(delLinked.Token);
             delLinked.Token.ThrowIfCancellationRequested();
             var (rawResult, status, summary, artifacts) = await MultiAgentOrchestrator.RunSubAgentAsync(
-                specialist, task, ExecutionLimits.Current.MaxSubTaskRetries, delLinked.Token, prodMode: false, cleanSession: true);
+                specialist, task, ExecutionLimits.Current.MaxSubTaskRetries, delLinked.Token, prodMode: false, cleanSession: true, label: label);
             endStatus = status;
 
             bool succeeded = status == "success";
@@ -1449,7 +1452,11 @@ public static class SingleAgentOrchestrator
                 : compacted;
             }
             catch (OperationCanceledException) { endStatus ??= "cancelled"; throw; }
-            finally { HookWorker.DelegationEnd(callerName, agentName, flowId, endStatus, delegationSw.ElapsedMilliseconds); }
+            finally
+            {
+                ParallelSwarmOrchestrator.ReleaseInstanceLabel(label);
+                HookWorker.DelegationEnd(callerName, label, flowId, endStatus, delegationSw.ElapsedMilliseconds);
+            }
         }
 
         IChatClient? compactionClient = null;
@@ -2353,7 +2360,12 @@ public static class SingleAgentOrchestrator
                 if (MuxConsole.TuiTurnInput(ev) is { } s) MuxConsole.TuiTraceTurnLine(RouteTurnLine(s), s);
             } : null);
             StdinCancelMonitor.Instance?.SetActiveTurnCts(turnCts);
-            if (interactiveLead) TurnRunning = true;
+            if (interactiveLead)
+            {
+                TurnRunning = true;
+                Speech.VoiceBridge.TurnStarted(currentGoal);
+                Speech.VoiceBridge.StopTurnHook = () => { try { turnCts.Cancel(); return true; } catch (ObjectDisposedException) { return false; } };
+            }
 
             bool wasInterrupted = false;
             bool timedOut = false;           // the activity watchdog (not the user) ended the turn
@@ -2391,7 +2403,7 @@ public static class SingleAgentOrchestrator
                         thinking = MuxConsole.BeginThinking(singleAgentDef.Name);
 
                         var calledTools = new List<string>();
-                        string? lastToolName = null;
+                        var callNames = new ToolCallNames();
                         var pendingAskUser = new HashSet<string>();
 
                         if (_pendingCompaction)
@@ -2445,7 +2457,12 @@ public static class SingleAgentOrchestrator
                         var passUpdates = new List<AgentResponseUpdate>();
                         var midTurnCut = new MidTurnCompactionCut();
                         string? lastUsageResponseId = null;   // a repeated usage chunk counts once
-                        await foreach (AgentResponseUpdate update in agent.RunStreamingAsync(messages, session)
+                        // Puppet (/puppet, /puppet live): the desktop tools ride on each pass while the user has it on, so the
+                        // toggle takes effect on the next pass without rebuilding the agent. User leads only (not daemon/webhook
+                        // runs); screenshots reach the model through PuppetImageClient (lead clients).
+                        var puppetTools = daemonRun ? [] : Puppet.PuppetCommand.Tools();
+                        var passOptions = puppetTools.Count > 0 ? new ChatClientAgentRunOptions(new ChatOptions { Tools = [.. puppetTools] }) : null;
+                        await foreach (AgentResponseUpdate update in agent.RunStreamingAsync(messages, session, passOptions)
                                            .WithCancellation(activityTimeout.Token))
                         {
                             activityTimeout.Ping();
@@ -2512,7 +2529,7 @@ public static class SingleAgentOrchestrator
 
                                 if (content is FunctionCallContent functionCall)
                                 {
-                                    lastToolName = functionCall.Name;
+                                    callNames.Remember(functionCall);
                                     turnToolNames.Add(functionCall.Name);
                                     // Every update already re-arms the watchdog (top of the loop); while ask_user
                                     // waits on the human, stop it entirely (a slow answer is not a stalled stream).
@@ -2531,6 +2548,7 @@ public static class SingleAgentOrchestrator
                                     // calling WriteToolCall unconditionally would double both.
                                     if (MuxConsole.StdioMode)
                                         MuxConsole.EmitToolCallStdio(singleAgentDef.Name, functionCall.Name, functionCall.CallId, functionCall.Arguments);
+                                    Speech.VoiceBridge.ToolCalled(functionCall.Name);   // /speech status: recent tools
                                     // NOTE: do NOT tick the live meter on tool-call name/args. They become part of
                                     // the provider's InputTokenCount on the next iteration's UsageContent frame, so
                                     // counting their chars here double-counts and inflates the estimate (the old
@@ -2567,7 +2585,10 @@ public static class SingleAgentOrchestrator
                                     passToolResult = true;
                                     pendingAskUser.Remove(functionResult.CallId);
                                     if (pendingAskUser.Count == 0) activityTimeout.Resume();
-                                    var resultText = functionResult.Result?.ToString();
+                                    // A multi-part result (text + image, e.g. puppet_screenshot) shows its text parts, not the list's type name.
+                                    var resultText = functionResult.Result is IList<AIContent>
+                                        ? string.Join("\n", ContextPruner.ResultText(functionResult).Select(p => p.Text))
+                                        : functionResult.Result?.ToString();
                                     // NOTE: do NOT tick the live meter on tool-result text -- like tool-call args it is
                                     // folded into the provider's InputTokenCount on the next iteration, so char-ticking
                                     // here double-counts. The authoritative UsageContent frame moves the meter.
@@ -2579,7 +2600,7 @@ public static class SingleAgentOrchestrator
                                     HookWorker.Enqueue(HookWorker.ToolResultEvent(singleAgentDef.Name, functionResult));
 
                                     if (resultText != null || MuxConsole.AcpSink is not null)
-                                        MuxConsole.WriteToolResult(singleAgentDef.Name, lastToolName ?? "unknown", resultText ?? "",
+                                        MuxConsole.WriteToolResult(singleAgentDef.Name, callNames.NameFor(functionResult.CallId), resultText ?? "",
                                             callId: functionResult.CallId, isError: ContextPruner.ResultError(functionResult));
 
                                     // A tool result ALWAYS transitions back to thinking state. If a
@@ -2833,6 +2854,8 @@ public static class SingleAgentOrchestrator
 
                 MuxConsole.WriteLine();
                 MuxConsole.WriteWarning("Turn cancelled; cancellation sent to owned subagent work (Esc / Ctrl+Q).");
+                // Cancelling the turn also hands the desktop back: Puppet stops (turn it on again with /puppet).
+                if (Puppet.PuppetCommand.StopOnTurnCancel() is { } puppetOff) MuxConsole.WriteInfo(puppetOff);
             }
             catch (Exception ex)
             {
@@ -2885,6 +2908,8 @@ public static class SingleAgentOrchestrator
             if (interactiveLead)
             {
                 TurnRunning = false;
+                Speech.VoiceBridge.StopTurnHook = () => false;
+                Speech.VoiceBridge.TurnEnded();
                 try { TurnAnswered?.Invoke(currentGoal, responseText.ToString(), TurnOutcome(wasInterrupted || cancellationToken.IsCancellationRequested, timedOut, turnFailed)); }
                 catch { /* a listener never breaks the turn */ }
             }
@@ -3206,16 +3231,9 @@ public static class SingleAgentOrchestrator
                     // Editable team board for the active taskboard team; a no-op hint off-team.
                     KanbanCommand.Run(metaCmd);
                 }
-                else if (metaCmd.Equals("/voice", StringComparison.OrdinalIgnoreCase)
-                      || metaCmd.StartsWith("/voice ", StringComparison.OrdinalIgnoreCase))
-                {
-                    // Voice dictation toggle (whisper.cpp). Session-agnostic app-wide mode; the
-                    // TUI compose caret becomes the live state dot while active.
-                    CliCmdUtils.HandleVoice(metaCmd);
-                }
                 else if (Speech.SpeechCommand.Matches(metaCmd))
                 {
-                    // Realtime voice (/speech live|off|status): app-wide like /voice; spoken requests arrive as typed lines.
+                    // Voice (/speech local|realtime|dictate|...): app-wide; spoken requests arrive as typed lines.
                     Speech.SpeechCommand.Run(metaCmd);
                 }
                 else if (metaCmd.Equals("/background", StringComparison.OrdinalIgnoreCase) || metaCmd.Equals("/bg", StringComparison.OrdinalIgnoreCase)
@@ -3306,6 +3324,11 @@ public static class SingleAgentOrchestrator
                       || metaCmd.StartsWith("/layout ", StringComparison.OrdinalIgnoreCase))
                 {
                     CliCmdUtils.HandleLayout(metaCmd);   // TUI layout switch (process-level, like /extensions)
+                }
+                else if (Puppet.PuppetCommand.Matches(metaCmd))
+                {
+                    // Computer use (/puppet, /puppet live, /puppet off|status): app-wide toggles; the lead gets the desktop tools while on.
+                    MuxConsole.WriteInfo(Puppet.PuppetCommand.Run(metaCmd, App.Config));
                 }
                 else if (metaCmd.Equals("/extensions", StringComparison.OrdinalIgnoreCase)
                       || metaCmd.StartsWith("/extensions ", StringComparison.OrdinalIgnoreCase))

@@ -139,7 +139,7 @@ public class FirstTurnCommandGuardTests
     [Theory]
     [InlineData("/kanban")]
     [InlineData("/daemon jobs")]
-    [InlineData("/voice")]
+    [InlineData("/speech dictate")]
     public void UpstreamMetaCommands_StillNeverLeak(string input)
         => Assert.NotEqual(SingleAgentOrchestrator.FirstTurnInputKind.Goal,
             SingleAgentOrchestrator.ClassifyFirstTurnInput(input));

@@ -48,7 +48,9 @@ internal sealed partial class TuiDriver
             int outerW = Math.Max(1, _term.Width - 1), outerH = Math.Max(1, _term.Height);
             var (width, height) = ViewFrame.Inner(outerW, outerH);
             ViewFrame.Prepare(hits, outerW, outerH);
-            var rows = ViewFrame.Wrap(view.Render(width, height, hits), outerW, outerH).Select(TuiMarkup.ToAnsi).ToList();
+            var marked = ViewFrame.Wrap(view.Render(width, height, hits), outerW, outerH).ToList();
+            Speech.VoiceBridge.PanelShown("model picker", marked);
+            var rows = marked.Select(TuiMarkup.ToAnsi).ToList();
             lock (MuxConsole.ConsoleLock) presenter.Present(rows);
         }
         try
@@ -153,6 +155,7 @@ internal sealed partial class TuiDriver
                 if (!_engineFrame) presenter.Leave();
                 _frame.Invalidate();
                 _navActive = false;
+                    Speech.VoiceBridge.PanelClosed();
                 Repaint();
             }
         }
