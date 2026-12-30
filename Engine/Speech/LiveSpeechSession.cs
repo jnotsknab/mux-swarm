@@ -153,6 +153,10 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
         "- wait_for_user: speech that was not for you (see above).\n" +
         "Messages that start with \"[Mux update\" come from Mux, not the user: mention them only if the user would want to " +
         "hear it, in one sentence.\n\n" +
+        "# Computer use\n" +
+        "When the agent works the desktop (Puppet), stay silent while it works: its \"[Mux update\" notes are for you to know, " +
+        "never to read out. Speak only when the task is done (one short sentence), when Puppet is stuck or failed, when it " +
+        "needs the user, or when the user asks what it is doing.\n\n" +
         "# Unclear audio\n" +
         "Only respond to clear audio. If a request for you was unclear, ask once (\"Sorry, say that again?\") and never ask the " +
         "same way twice in a row. No tools and no preamble on unclear audio.\n\n" +
@@ -196,6 +200,8 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _cts = linked;
+        // While voice runs, Puppet reports to it (silent context, stuck, the spoken pause before a send or delete).
+        using var puppet = SpeechPuppetBridge.Attach(say: line => OnSay(line), WaitSaid, WaitUserWords);
         await _rt.StartAsync(Instructions(agentName, _confirmBeforeSend), voice, ct).ConfigureAwait(false);
         var sender = Task.Run(() => PumpUpAsync(linked.Token), CancellationToken.None);
         SetState(LiveState.Listening);
@@ -246,6 +252,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
 
             case SpeechEventKind.ResponseStarted:
                 _responseActive = true;
+                Interlocked.Increment(ref _responses);
                 // A new reply (e.g. the answer to what the user just said) is never the one their utterance interrupted.
                 _interrupting = false;
                 // The reply to the "stop" itself (and anything else started right then) stays silent; later replies, such
@@ -259,6 +266,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
 
             case SpeechEventKind.SpeechStarted:
                 _userSpeaking = true;
+                Interlocked.Exchange(ref _wordsDueBy, long.MaxValue);
                 Interlocked.Exchange(ref _muteUntil, 0);   // talking again: nothing stays muted
                 _responseMuted = false;
                 SetState(LiveState.Hearing);
@@ -279,6 +287,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
 
             case SpeechEventKind.SpeechStopped:
                 _userSpeaking = false;
+                Interlocked.Exchange(ref _wordsDueBy, Environment.TickCount64 + TranscriptWaitMs);
                 Interlocked.Increment(ref _bargeGen);   // too short to be an interruption: keep playing
                 if (!_cut) Duck(false);
                 _cut = false;
@@ -305,6 +314,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
                 // (the answer to this very utterance; transcripts can arrive after response.created) is left alone.
                 else if (WordCount(ev.Text) >= 2 && _interrupting)
                     await CutAsync(ct, force: true).ConfigureAwait(false);
+                Interlocked.Exchange(ref _wordsDueBy, 0);   // known now (a stop word was acted on above)
                 break;
 
             case SpeechEventKind.ToolCall when ev.Name == RealtimeProtocol.AskAgentTool && ev.CallId is { } callId:
@@ -451,6 +461,58 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
     }
 
     private long _milestoneSeq, _milestoneSpoken;   // milestones are spoken in the order they were raised
+
+    /// <summary>Say a line from Mux right away (Puppet's pause before a send or delete): not held back like milestones,
+    /// since the pause is running. The model is asked to say exactly that line.</summary>
+    internal void OnSay(string line)
+    {
+        if (_cts is not { IsCancellationRequested: false } cts) return;
+        _notice($"[speech] {line}");
+        Volatile.Write(ref _sayAfter, Volatile.Read(ref _responses));
+        _ = SaySafeAsync(line, cts.Token);
+    }
+
+    /// <summary>Longest <see cref="WaitSaid"/> waits for the reply that speaks the line to start, and then to end.</summary>
+    internal const int SayStartWaitMs = 6000, SayEndWaitMs = 15_000;
+    /// <summary>Longest <see cref="WaitUserWords"/> waits in all, and for the transcript once the user stopped talking.</summary>
+    internal const int UserWordsWaitMs = 10_000, TranscriptWaitMs = 3000;
+
+    private int _responses, _sayAfter;   // replies started so far; how many there were when OnSay asked for its line
+    private long _wordsDueBy;            // TickCount64 until which the user's current utterance may still get its transcript
+
+    /// <summary>Block until the line given to <see cref="OnSay"/> was played to the end and the mic is open again. Returns
+    /// early when <paramref name="stop"/> fires or voice ends; gives up when the voice does not speak.</summary>
+    internal void WaitSaid(CancellationToken stop)
+    {
+        int after = Volatile.Read(ref _sayAfter);
+        if (!Poll(() => Volatile.Read(ref _responses) > after, SayStartWaitMs, stop)) return;
+        Poll(() => !_responseActive && !_audio.IsPlaying(EchoTailMs), SayEndWaitMs, stop);
+    }
+
+    /// <summary>While the user talks, or their last words are still being transcribed, block (bounded): they may be
+    /// "stop".</summary>
+    internal void WaitUserWords(CancellationToken stop) =>
+        Poll(() => Environment.TickCount64 >= Interlocked.Read(ref _wordsDueBy), UserWordsWaitMs, stop);
+
+    /// <summary>Wait until <paramref name="done"/>; false when it timed out, <paramref name="stop"/> fired or voice ended.</summary>
+    private bool Poll(Func<bool> done, int maxMs, CancellationToken stop)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (!done())
+        {
+            if (sw.ElapsedMilliseconds >= maxMs || _cts is not { IsCancellationRequested: false }) return false;
+            try { if (stop.WaitHandle.WaitOne(50)) return false; }
+            catch (ObjectDisposedException) { return false; }   // Puppet was turned off and disposed meanwhile
+        }
+        return true;
+    }
+
+    private async Task SaySafeAsync(string line, CancellationToken ct)
+    {
+        try { await _rt.NotifyAsync($"Say exactly this, nothing else: \"{line}\"", ct).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { _notice($"[speech] update failed: {ex.Message}"); }
+        catch (OperationCanceledException) { }
+    }
 
     /// <summary>Work in progress: the model learns about it, nothing is spoken, no reply is requested.</summary>
     internal void OnContext(string note)
