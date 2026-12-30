@@ -11,7 +11,7 @@ namespace MuxSwarm.Engine.Puppet;
 /// on each controlled monitor. All Win32 calls run on one message-loop thread owned by this host.
 /// </summary>
 [SupportedOSPlatform("windows")]
-internal sealed class WindowsPuppetHost : IPuppetHost
+internal sealed class WindowsPuppetHost : IPuppetHost, IPuppetUiTree
 {
     /// <summary>Sends the INPUT batch; tests replace it to record instead of moving the real cursor.</summary>
     internal Func<Win32.INPUT[], uint> SendInputFn = batch =>
@@ -41,6 +41,7 @@ internal sealed class WindowsPuppetHost : IPuppetHost
         _loop.Start();
         _ready.Wait(TimeSpan.FromSeconds(5));
         if (_startError != null) throw new InvalidOperationException(_startError);
+        StartTreeThread();
     }
 
     public event Action? StopRequested;
@@ -247,6 +248,45 @@ internal sealed class WindowsPuppetHost : IPuppetHost
 
     public bool IsMuxProcess(int pid) => pid != 0 && _muxPids.Contains(pid);
 
+    private readonly WindowsUiTree _tree = new();
+    private readonly object _treeLock = new();
+
+    /// <summary>
+    /// UI Automation elements of the window in front, or empty on timeout. Read on a dedicated STA thread, never on the
+    /// message loop: a slow cross-process UIA call must not hold up the stop hotkey or the low-level input hooks (Windows
+    /// drops hooks that keep timing out, and then user input would no longer pause Puppet).
+    /// </summary>
+    public IReadOnlyList<PuppetElement> Elements()
+    {
+        var hwnd = Win32.GetForegroundWindow();
+        if (hwnd == IntPtr.Zero) return [];
+        lock (_treeLock)
+        {
+            if (_treeBusy is { IsCompleted: false }) return [];   // the last read is still stuck in UIA: skip, do not queue up
+            var done = new TaskCompletionSource<IReadOnlyList<PuppetElement>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _treeBusy = done.Task;
+            _treeQueue.Add(() => { try { done.TrySetResult(_tree.Read(hwnd)); } catch (Exception ex) { done.TrySetException(ex); } });
+            try { return done.Task.Wait(WindowsUiTree.Budget + TimeSpan.FromMilliseconds(500)) ? done.Task.Result : []; }
+            catch { return []; }
+        }
+    }
+
+    private readonly System.Collections.Concurrent.BlockingCollection<Action> _treeQueue = new();
+    private Task? _treeBusy;
+    private Thread? _treeThread;
+
+    /// <summary>The UIA reader thread: STA, owns the COM objects, runs reads one at a time until the host is disposed.</summary>
+    private void StartTreeThread()
+    {
+        _treeThread = new Thread(() => { foreach (var work in _treeQueue.GetConsumingEnumerable()) work(); })
+            { IsBackground = true, Name = "mux-puppet-uia" };
+        _treeThread.SetApartmentState(ApartmentState.STA);
+        _treeThread.Start();
+    }
+
+    /// <summary>The thread UIA reads run on (tests check it is not the hotkey/hook loop).</summary>
+    internal int TreeThreadId => _treeThread?.ManagedThreadId ?? 0;
+
     public long MsSinceUserInput() => Environment.TickCount64 - Interlocked.Read(ref _lastUserInputTick);
 
     private static int PidOf(IntPtr hwnd)
@@ -372,6 +412,7 @@ internal sealed class WindowsPuppetHost : IPuppetHost
         if (_loopThreadId != 0) Win32.PostThreadMessage(_loopThreadId, Win32.WM_QUIT, IntPtr.Zero, IntPtr.Zero);
         _loop.Join(TimeSpan.FromSeconds(2));
         _ready.Dispose();
+        _treeQueue.CompleteAdding();   // the UIA thread ends after its current read (background thread, never blocks exit)
     }
 }
 

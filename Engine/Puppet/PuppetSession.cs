@@ -7,8 +7,9 @@ namespace MuxSwarm.Engine.Puppet;
 /// <summary>The outcome of one action, as text for the model.</summary>
 internal sealed record PuppetResult(bool Done, string Message);
 
-/// <summary>The outcome of a batch: per-action lines, a change summary and the screenshot taken after it.</summary>
-internal sealed record PuppetBatchResult(IReadOnlyList<PuppetResult> Steps, string Summary, PuppetShot Shot)
+/// <summary>The outcome of a batch: per-action lines, a change summary, the screenshot taken after it, and the element
+/// view (UI Automation) when the host has one.</summary>
+internal sealed record PuppetBatchResult(IReadOnlyList<PuppetResult> Steps, string Summary, PuppetShot Shot, string Elements = "")
 {
     /// <summary>The text the model reads (the image travels separately).</summary>
     public string Text()
@@ -16,6 +17,7 @@ internal sealed record PuppetBatchResult(IReadOnlyList<PuppetResult> Steps, stri
         var sb = new StringBuilder();
         for (int i = 0; i < Steps.Count; i++) sb.Append(i + 1).Append(". ").AppendLine(Steps[i].Message);
         sb.Append(Summary);
+        if (Elements.Length > 0) sb.Append('\n').Append(Elements);
         return sb.ToString();
     }
 }
@@ -43,6 +45,7 @@ internal sealed class PuppetSession : IDisposable
     private PuppetShot? _last;           // what the model last saw
     private PuppetPixels? _baselineCapture;  // the screen right before the latest input (baseline for wait_for change)
     private PuppetWindow _lastForeground; // the window in front when it saw it
+    private IReadOnlyList<PuppetElement>? _elements; // the element view the model last saw (null = none / no UI tree)
 
     /// <summary>Test seam: sleep used by waits (tests replace it to run instantly).</summary>
     internal Action<int> Sleep = Thread.Sleep;
@@ -103,6 +106,38 @@ internal sealed class PuppetSession : IDisposable
         lock (_lock) return CaptureLocked();
     }
 
+    /// <summary>A fresh screenshot plus the element view of the window in front (empty when the host has no UI tree).</summary>
+    public (PuppetShot Shot, string Elements) CaptureWithElements()
+    {
+        lock (_lock)
+        {
+            var shot = CaptureLocked();
+            return (shot, ReadElements(out _) is { } now ? PuppetUi.List(now, Frame) : "");
+        }
+    }
+
+    /// <summary>Read the element view (stable ids), remember it, and return it; null when the host has no UI tree.
+    /// <paramref name="previous"/> is the view before this read.</summary>
+    private IReadOnlyList<PuppetElement>? ReadElements(out IReadOnlyList<PuppetElement>? previous)
+    {
+        previous = _elements;
+        if (_host is not IPuppetUiTree tree) return null;
+        IReadOnlyList<PuppetElement> raw;
+        try { raw = tree.Elements(); } catch { raw = []; }
+        _elements = PuppetUi.Assign(raw, previous);
+        return _elements;
+    }
+
+    /// <summary>An action that names an element gets that element's centre as its point (frame coordinates).</summary>
+    private PuppetAction? ResolveElement(PuppetAction a, out string? error)
+    {
+        error = null;
+        if (a.Element is not { } id) return a;
+        if (PuppetUi.Find(_elements, id) is not { } e) { error = $"no element {id} in the last element view; take a screenshot to get current ids"; return null; }
+        if (PuppetUi.Centre(e, Frame) is not { } c) { error = $"element {id} is outside the screen area Puppet controls"; return null; }
+        return a with { X = c.X, Y = c.Y, Reason = a.Reason ?? $"{e.Role} \"{e.Name}\"" };
+    }
+
     private PuppetShot CaptureLocked()
     {
         var px = _host.Capture(Frame);
@@ -152,13 +187,20 @@ internal sealed class PuppetSession : IDisposable
                 if (skipped > 0) steps.Add(new(false, $"Skipped the remaining {skipped} action(s)."));
             }
             var shot = CaptureLocked();
-            return new PuppetBatchResult(steps, Summarize(before, shot, fgBefore, _lastForeground), shot);
+            var now = ReadElements(out var prevElements);
+            string elements = now is null ? "" : prevElements is null ? PuppetUi.List(now, Frame) : PuppetUi.Diff(prevElements, now, Frame);
+            return new PuppetBatchResult(steps, Summarize(before, shot, fgBefore, _lastForeground), shot, elements);
         }
     }
 
-    private PuppetResult ActLocked(PuppetAction a, bool staleGuard)
+    private PuppetResult ActLocked(PuppetAction requested, bool staleGuard)
     {
         if (_stop.IsCancellationRequested) return new(false, $"Puppet is stopped ({StopReason}).");
+        if (ResolveElement(requested, out var elementError) is not { } a)
+        {
+            Log(requested, "refused", elementError);
+            return new(false, "Refused: " + elementError + ".");
+        }
         var d = _gate.Check(a, Frame, _host, _clock.ElapsedMilliseconds);
         if (d.Verdict == PuppetVerdict.Refuse) { Log(a, "refused", d.Why); return new(false, "Refused: " + d.Why + "."); }
         if (d.Verdict == PuppetVerdict.Ask)
