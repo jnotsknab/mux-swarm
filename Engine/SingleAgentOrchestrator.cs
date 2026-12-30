@@ -2403,7 +2403,7 @@ public static class SingleAgentOrchestrator
                         thinking = MuxConsole.BeginThinking(singleAgentDef.Name);
 
                         var calledTools = new List<string>();
-                        string? lastToolName = null;
+                        var callNames = new ToolCallNames();
                         var pendingAskUser = new HashSet<string>();
 
                         if (_pendingCompaction)
@@ -2529,7 +2529,7 @@ public static class SingleAgentOrchestrator
 
                                 if (content is FunctionCallContent functionCall)
                                 {
-                                    lastToolName = functionCall.Name;
+                                    callNames.Remember(functionCall);
                                     turnToolNames.Add(functionCall.Name);
                                     // Every update already re-arms the watchdog (top of the loop); while ask_user
                                     // waits on the human, stop it entirely (a slow answer is not a stalled stream).
@@ -2600,7 +2600,7 @@ public static class SingleAgentOrchestrator
                                     HookWorker.Enqueue(HookWorker.ToolResultEvent(singleAgentDef.Name, functionResult));
 
                                     if (resultText != null || MuxConsole.AcpSink is not null)
-                                        MuxConsole.WriteToolResult(singleAgentDef.Name, lastToolName ?? "unknown", resultText ?? "",
+                                        MuxConsole.WriteToolResult(singleAgentDef.Name, callNames.NameFor(functionResult.CallId), resultText ?? "",
                                             callId: functionResult.CallId, isError: ContextPruner.ResultError(functionResult));
 
                                     // A tool result ALWAYS transitions back to thinking state. If a
