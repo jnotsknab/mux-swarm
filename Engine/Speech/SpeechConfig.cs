@@ -68,6 +68,37 @@ public sealed class SpeechConfig
     /// status, stop and answers to on-screen questions are not. False: requests are sent as soon as they are heard.</summary>
     [JsonPropertyName("confirmBeforeSend")]
     public bool ConfirmBeforeSend { get; set; } = true;
+
+    /// <summary>How the realtime model decides the user finished: <c>semantic</c> (default; judges the words, so a pause
+    /// mid-sentence does not end the turn) or <c>server</c> (silence only). Providers without semantic detection get silence.</summary>
+    [JsonPropertyName("turnDetection")]
+    public string TurnDetection { get; set; } = "semantic";
+
+    /// <summary>Semantic turn detection only: how soon the model answers, <c>low</c> (waits longest), <c>medium</c>
+    /// (default), <c>high</c> or <c>auto</c>.</summary>
+    [JsonPropertyName("eagerness")]
+    public string Eagerness { get; set; } = "medium";
+
+    /// <summary>Input noise reduction before turn detection: <c>near_field</c> (default; headset or laptop mic),
+    /// <c>far_field</c> (a room mic) or <c>off</c>.</summary>
+    [JsonPropertyName("noiseReduction")]
+    public string NoiseReduction { get; set; } = "near_field";
+
+    /// <summary>Model that transcribes what the user said, so their words show on screen (e.g. <c>gpt-4o-mini-transcribe</c>,
+    /// the default). Empty = no transcript.</summary>
+    [JsonPropertyName("transcribeModel")]
+    public string TranscribeModel { get; set; } = "gpt-4o-mini-transcribe";
+
+    /// <summary>Most tokens in one spoken reply, a hard stop for rambling. The provider counts audio, transcript and
+    /// reasoning tokens together: about 25-30 tokens per second of speech, so the default 1500 is roughly a minute. A reply
+    /// cut by the cap is reported. 0 = no cap.</summary>
+    [JsonPropertyName("maxReplyTokens")]
+    public int MaxReplyTokens { get; set; } = 1500;
+
+    /// <summary>Reasoning effort for realtime models that reason: <c>low</c> (default; fastest replies), <c>medium</c>,
+    /// <c>high</c>, or empty (send nothing, the model's own default).</summary>
+    [JsonPropertyName("reasoning")]
+    public string Reasoning { get; set; } = "low";
 }
 
 /// <summary>

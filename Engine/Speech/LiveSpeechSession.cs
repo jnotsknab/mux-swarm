@@ -245,6 +245,10 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
             case SpeechEventKind.Error:
                 _notice($"[speech] provider error: {ev.Text}");
                 break;
+
+            case SpeechEventKind.Notice:
+                if (!string.IsNullOrWhiteSpace(ev.Text)) _notice($"[speech] {ev.Text.Trim()}");
+                break;
         }
     }
 
