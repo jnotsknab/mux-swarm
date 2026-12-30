@@ -61,6 +61,8 @@ internal interface IAudioOut
     int PlayedMs { get; }
     /// <summary>True while audio plays or within <paramref name="tailMs"/> after it ends.</summary>
     bool IsPlaying(int tailMs = 0);
+    /// <summary>Lower the volume while the user may be interrupting (<paramref name="on"/>), or restore it. Optional.</summary>
+    void Duck(bool on) { }
 }
 
 /// <summary>
@@ -83,6 +85,10 @@ internal sealed class AudioPlayback : IAudioOut, IDisposable
     private Thread? _pipeWriter;
     private int _pipeGen;                                     // bumped by Clear(): stale queued chunks are dropped
     private bool _started;
+    private bool _ducked;
+
+    /// <summary>Volume while ducked (the user started talking over the reply).</summary>
+    internal const float DuckVolume = 0.25f;
 
     /// <summary>Last start/write error, if any.</summary>
     public string? Error { get; private set; }
@@ -190,7 +196,7 @@ internal sealed class AudioPlayback : IAudioOut, IDisposable
             try
             {
                 if (_buffer != null) _buffer.AddSamples(pcm, 0, pcm.Length);
-                else if (_pipeQueue != null) _pipeQueue.Add((_pipeGen, pcm));   // never blocks (unbounded)
+                else if (_pipeQueue != null) _pipeQueue.Add((_pipeGen, _ducked ? Scale(pcm, DuckVolume) : pcm));   // never blocks (unbounded)
                 _clock.Wrote(itemId, pcm.Length, Now);
             }
             catch (Exception ex) { Error = ex.Message; }
@@ -214,6 +220,30 @@ internal sealed class AudioPlayback : IAudioOut, IDisposable
             }
             _clock.Clear(Now);
         }
+    }
+
+    /// <summary>Duck: Windows lowers the device volume at once; Linux plays chunks queued from now on quieter (aplay has no
+    /// volume control).</summary>
+    public void Duck(bool on)
+    {
+        lock (_gate)
+        {
+            _ducked = on;
+            try { if (_waveOut != null) _waveOut.Volume = on ? DuckVolume : 1f; } catch (Exception ex) { Error = ex.Message; }
+        }
+    }
+
+    /// <summary>PCM16 scaled by <paramref name="gain"/> (a copy).</summary>
+    internal static byte[] Scale(byte[] pcm, float gain)
+    {
+        var o = new byte[pcm.Length];
+        for (int i = 0; i + 1 < pcm.Length; i += 2)
+        {
+            int s = (short)(pcm[i] | (pcm[i + 1] << 8));
+            short v = (short)Math.Clamp((int)(s * gain), short.MinValue, short.MaxValue);
+            o[i] = (byte)v; o[i + 1] = (byte)(v >> 8);
+        }
+        return o;
     }
 
     /// <summary>Item of the audio played last (null when nothing is queued or after <see cref="Clear"/>).</summary>

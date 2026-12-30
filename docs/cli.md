@@ -45,6 +45,7 @@ Launch flags accepted by the `mux-swarm` binary. Any of these can be persisted a
 | `--workspace <path>` / `--ws` | Set the @-file workspace root |
 | `--workflow <file>` / `--wf` | Load and run a workflow file |
 | `--serve [port]` | Embedded web UI (default 6723) |
+| `--bind <addr>` | Listen address for `--serve` / `--telemetry` for this run only (e.g. `127.0.0.1`). Overrides config `serveAddress` without saving it |
 | `--telemetry [port]` | Standalone telemetry dashboard (default 6725), four tabs: Overview (persistent all-time token/cost/turn/tool metrics), plus live Metrics / Traces / Logs served from the built-in OTel stack (every `mux.*` instrument with tag breakdowns and rates, trace waterfall + step-through of turns/tool calls/responses, durable log history) - no external OTLP collector needed |
 | `--daemon` | Daemon mode (file watch, cron, status, and webhook triggers from config.json) |
 | `--join <link>` | Join a shared session as a guest, then exit. Needs no config or provider (see [Session sharing](share.md)) |
@@ -136,7 +137,9 @@ Available inside a live lead-agent session (including supported team-lead launch
 | `/kanban` (+ add/assign/block/ready/move/remove/peer) | Editable team task board |
 | `/background` / `/bg` (+ jobs/cancel) | Run an agent goal in the background; watch via `\` |
 | `/detach` | Park the session in the background; re-enter with `/attach` |
-| `/voice [auto\|off\|vol <1-10>]` | Local speech-to-text dictation into the compose field (TUI only) |
+| `/speech local\|realtime\|live\|setup\|off\|status` | Talk with Mux and control it by voice: local speech pipeline or a realtime voice model (TUI only) |
+| `/speech model [id]` | Pick the voice model (realtime) or narrator (local) from your provider's models |
+| `/speech dictate [auto\|off\|vol <1-10>]` | Local speech-to-text dictation into the compose field, nothing spoken back (TUI only) |
 | `/unhide <agent>` | Restore a hidden sub-agent to the viewport (hide via the `\` Agent View `h` key; `/background` lanes start hidden) |
 | `/share [--local\|--lan]` (+ status/control/kick/stop) | Share this session live with guests you approve ([Session sharing](share.md)) |
 | `/join <link>` | Watch (and, if allowed, type into) someone else's shared session |
