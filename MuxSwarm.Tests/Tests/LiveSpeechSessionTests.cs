@@ -11,6 +11,7 @@ namespace MuxSwarm.Tests.Tests;
 /// handoff of ask_agent to the agent (idle -> submit, busy -> steer), the answer returned as the function result,
 /// barge-in (cancel + truncate at the heard ms), the half-duplex mic gate, and the /speech command parsing.
 /// </summary>
+[Collection("ConsoleState")]   // the session subscribes to the process-wide VoiceBridge
 public class LiveSpeechSessionTests
 {
     private sealed class FakeAgent : ILiveAgent
@@ -21,6 +22,8 @@ public class LiveSpeechSessionTests
         public ConcurrentQueue<string> Steered { get; } = new();
         public string? Submit(string request) { if (Refuse != null) return Refuse; Submitted.Enqueue(request); return null; }
         public void Steer(string request) => Steered.Enqueue(request);
+        public ConcurrentQueue<string> Commands { get; } = new();
+        public string? RunCommand(string line) { Commands.Enqueue(line); return null; }
         public event Action<string, string, string>? Answered;
         public void Answer(string goal, string text, string outcome = "ok") => Answered?.Invoke(goal, text, outcome);
     }
@@ -105,8 +108,12 @@ public class LiveSpeechSessionTests
         Assert.Equal("list the files", r.Agent.Submitted.Single());
         Assert.True(r.Live.AwaitingAgent);
 
-        r.Agent.Answer("some other typed goal", "not this one");   // a different turn does not answer the call
+        r.Agent.Answer("some other typed goal", "not this one");   // a different turn does not answer the call...
         Assert.True(r.Live.AwaitingAgent);
+        var note = r.Server.Expect("conversation.item.create");     // ...but the voice model hears it finished
+        Assert.Contains("[Mux update", note);
+        Assert.DoesNotContain("call_id", note);
+        r.Server.Expect("response.create");
 
         r.Agent.Answer("list the files", "There are 3 files.");
         var output = r.Server.Expect("conversation.item.create");
@@ -202,6 +209,39 @@ public class LiveSpeechSessionTests
         Assert.Equal(expected, goal);
         Assert.False(SingleAgentOrchestrator.IsShellEscape(goal));
         Assert.NotEqual('/', goal[0]);
+    }
+
+    private static string Tool(string id, string name, object args) =>
+        JsonSerializer.Serialize(new { type = "response.function_call_arguments.done", call_id = id, name, arguments = JsonSerializer.Serialize(args) });
+
+    [Fact]
+    public async Task VoiceTools_RunCommand_ConfirmGate_And_Answer_OverTheWire()
+    {
+        VoiceBridge.Reset();
+        await using var r = await Rig.StartAsync();
+        await r.Server.SendAsync(Tool("t1", "run_command", new { command = "/agent CodeAgent" }));
+        await Until(() => r.Agent.Commands.Count == 1);
+        Assert.Equal("/agent CodeAgent", r.Agent.Commands.Single());
+        Assert.Contains("Ran /agent CodeAgent", r.Server.Expect("conversation.item.create"));
+        r.Server.Expect("response.create");
+
+        await r.Server.SendAsync(Tool("t2", "run_command", new { command = "/qc" }));
+        Assert.Contains("confirm out loud", r.Server.Expect("conversation.item.create"));
+        r.Server.Expect("response.create");
+        Assert.Single(r.Agent.Commands);   // not run without the spoken yes
+
+        await r.Server.SendAsync(Tool("t3", "run_command", new { command = "/qc", confirmed = true }));
+        await Until(() => r.Agent.Commands.Count == 2);
+        r.Server.Expect("conversation.item.create"); r.Server.Expect("response.create");
+
+        VoiceBridge.QuestionOpened(MuxSwarm.Engine.Tui.PromptModalView.Kind.Select, "Ship it?", ["Yes", "No"]);
+        Assert.Contains("Ship it?", r.Server.Expect("conversation.item.create"));   // progress update reaches the model
+        r.Server.Expect("response.create");
+        await r.Server.SendAsync(Tool("t4", "answer_prompt", new { answer = "yes" }));
+        Assert.Contains("Selected: Yes", r.Server.Expect("conversation.item.create"));
+        Assert.True(VoiceBridge.TryTakeAnswer(out var a));
+        Assert.Equal(0, a.Index);
+        VoiceBridge.Reset();
     }
 
     [Fact]

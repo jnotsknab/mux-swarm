@@ -48,6 +48,8 @@ internal interface ISpeechBackend : IAsyncDisposable
     Task InterruptAsync(string? itemId, int heardMs, CancellationToken ct);
     /// <summary>Return a tool result and let the voice model respond to it.</summary>
     Task ToolResultAsync(string callId, string output, CancellationToken ct);
+    /// <summary>Tell the voice model something happened in Mux (not from the user) and let it speak if it should.</summary>
+    Task NotifyAsync(string note, CancellationToken ct);
 }
 
 /// <summary>Audio format shared by every backend and the audio devices.</summary>
@@ -81,6 +83,12 @@ internal sealed class RealtimeBackend(RealtimeSession rt) : ISpeechBackend
     public async Task ToolResultAsync(string callId, string output, CancellationToken ct)
     {
         await rt.SendAsync(RealtimeProtocol.FunctionOutput(callId, output), ct).ConfigureAwait(false);
+        await rt.SendAsync(RealtimeProtocol.ResponseCreate(), ct).ConfigureAwait(false);
+    }
+
+    public async Task NotifyAsync(string note, CancellationToken ct)
+    {
+        await rt.SendAsync(RealtimeProtocol.UserText("[Mux update, not from the user] " + note), ct).ConfigureAwait(false);
         await rt.SendAsync(RealtimeProtocol.ResponseCreate(), ct).ConfigureAwait(false);
     }
 

@@ -206,11 +206,18 @@ request is always plain text for the agent: one that starts with `!` or `/` is p
 as a shell escape or a command. Talking while Mux speaks interrupts it (default `duplex: true`; use headphones, since
 speakers can echo Mux into the mic, or set `duplex: false`). `/speech live` and `/voice` share the microphone, so
 starting one stops the other.
+
+Voice control (so Mux can be used without a keyboard): besides `ask_agent` the voice model has `mux_status` (agent,
+running task, recent tools, a question waiting on screen), `answer_prompt` (answers any on-screen question: an option
+number or its words, yes/no, several options, free text, or cancel), `steer` (adds to the running task), `stop` (like
+Esc) and `run_command` (any slash command, e.g. "start CodeAgent" runs `/agent CodeAgent`; session-ending commands need
+a spoken yes, `blockedCommands` removes commands, `!` shell never). With `progressUpdates` on, Mux tells the voice model
+when a question opens or a task finishes. At the main menu (no session) the voice model can start one with `/agent`.
 Audio: Windows (NAudio) and Linux (`arecord`/`aplay` from alsa-utils); macOS is not supported in the terminal yet.
 Optional; absent = defaults.
 
 ```json
-"speech": { "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "endpoint": "", "apiKeyEnvVar": "", "headers": {}, "duplex": true }
+"speech": { "mode": "live", "model": "gpt-realtime-2.1", "voice": "", "provider": "", "endpoint": "", "apiKeyEnvVar": "", "headers": {}, "duplex": true, "blockedCommands": [], "progressUpdates": true }
 ```
 
 | Key | Default | Meaning |
@@ -223,6 +230,8 @@ Optional; absent = defaults.
 | `apiKeyEnvVar` | `""` | Environment variable with the bearer key for `endpoint`. Empty = no key (local servers). |
 | `headers` | `{}` | Extra headers for `endpoint` (`${ENV}` expanded), e.g. `{"api-key": "${AZURE_KEY}"}`. |
 | `duplex` | `true` | True = the mic stays open while Mux speaks, so talking interrupts it (best with headphones; speakers can echo Mux back into the mic). False = the mic is muted while Mux speaks (no echo, no interrupting). |
+| `blockedCommands` | `[]` | Slash commands the voice model may not run (e.g. `["/clear"]`). Empty = every command is allowed by voice; ones that end the session or drop its history (`/qc`, `/qm`, `/exit`, `/wipe`, `/undo`, `/detach`) still need the user's spoken yes, and the voice never answers `[security]`, `[consent]` or `[approve]` prompts (a share guest joining, trusting an extension): the user answers those on screen. `!` shell escapes are never run by voice. |
+| `progressUpdates` | `true` | Mux tells the voice model when a question appears on screen or a task finishes, so it can speak up unasked. False = it speaks only when spoken to. |
 
 Any server that speaks the OpenAI Realtime protocol works; Mux is not tied to one vendor. Known to work or
 documented as compatible: OpenAI (`https://api.openai.com/v1`), Azure OpenAI (GA `/openai/v1`), xAI

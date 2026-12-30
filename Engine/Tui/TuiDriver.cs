@@ -1496,6 +1496,8 @@ internal sealed partial class TuiDriver
         if (kind != PromptModalView.Kind.Text && (choices is null || choices.Count == 0)) return null;
         _promptModal.Open(kind, question, choices, defaultValue, secret, initialSel);
         _promptModalActive = true;
+        // Voice control: the question is visible to /speech, which may answer it (polled below).
+        if (!secret) Speech.VoiceBridge.QuestionOpened(kind, question, choices);
         // Claim the pump: the mid-turn EscapeKeyListener must stand down for the modal's
         // lifetime exactly as it does for the idle prompt (same ownership contract), and the
         // pump itself must keep reading THROUGH EscapeKeyListener.IsInputSuspended - the
@@ -1515,6 +1517,16 @@ internal sealed partial class TuiDriver
             Repaint();
             while (true)
             {
+                // A human-only question (security, consent, approvals) never takes a voice answer, even one queued early.
+                if (!secret && Speech.VoiceBridge.TryTakeAnswerFor(question, out var spoken))
+                {
+                    // Answered by voice: same result shapes as the keyboard paths below.
+                    if (spoken.Cancel) return new PromptModalResult(true, null, _promptModal.Sel, null);
+                    if (kind == PromptModalView.Kind.Text) return new PromptModalResult(false, spoken.Text ?? "", -1, null);
+                    if (kind == PromptModalView.Kind.MultiSelect)
+                        return new PromptModalResult(false, null, spoken.Index, spoken.Checked ?? [spoken.Index]);
+                    return new PromptModalResult(false, null, spoken.Index, null);
+                }
                 if (!pump.TryTake(out var ev, 100))
                 {
                     if (pump.Disposed) return new PromptModalResult(true, null, _promptModal.Sel, null);
@@ -1597,6 +1609,7 @@ internal sealed partial class TuiDriver
         }
         finally
         {
+            Speech.VoiceBridge.QuestionClosed();
             ConsoleInputPump.ModalActive = false;
             ConsoleInputPump.PromptActive = prevPromptActive;
             _promptModalActive = false;

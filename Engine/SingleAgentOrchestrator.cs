@@ -2342,7 +2342,12 @@ public static class SingleAgentOrchestrator
                 if (MuxConsole.TuiTurnInput(ev) is { } s) MuxConsole.TuiTraceTurnLine(RouteTurnLine(s), s);
             } : null);
             StdinCancelMonitor.Instance?.SetActiveTurnCts(turnCts);
-            if (interactiveLead) TurnRunning = true;
+            if (interactiveLead)
+            {
+                TurnRunning = true;
+                Speech.VoiceBridge.TurnStarted(currentGoal);
+                Speech.VoiceBridge.StopTurnHook = () => { try { turnCts.Cancel(); return true; } catch (ObjectDisposedException) { return false; } };
+            }
 
             bool wasInterrupted = false;
             bool timedOut = false;           // the activity watchdog (not the user) ended the turn
@@ -2520,6 +2525,7 @@ public static class SingleAgentOrchestrator
                                     // calling WriteToolCall unconditionally would double both.
                                     if (MuxConsole.StdioMode)
                                         MuxConsole.EmitToolCallStdio(singleAgentDef.Name, functionCall.Name, functionCall.CallId, functionCall.Arguments);
+                                    Speech.VoiceBridge.ToolCalled(functionCall.Name);   // /speech status: recent tools
                                     // NOTE: do NOT tick the live meter on tool-call name/args. They become part of
                                     // the provider's InputTokenCount on the next iteration's UsageContent frame, so
                                     // counting their chars here double-counts and inflates the estimate (the old
@@ -2874,6 +2880,8 @@ public static class SingleAgentOrchestrator
             if (interactiveLead)
             {
                 TurnRunning = false;
+                Speech.VoiceBridge.StopTurnHook = () => false;
+                Speech.VoiceBridge.TurnEnded();
                 try { TurnAnswered?.Invoke(currentGoal, responseText.ToString(), TurnOutcome(wasInterrupted || cancellationToken.IsCancellationRequested, timedOut, turnFailed)); }
                 catch { /* a listener never breaks the turn */ }
             }

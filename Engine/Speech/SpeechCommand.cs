@@ -130,14 +130,15 @@ internal static class SpeechCommand
 
             using var agent = new LeadAgent();
             var live = new LiveSpeechSession(rt, speaker, agent, cfg.Duplex,
-                notice: m => MuxConsole.WriteMuted(m), onState: s => { if (_state != LiveState.Off) _state = s; MuxConsole.TuiRepaintSoon(); });
+                notice: m => MuxConsole.WriteMuted(m), onState: s => { if (_state != LiveState.Off) _state = s; MuxConsole.TuiRepaintSoon(); },
+                options: cfg);
             _live = live;
             await using (live)
             {
                 mic = new MicCapture(live.OnMicPcm, SpeechAudio.SampleRate);
                 if (!mic.Start()) throw new RealtimeConnectException($"microphone unavailable ({mic.Error})");
                 _detail = name;
-                await live.RunAsync(SingleAgentOrchestrator.LeadName ?? "agent", cfg.Voice, ct).ConfigureAwait(false);
+                await live.RunAsync(SingleAgentOrchestrator.LeadName, cfg.Voice, ct).ConfigureAwait(false);
             }
             if (!ct.IsCancellationRequested) Fail("the provider closed the realtime session");
         }
@@ -196,9 +197,11 @@ internal static class SpeechCommand
         public bool Busy => SingleAgentOrchestrator.TurnRunning;
         public string? Submit(string request)
         {
-            if (SingleAgentOrchestrator.LeadName is null) return "no agent session is open (start one with /agent)";
+            if (SingleAgentOrchestrator.LeadName is null) return "no agent session is open; start one with run_command /agent (or /agent <name>)";
             return MuxConsole.TryInjectInput("speech", request);
         }
+        // Typed-line path: at the idle prompt (menu or session) it runs like a typed command; mid-turn it runs when the turn ends.
+        public string? RunCommand(string line) => MuxConsole.TryInjectInput("speech", line);
         public void Steer(string request) => SingleAgentOrchestrator.EnqueueSteer(request);
         public event Action<string, string, string>? Answered;
         private void Relay(string goal, string answer, string outcome) => Answered?.Invoke(goal, answer, outcome);
