@@ -21,7 +21,7 @@ internal class App
 {
     /// <summary>Product version string surfaced by <c>--version</c>, the splash, <c>/api/health</c> and the updater.
     /// A const so it can be read before <see cref="App"/> (and its config-loading static state) is touched.</summary>
-    public const string Version = "0.15.4";
+    public const string Version = "0.15.5";
     /// <summary>Local debug/build tag shown next to the version on the splash. Empty string = release (no tag rendered). Bump per local test build.</summary>
     public static readonly string DebugTag = "";
     
@@ -2893,6 +2893,11 @@ internal class App
             // providers that reject them (e.g. Kimi/Moonshot: 400 "text content is empty") accept the
             // replayed assistant turns. No-op on clean histories; harmless for tolerant providers.
             .Use(inner => new EmptyContentSanitizerClient(inner))
+            // Innermost (after empty-text sanitization, right before OpenAIChatClient): round-trip
+            // assistant TextReasoningContent as messages[i].reasoning_content for interleaved-thinking
+            // OpenAI-compatible endpoints (workaround for dotnet/extensions#7525). Zero-alloc no-op
+            // when no reasoning content is present; skips Claude and falls back on strict 400/422.
+            .Use(inner => new ReasoningContentReplayClient(inner, modelId, ActiveProvider?.Endpoint))
             .Build();
 
         // Lead-only: wrap so mid-turn (post-tool-result) reflection deltas reach the model on every
