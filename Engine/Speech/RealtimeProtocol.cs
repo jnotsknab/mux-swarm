@@ -108,7 +108,9 @@ internal static class RealtimeProtocol
             turn["eagerness"] = string.IsNullOrWhiteSpace(cfg.Eagerness) ? "medium" : cfg.Eagerness.Trim().ToLowerInvariant();
         }
         turn["create_response"] = true;
-        turn["interrupt_response"] = true;
+        // With a barge-in window Mux decides when the user really interrupted (and cancels then); the server must not
+        // cancel the reply on the first sound.
+        turn["interrupt_response"] = cfg is null || cfg.BargeInMs <= 0;
         var input = new JsonObject { ["format"] = Pcm(), ["turn_detection"] = turn };
         if (Want(NoiseReductionField) && cfg!.NoiseReduction?.Trim().ToLowerInvariant() is { Length: > 0 } nr && nr != "off")
             input["noise_reduction"] = new JsonObject { ["type"] = nr };

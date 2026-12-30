@@ -101,6 +101,12 @@ public sealed class SpeechConfig
     /// <c>high</c>, or empty (send nothing, the model's own default).</summary>
     [JsonPropertyName("reasoning")]
     public string Reasoning { get; set; } = "low";
+
+    /// <summary>Barge-in: when the user talks over Mux, the reply is turned down at once and stopped only after this many
+    /// ms of speech (or two transcribed words), so "mm-hm" or a cough does not cut it off. Default 500. 0 = stop at the first
+    /// sound. A stop word ("stop", "cancel", "never mind", "Mux, stop") always stops speech at once.</summary>
+    [JsonPropertyName("bargeInMs")]
+    public int BargeInMs { get; set; } = 500;
 }
 
 /// <summary>
