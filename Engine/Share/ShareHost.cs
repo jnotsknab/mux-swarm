@@ -387,7 +387,7 @@ internal static class ShareHost
         try
         {
             if (guest.Closed || cts.IsCancellationRequested) return Approval.Deny;
-            string q = $"\"{guest.Name}\" ({guest.Address}) wants to join this session live. They will see everything " +
+            string q = $"[approve] \"{guest.Name}\" ({guest.Address}) wants to join this session live. They will see everything " +
                        "on your screen. \"Watch + type\" also lets them type prompts the agent will act on " +
                        "(shell escapes and most / commands stay blocked; Ctrl+] revokes).";
             string[] choices = ["Deny", "Watch", "Watch + type"];
