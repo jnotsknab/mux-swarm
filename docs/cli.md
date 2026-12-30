@@ -45,6 +45,7 @@ Launch flags accepted by the `mux-swarm` binary. Any of these can be persisted a
 | `--workspace <path>` / `--ws` | Set the @-file workspace root |
 | `--workflow <file>` / `--wf` | Load and run a workflow file |
 | `--serve [port]` | Embedded web UI (default 6723) |
+| `--bind <addr>` | Listen address for `--serve` / `--telemetry` for this run only (e.g. `127.0.0.1`). Overrides config `serveAddress` without saving it |
 | `--telemetry [port]` | Standalone telemetry dashboard (default 6725), four tabs: Overview (persistent all-time token/cost/turn/tool metrics), plus live Metrics / Traces / Logs served from the built-in OTel stack (every `mux.*` instrument with tag breakdowns and rates, trace waterfall + step-through of turns/tool calls/responses, durable log history) - no external OTLP collector needed |
 | `--daemon` | Daemon mode (file watch, cron, status, and webhook triggers from config.json) |
 | `--join <link>` | Join a shared session as a guest, then exit. Needs no config or provider (see [Session sharing](share.md)) |

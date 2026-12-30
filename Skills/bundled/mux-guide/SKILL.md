@@ -99,7 +99,9 @@ first; keep their other keys):
 
 - **Voice: any backend + voice control.** `/speech live` works with any OpenAI Realtime compatible server or a local
   speech-to-text + narrator + text-to-speech pipeline, and can drive all of Mux by voice. See DOCS.md `### speech`.
-
+- **Puppet (`/puppet`, Windows).** Computer use as a toggle like `/ultra`: while on, the agent sees and controls the
+  desktop (`puppet_screenshot`, `puppet_act`) with no per-action prompts; `/puppet live` adds `puppet_live` (realtime,
+  experimental). One-time consent; stop hotkey, Esc or `/puppet off` stop it. See DOCS.md "puppet".
 - **Mini mode (`/mini`, `--mini`).** A minimal single-agent harness: one short built-in prompt and only shell + file
   tools (no BRAIN/MEMORY, rules, skills, MCP or delegation). See DOCS.md "Mini Mode".
 - **v0.15.4: sessions are no longer pruned by default.** `--session-retention` now defaults to 0 (keep all);
