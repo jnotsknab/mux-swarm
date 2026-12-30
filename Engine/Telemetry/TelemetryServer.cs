@@ -34,7 +34,7 @@ public static class TelemetryServer
     {
         if (_app is not null) return $"Telemetry dashboard already running on port {port}.";
         var builder = WebApplication.CreateSlimBuilder();
-        string address = App.Config?.ServeAddress ?? "127.0.0.1";
+        string address = App.ServeBindAddress;
         builder.WebHost.UseUrls($"http://{address}:{port}");
         builder.Logging.ClearProviders();
         var app = builder.Build();
