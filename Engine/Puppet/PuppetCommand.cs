@@ -153,7 +153,7 @@ internal static class PuppetCommand
             ReleaseStopped();   // a session stopped by the hotkey/Esc still holds its host (stop hotkey, hooks): free it first
             if (!cfg.Consented)
             {
-                bool ok = Ask("Puppet lets the agent SEE YOUR WHOLE DESKTOP (screenshots go to the model provider) and use your real " +
+                bool ok = Ask("[consent] Puppet lets the agent SEE YOUR WHOLE DESKTOP (screenshots go to the model provider) and use your real " +
                               "mouse and keyboard without asking before each action. Stop it any time with " +
                               $"{cfg.StopHotkey}, Esc, /puppet off, or by moving the mouse. Allow? (asked only this once)");
                 if (!ok) return "Puppet not started (no consent).";
