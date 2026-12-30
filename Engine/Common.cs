@@ -844,9 +844,38 @@ public static class Common
         return "No preview";
     }
 
+    /// <summary>Flat token cost for one inline base64 media part (a <c>data:</c> URI, e.g. a screenshot) in a
+    /// serialized session. Providers bill images by pixels, not by their base64 length.</summary>
+    internal const int InlineMediaTokenEstimate = 1_600;
+
+    /// <summary>Estimate the context tokens of a serialized session: string values only (no JSON syntax or
+    /// property names), with each inline base64 media part counted at <see cref="InlineMediaTokenEstimate"/>.</summary>
     public static int EstimateTokenCount(JsonElement sessionData, float charsPerToken = 2.5f)
     {
-        return (int)Math.Ceiling(sessionData.ToString().Length / charsPerToken);
+        long chars = 0, media = 0;
+        CountSessionJson(sessionData, ref chars, ref media);
+        return (int)Math.Min(int.MaxValue, Math.Ceiling(chars / charsPerToken) + media * InlineMediaTokenEstimate);
+    }
+
+    private static void CountSessionJson(JsonElement element, ref long chars, ref long media)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                foreach (var property in element.EnumerateObject()) CountSessionJson(property.Value, ref chars, ref media);
+                break;
+            case JsonValueKind.Array:
+                foreach (var item in element.EnumerateArray()) CountSessionJson(item, ref chars, ref media);
+                break;
+            case JsonValueKind.String:
+                string value = element.GetString() ?? "";
+                if (value.StartsWith("data:", StringComparison.Ordinal)
+                    && value.AsSpan(0, Math.Min(value.Length, 128)).Contains(";base64,", StringComparison.Ordinal))
+                    media++;
+                else
+                    chars += value.Length;
+                break;
+        }
     }
 
     public static int EstimateTokenCount(IReadOnlyList<ChatMessage> history, float charsPerToken = 2.5f)

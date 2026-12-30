@@ -24,6 +24,7 @@ public class RealtimeLiveTests
         public ConcurrentQueue<string> Requests { get; } = new();
         public string? Submit(string request) { Requests.Enqueue(request); return null; }
         public void Steer(string request) => Requests.Enqueue(request);
+        public string? RunCommand(string line) => null;
         public event Action<string, string, string>? Answered;
         public void Answer(string goal, string text) => Answered?.Invoke(goal, text, "ok");
     }
@@ -83,7 +84,7 @@ public class RealtimeLiveTests
         var speaker = new Speaker();
         var notices = new ConcurrentQueue<string>();
         var rt = await RealtimeSession.ConnectAsync(Target(), cts.Token);
-        await using var live = new LiveSpeechSession(rt, speaker, agent, duplex: false, n => notices.Enqueue(n));
+        await using var live = new LiveSpeechSession(new RealtimeBackend(rt), speaker, agent, duplex: false, n => notices.Enqueue(n), options: new SpeechConfig { ConfirmBeforeSend = false });
         var run = live.RunAsync("CodeAgent", null, cts.Token);
         await Task.Delay(500, cts.Token);
 

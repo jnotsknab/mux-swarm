@@ -3,10 +3,10 @@
 namespace MuxSwarm.Tests.Tests;
 
 /// <summary>
-/// Default web theme (Broadsheet) and its bundled reading font. Saved themes must keep winning; the font
+/// Default web theme (Gazette) and its bundled reading font. Saved themes must keep winning; the font
 /// must ship offline with its license.
 /// </summary>
-public class WebUiBroadsheetTests
+public class WebUiGazetteTests
 {
     private static readonly string Root = RepoRoot();
     private static readonly string Html = File.ReadAllText(Path.Combine(Root, "Runtime", "mux-web-app", "index.html"));
@@ -19,29 +19,37 @@ public class WebUiBroadsheetTests
     }
 
     [Fact]
-    public void Broadsheet_IsTheDefault_AndClassicStaysAvailable()
+    public void Gazette_IsTheDefault_AndClassicStaysAvailable()
     {
-        Assert.Contains("let currentThemeId = 'broadsheet';", Html);
-        Assert.Contains("{ id: 'broadsheet', name: 'Broadsheet'", Html);
+        Assert.Contains("let currentThemeId = 'gazette';", Html);
+        Assert.Contains("{ id: 'gazette', name: 'Gazette'", Html);
         Assert.Contains("{ id: 'zinc', name: 'Classic'", Html); // id unchanged: saved 'zinc' prefs still resolve
         Assert.Contains("const saved = JSON.parse(localStorage.getItem('mux-theme-state'));", Html);
     }
 
     [Fact]
-    public void BuiltIns_ShareTheBroadsheetLayout_ExceptClassicAndExtensions()
+    public void BuiltIns_ShareTheGazetteLayout_ExceptClassicAndExtensions()
     {
-        Assert.Contains("_root.dataset.muxStyle = (baseTheme.ext || baseTheme.id === 'zinc') ? 'classic' : 'broadsheet';", Html);
-        Assert.DoesNotContain("html[data-mux-theme=\"broadsheet\"]", Html); // layout keys on the style, not one theme id
-        var block = Html[Html.IndexOf("html[data-mux-style=\"broadsheet\"] {", StringComparison.Ordinal)..][..200];
+        Assert.Contains("_root.dataset.muxStyle = (baseTheme.ext || baseTheme.id === 'zinc') ? 'classic' : 'gazette';", Html);
+        Assert.DoesNotContain("html[data-mux-theme=\"gazette\"]", Html); // layout keys on the style, not one theme id
+        var block = Html[Html.IndexOf("html[data-mux-style=\"gazette\"] {", StringComparison.Ordinal)..][..200];
         Assert.Contains("--font-sans: var(--font-serif);", block);                  // whole UI in the reading serif
     }
 
     [Fact]
-    public void MonospacePick_OnlySetsProseInTheClassicLayout() =>
-        Assert.Contains(":root[data-mux-style=\"classic\"] { ' + _d(classicOnly)", Html); // Broadsheet prose stays the reading font
+    public void OldBroadsheetThemeId_LoadsAsGazette()
+    {
+        Assert.Contains("currentThemeId = saved.id === 'broadsheet' ? 'gazette' : saved.id;", Html);   // saved localStorage choice
+        Assert.Contains("if (currentThemeId === 'broadsheet') currentThemeId = 'gazette';", Html);     // any other caller of the old id
+        Assert.Equal(3, System.Text.RegularExpressions.Regex.Matches(Html, "broadsheet", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Count);
+    }
 
     [Fact]
-    public void BroadsheetComposer_StacksTheTextareaAboveTheControls() =>
+    public void MonospacePick_OnlySetsProseInTheClassicLayout() =>
+        Assert.Contains(":root[data-mux-style=\"classic\"] { ' + _d(classicOnly)", Html); // Gazette prose stays the reading font
+
+    [Fact]
+    public void GazetteComposer_StacksTheTextareaAboveTheControls() =>
         Assert.Contains("flex-direction: column; align-items: stretch; gap: 6px;", Html);
 
     [Fact]

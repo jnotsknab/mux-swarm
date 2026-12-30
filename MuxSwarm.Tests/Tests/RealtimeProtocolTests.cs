@@ -141,8 +141,9 @@ public class RealtimeProtocolTests
         var msg = RealtimeProtocol.DescribeConnectFailure("prov", status, null);
         Assert.Contains("'prov'", msg);
         Assert.Contains(why, msg);
-        Assert.Contains("/proxy update", msg);
+        Assert.Contains("speech.endpoint", msg);   // any compatible server, not one vendor
         Assert.Contains("speech.provider", msg);
+        Assert.Contains("llama-server", msg);
     }
 
     [Fact]
@@ -153,10 +154,15 @@ public class RealtimeProtocolTests
         Assert.Equal("gpt-realtime-2.1", cfg.Speech.Model);
         Assert.Equal("", cfg.Speech.Voice);
         Assert.Equal("", cfg.Speech.Provider);
-        Assert.True(cfg.Speech.Duplex);   // barge-in works out of the box
+        Assert.Null(cfg.Speech.Duplex);   // auto: duplex only where echo cancellation is on
+        Assert.False(cfg.Speech.DuplexFor(echoCancelled: false));   // the terminal's raw mic: half-duplex, no self-interrupts
+        Assert.True(cfg.Speech.DuplexFor(echoCancelled: true));     // the browser's echo-cancelled mic: barge-in works
+        Assert.True(new SpeechConfig { Duplex = true }.DuplexFor(echoCancelled: false));    // forced duplex (headphones)
+        Assert.False(new SpeechConfig { Duplex = false }.DuplexFor(echoCancelled: true));
+        Assert.Equal(1200, cfg.Speech.Local.EndOfTurnMs);   // a normal pause mid-sentence does not end the turn
         var round = JsonSerializer.Deserialize<AppConfig>("""{"speech":{"model":"grok-voice-latest","duplex":false}}""")!;
         Assert.Equal("grok-voice-latest", round.Speech.Model);
-        Assert.False(round.Speech.Duplex);
+        Assert.False(round.Speech.Duplex!.Value);
         Assert.Equal("live", round.Speech.Mode);
     }
 

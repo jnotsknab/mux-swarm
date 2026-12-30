@@ -16,7 +16,7 @@ public class WebMobileComposerTests
     public void Phones_GetTwoRows_PickersFirst_SendLast()
     {
         var html = Html();
-        // Not scoped to one style: Classic crushed the pickers to 35-50px, Broadsheet wrapped at random.
+        // Not scoped to one style: Classic crushed the pickers to 35-50px, Gazette wrapped at random.
         Assert.Contains("html .input-area .btn-group > :is(.session-btn, .model-btn) { order: 1; flex: 1 1 calc(50% - 3px);", html);
         Assert.Contains("html .input-area .send-btn { order: 3; margin-left: auto; height: 36px; }", html);
         Assert.Contains("html .input-area .btn-group > * { order: 2; flex: 0 0 auto; }", html);
