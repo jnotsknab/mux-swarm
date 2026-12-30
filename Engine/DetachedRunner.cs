@@ -30,6 +30,9 @@ public sealed class DetachedJob
     /// job's row still previews what it produced.</summary>
     public string? Tail { get; set; }
     internal CancellationTokenSource Cts { get; init; } = new();
+    /// <summary>Per-copy display label while running ("Name", "Name 2", ...): the job's capture lane
+    /// and serve lane, so concurrent jobs of the same agent stay distinguishable.</summary>
+    internal string? Label { get; set; }
     internal Task? Task { get; set; }
 
     /// <summary>The capture/display name shown in the `\` Agent View (bg-prefixed for clarity).</summary>
@@ -139,13 +142,14 @@ public static class DetachedRunner
                 // the main viewport (mirrors how DaemonRunner tags its lane via BeginServeOrigin). The
                 // AsyncLocal flows into RunSubAgentAsync's child tasks. Absent under classic TUI (no-op
                 // on the emit path when not serving); byte-identical legacy frames when untagged.
-                using var _originScope = MuxConsole.BeginServeOrigin("subagent", $"sub:{job.Agent}");
+                string label = job.Label = ParallelSwarmOrchestrator.AcquireInstanceLabel(job.Agent);
+                using var _originScope = MuxConsole.BeginServeOrigin("subagent", $"sub:{label}");
                 // Poll the capture lane's live activity onto the job each loop iteration so
                 // /background jobs shows real progress (tool calls, current action) not bare
                 // "Running". Best-effort: the lane may not exist outside TUI capture.
                 try
                 {
-                    var live = MuxConsole.GetLiveSubAgentDetail(job.Agent);
+                    var live = MuxConsole.GetLiveSubAgentDetail(label, exactLane: true);
                     if (live is { } d)
                     {
                         job.LiveActivity = string.IsNullOrWhiteSpace(d.LiveStatus) ? "working" : d.LiveStatus;
@@ -153,8 +157,11 @@ public static class DetachedRunner
                     }
                 }
                 catch { /* activity is best-effort */ }
+                // A background job runs on its own fresh session: it must neither grow nor clear the shared
+                // specialist session that warm (non-clean) blocking delegations keep reusing.
+                var jobSpecialist = (specialist.Agent, await specialist.Agent.CreateSessionAsync(), specialist.Def);
                 var (raw, status, _, _) = await MultiAgentOrchestrator.RunSubAgentAsync(
-                    specialist, job.Goal, maxIters, job.Cts.Token, prodMode: false, hiddenCapture: true);
+                    jobSpecialist, job.Goal, maxIters, job.Cts.Token, prodMode: false, hiddenCapture: true, label: label);
                 job.Cts.Token.ThrowIfCancellationRequested();
                 lock (_gate)
                 {
@@ -178,6 +185,7 @@ public static class DetachedRunner
             }
             finally
             {
+                if (job.Label is { } held) ParallelSwarmOrchestrator.ReleaseInstanceLabel(held);
                 job.Cts.Dispose();
                 // After the status is final and outside _gate.
                 State.HookWorker.Emit("job_end", job.Agent, summary: job.Status.ToString().ToLowerInvariant(),
@@ -314,7 +322,9 @@ public static class DetachedRunner
         if (LiveDetailOverrideForTests?.Invoke(j) is { } o) return o;
         try
         {
-            var live = MuxConsole.GetLiveSubAgentDetail(j.Agent);
+            var live = j.Label is { } lane
+                ? MuxConsole.GetLiveSubAgentDetail(lane, exactLane: true)
+                : MuxConsole.GetLiveSubAgentDetail(j.Agent);
             if (live is { } d)
                 return (d.ToolCalls, d.LiveStatus ?? "", d.Tail ?? "");
         }
@@ -353,7 +363,10 @@ public static class DetachedRunner
     /// </summary>
     internal static async Task<List<string>> WaitForProgressAsync(string? jobId, int waitSeconds, CancellationToken ct)
     {
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(Math.Clamp(waitSeconds, 0, 600));
+        // Budget on a monotonic clock: a host whose wall clock steps (NTP/VM time sync) must not end
+        // the wait early or hold it past its budget.
+        var budget = TimeSpan.FromSeconds(Math.Clamp(waitSeconds, 0, 600));
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
         while (true)
         {
             ct.ThrowIfCancellationRequested();
@@ -364,7 +377,7 @@ public static class DetachedRunner
             var changed = jobs.Where(HasNewProgress).Select(j => j.Id).ToList();
             if (changed.Count > 0) return changed;
             if (jobs.All(j => j.Status != DetachedStatus.Running)) return changed;   // nothing left to wait on
-            if (DateTimeOffset.UtcNow >= deadline) return changed;
+            if (elapsed.Elapsed >= budget) return changed;
             await Task.Delay(250, ct).ConfigureAwait(false);
         }
     }
