@@ -213,6 +213,24 @@ number or its words, yes/no, several options, free text, or cancel), `steer` (ad
 Esc) and `run_command` (any slash command, e.g. "start CodeAgent" runs `/agent CodeAgent`; session-ending commands need
 a spoken yes, `blockedCommands` removes commands, `!` shell never). With `progressUpdates` on, Mux tells the voice model
 when a question opens or a task finishes. At the main menu (no session) the voice model can start one with `/agent`.
+
+Commands: `/speech local` (local voice), `/speech realtime` (a realtime voice model), `/speech live` (the `backend` in
+your config), `/speech setup` (choose the local stack again), `/speech off`, `/speech status`. `local` and `realtime`
+pick the backend for this session only; the saved `backend` is what `live` uses. The first `/speech local` without a
+`speech.local` block runs the setup: it offers a read-only scan of the machine (NVIDIA GPU and free memory, RAM, CPU
+threads, Docker, model servers already answering on local ports), recommends a stack (a speech server already running;
+else a GPU speech server with 8 GB+ VRAM and 3 GB free; else a CPU speech server with 8 GB+ RAM; else realtime voice),
+lets you accept it, pick another, or enter your own servers, asks which model narrates (your current model, a local
+chat server it found, or any endpoint), shows a summary and saves the `speech` block. Nothing is installed or started
+by the setup itself.
+
+A speech server Mux runs for you (`speech.local.server`: `speaches-cpu` or `speaches-cuda`, needs Docker) is started by
+`/speech local`: one Docker container `mux-speaches` (models in the volume `mux-speaches-hf`) on the port in
+`sttEndpoint`, downloading the image and models on first use. There is only ever one per machine: if the server already
+answers (started by this or another Mux process), Mux uses it and starts nothing; starting it is serialized across Mux
+processes by a lock file, and a stopped container is restarted rather than recreated. Mux never stops it, since another
+Mux may be using it; `docker stop mux-speaches` stops it, `docker rm mux-speaches` removes it.
+
 Local voice (`"backend": "local"`): instead of a realtime model, Mux runs a cascade it controls: the mic is cut into
 utterances (energy voice detection, `endOfTurnMs` of silence ends a turn), each goes to a speech-to-text server, a
 **narrator** chat model (any model; a small fast one is best) talks with the user and drives the same voice tools, and
@@ -230,17 +248,18 @@ a whisper server, Kokoro-FastAPI, a Piper server, llama.cpp, Ollama) and hosted 
 
 | `speech.local` key | Default | Meaning |
 |-----|---------|---------|
+| `server` | `""` | `speaches-cpu` / `speaches-cuda` = Mux runs the speech server (Docker, see above). Empty = you run your own servers. |
 | `sttEndpoint` / `sttModel` / `language` | `""` / `whisper-1` / `""` | Speech-to-text server (`/audio/transcriptions`), model, language hint. Required. |
 | `ttsEndpoint` / `ttsModel` / `ttsVoice` | `""` / `kokoro` / `""` | Text-to-speech server (`/audio/speech`, raw PCM 24 kHz), model, voice (empty = `speech.voice`, else `af_heart`). Required. |
 | `apiKeyEnvVar` | `""` | Bearer key for the speech servers. Empty = none. |
 | `narratorModel` | `""` | Narrator model. Empty = the lead agent's model on the active provider. |
 | `narratorEndpoint` / `narratorApiKeyEnvVar` | `""` | Optional OpenAI-compatible endpoint for the narrator (e.g. a local llama.cpp). Empty = the active provider. |
 | `narratorReasoning` | `"none"` | Narrator reasoning effort (`none`, `low`, `medium`, `high`, `default`). None keeps replies fast; thinking models otherwise add seconds before every reply. |
-| `endOfTurnMs` | `600` | Silence that ends your turn. Lower = snappier, higher = fewer cut-offs. |
+| `endOfTurnMs` | `1200` | Silence that ends your turn. Lower = snappier but cuts in on pauses mid-sentence, higher = fewer cut-offs. |
 | `vadThreshold` | `0.012` | Mic speech threshold (normalized RMS); raise it in a noisy room. |
 
-Measured on a desktop GPU with CPU-only speaches (faster-distil-whisper small + Kokoro) and a local 35B MoE narrator:
-about 2.3 s from the end of speech to the request reaching the agent, about 1.9 s from the agent's answer to the
+Measured on a desktop GPU with CPU-only speaches (faster-distil-whisper small + Kokoro) and a local 35B MoE narrator,
+with `endOfTurnMs` 600 (the default 1200 adds about 0.6 s): about 2.3 s from the end of speech to the request reaching the agent, about 1.9 s from the agent's answer to the
 first spoken audio. With the terminal on speakers there is no echo cancellation: use headphones or `duplex: false`.
 
 Audio: Windows (NAudio) and Linux (`arecord`/`aplay` from alsa-utils); macOS is not supported in the terminal yet.

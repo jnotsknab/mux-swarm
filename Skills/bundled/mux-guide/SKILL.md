@@ -63,8 +63,12 @@ DOCS.md wins (it ships with the build).
 
 ## Setting up voice (`/speech`) for a user
 
-Voice runs through one of two backends (DOCS.md `### speech`). Help the user pick, then write the `speech` block in
-`Configs/Config.json` (read DOCS.md `### speech` first; keep their other keys):
+Voice runs through one of two backends (DOCS.md `### speech`). The easy path for local voice: tell the user to run
+`/speech local`. The first time, it runs a guided setup (optional read-only hardware scan, a recommended stack, the
+narrator choice) and can run a speech server for them in Docker (`speech.local.server`; one shared container
+`mux-speaches` per machine, started on demand, reused by every Mux). `/speech setup` re-runs it. Only write the
+`speech` block by hand when they ask you to or need something the setup does not cover (read DOCS.md `### speech`
+first; keep their other keys):
 
 1. **Ask what they want**: hosted (best fluency, needs an account) or local (private, free, needs a capable machine);
    whether they will talk over speakers (then `duplex: false` or headphones) and whether to block any commands by voice
@@ -82,7 +86,8 @@ Voice runs through one of two backends (DOCS.md `### speech`). Help the user pic
    - **Apple Silicon**: local servers with Metal/MLX builds where available.
    Keep `narratorReasoning: "none"` (thinking adds seconds to every reply). Tune `endOfTurnMs` (lower = snappier) and
    `vadThreshold` (raise in noisy rooms). Downloading or starting servers is the user's call: ask before doing it.
-4. Tell them: `/speech live` to start (works at the main menu too), `/speech status`, `/speech off`. By voice they can
+4. Tell them: `/speech local` or `/speech realtime` to start (`/speech live` = the saved backend; works at the main
+   menu too), `/speech setup`, `/speech status`, `/speech off`. By voice they can
    ask what Mux is doing, answer on-screen questions, steer or stop the task, and run any slash command (session-ending
    ones ask for a spoken yes).
 

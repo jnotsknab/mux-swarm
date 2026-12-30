@@ -313,6 +313,9 @@ public class LiveSpeechSessionTests
     [InlineData("/speech on", "local", "Usage")]
     [InlineData("/speech off", "live", "Off")]
     [InlineData("/speech nonsense", "live", "Usage")]
+    [InlineData("/speech local", "live", "Local")]
+    [InlineData("/speech Realtime", "live", "Realtime")]
+    [InlineData("/speech setup", "live", "Setup")]
     public void Parse_MapsArguments(string line, string mode, string expected)
     {
         Assert.Equal(expected, SpeechCommand.Parse(line, mode).ToString());
