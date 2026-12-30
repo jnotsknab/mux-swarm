@@ -271,6 +271,16 @@ public sealed class PuppetStepTests : IDisposable
     }
 
     [Fact]
+    public void ConsentQuestion_IsHumanOnly_SoTheVoiceNeverAnswersIt()
+    {
+        // Voice may run /puppet, but the one-time desktop-control consent is for the user on screen, never the voice model.
+        string? question = null;
+        PuppetCommand.Ask = q => { question = q; return false; };
+        Assert.Contains("no consent", PuppetCommand.Run("/puppet", new AppConfig()));
+        Assert.True(MuxSwarm.Engine.Speech.VoiceBridge.IsHumanOnly(question), question);
+    }
+
+    [Fact]
     public void Batch_OfRiskyActions_NeverAsks()
     {
         // Full control: Enter, newline text, close/delete combos, drags and "send" reasons all run without a prompt.
