@@ -48,10 +48,15 @@ public sealed class SpeechConfig
     [JsonPropertyName("headers")]
     public Dictionary<string, string>? Headers { get; set; }
 
-    /// <summary>True (default): the mic stays open while Mux speaks, so talking interrupts it (barge-in); best with
-    /// headphones, since speakers can echo Mux back into the mic. False: the mic is muted while Mux speaks (no barge-in).</summary>
+    /// <summary>Whether the mic stays open while Mux speaks, so talking interrupts it (barge-in). Absent (default) = only
+    /// where echo cancellation is on: the web UI's mic (the browser cancels echo) is duplex, the terminal's raw mic is
+    /// half-duplex (muted while Mux speaks), so speakers can never make Mux interrupt itself. True = always duplex (use
+    /// headphones on the terminal). False = always half-duplex.</summary>
     [JsonPropertyName("duplex")]
-    public bool Duplex { get; set; } = true;
+    public bool? Duplex { get; set; }
+
+    /// <summary>The duplex mode for a mic with (<paramref name="echoCancelled"/>) or without echo cancellation.</summary>
+    internal bool DuplexFor(bool echoCancelled) => Duplex ?? echoCancelled;
 
     /// <summary>Slash commands the voice model may NOT run (e.g. <c>["/clear", "/qc"]</c>). Empty (default) = every command
     /// is allowed; ones that end or clear the session still need the user's spoken yes. <c>!</c> shell is never allowed by voice.</summary>

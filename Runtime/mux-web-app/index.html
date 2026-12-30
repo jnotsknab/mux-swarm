@@ -3347,7 +3347,12 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
       st.src = st.ctx.createMediaStreamSource(st.stream);
       st.node = new AudioWorkletNode(st.ctx, 'mux-live-capture');
       st.src.connect(st.node);
-      st.ws = new WebSocket(window.MuxAuth ? window.MuxAuth.wsUrl(base) : base);
+      // Tell the engine whether the browser really cancels echo on this mic: without it the engine mutes the mic
+      // while Mux speaks, so speakers cannot make Mux interrupt itself.
+      const tr = st.stream.getAudioTracks()[0];
+      const aec = !!(tr && tr.getSettings && tr.getSettings().echoCancellation);
+      const url2 = `${base}?aec=${aec ? 1 : 0}`;
+      st.ws = new WebSocket(window.MuxAuth ? window.MuxAuth.wsUrl(url2) : url2);
       st.ws.binaryType = 'arraybuffer';
       st.node.port.onmessage = (e) => { if (st.ws && st.ws.readyState === 1) st.ws.send(e.data); };
       st.ws.onmessage = (e) => {
