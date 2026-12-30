@@ -2,7 +2,8 @@
 
 /// <summary>
 /// <c>/puppet</c>: Mux computer use. <c>/puppet step</c> arms the desktop tools for the lead agent (screenshot ->
-/// batched actions loop), <c>/puppet off</c> stops and releases control, <c>/puppet status</c> (or bare) shows it.
+/// batched actions loop), <c>/puppet live &lt;task&gt;</c> (experimental) lets a realtime model watch frames and act,
+/// <c>/puppet off</c> stops and releases control, <c>/puppet status</c> (or bare) shows it.
 /// Requires <c>puppet.enabled</c>; the first start asks once for consent. One app-wide session.
 /// </summary>
 internal static class PuppetCommand
@@ -33,14 +34,67 @@ internal static class PuppetCommand
     /// <summary>Handle a <c>/puppet</c> line; returns the line to show.</summary>
     internal static string Run(string input, AppConfig config)
     {
-        var arg = input.Trim().Length > "/puppet".Length ? input.Trim()["/puppet".Length..].Trim().ToLowerInvariant() : "";
+        var rest = input.Trim().Length > "/puppet".Length ? input.Trim()["/puppet".Length..].Trim() : "";
+        var arg = rest.ToLowerInvariant();
+        if (arg == "live" || arg.StartsWith("live ", StringComparison.Ordinal))
+        {
+            var task = rest.Length > 4 ? rest[4..].Trim() : "";
+            if (task.Length == 0) return "Usage: /puppet live <task>  (experimental: a realtime model watches the screen and acts)";
+            return RunLiveBlocking(config, task);
+        }
         return arg switch
         {
             "" or "status" => Status(config.Puppet),
             "step" or "on" => Start(config),
             "off" or "stop" => Stop("/puppet off"),
-            _ => "Usage: /puppet step | /puppet off | /puppet status",
+            _ => "Usage: /puppet step | /puppet live <task> | /puppet off | /puppet status",
         };
+    }
+
+    /// <summary>Test seam: opens the realtime session for live mode.</summary>
+    internal static Func<PuppetConfig, AppConfig, CancellationToken, Task<Speech.RealtimeSession>> ConnectLive = async (cfg, app, ct) =>
+    {
+        var speech = new Speech.SpeechConfig { Model = cfg.LiveModel, Provider = cfg.LiveProvider };
+        var target = Speech.RealtimeSession.ResolveTarget(speech, app.LlmProviders, App.ActiveProvider);
+        if (string.Equals(target.KeyEnvVar, Proxy.CliProxyManager.ClientKeyEnvVar, StringComparison.Ordinal))
+        {
+            try { await Proxy.CliProxyManager.EnsureRunningAsync(ct).ConfigureAwait(false); } catch (Exception ex) when (ex is not OperationCanceledException) { }
+            target = Speech.RealtimeSession.ResolveTarget(speech, app.LlmProviders, App.ActiveProvider);
+        }
+        return await Speech.RealtimeSession.ConnectAsync(target, ct).ConfigureAwait(false);
+    };
+
+    /// <summary>Longest a live run may take.</summary>
+    internal static TimeSpan LiveBudget = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// EXPERIMENTAL: run <paramref name="task"/> with Puppet Live (realtime frames). Arms Puppet if needed; Esc cancels;
+    /// on failure, step mode stays armed so the agent can continue with screenshots.
+    /// </summary>
+    internal static string RunLiveBlocking(AppConfig config, string task)
+    {
+        if (Session is null)
+        {
+            var started = Start(config);
+            if (Session is null) return started;
+        }
+        var s = Session!;
+        using var cts = new CancellationTokenSource();
+        using var esc = EscapeKeyListener.Start(cts, CancellationToken.None);
+        MuxConsole.WriteMuted($"[puppet live] experimental: {config.Puppet.LiveModel} watches the screen. Stop: {config.Puppet.StopHotkey}, Esc, or move the mouse.");
+        try
+        {
+            var rt = ConnectLive(config.Puppet, config, cts.Token).GetAwaiter().GetResult();
+            var live = new PuppetLive(rt, s, m => MuxConsole.WriteMuted(m));
+            try { live.RunAsync(task, config.Puppet.Fps, LiveBudget, cts.Token).GetAwaiter().GetResult(); }
+            finally { rt.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+            return live.Completed
+                ? $"Puppet live finished: {live.Outcome}"
+                : $"Puppet live ended ({live.Outcome}). Step mode is still on: ask the agent to continue with screenshots.";
+        }
+        catch (Speech.RealtimeConnectException ex) { return $"Puppet live unavailable: {ex.Message} Step mode is on instead."; }
+        catch (OperationCanceledException) { return "Puppet live cancelled. Step mode is still on."; }
+        catch (Exception ex) { return $"Puppet live failed: {ex.Message}. Step mode is still on."; }
     }
 
     /// <summary>State, area, policy and how to stop.</summary>
