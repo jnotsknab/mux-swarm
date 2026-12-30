@@ -114,16 +114,17 @@ internal static class MetaCommandDispatch
                     line.Length > "/workflows".Length ? line.Substring("/workflows".Length).Trim() : "");
                 return Result.Handled;
 
-            case "/voice":
-                CliCmdUtils.HandleVoice(line);
-                return Result.Handled;
-
             case "/speech":
+            case "/voice":   // renamed to /speech dictate; SpeechCommand maps it with a hint
                 Speech.SpeechCommand.Run(line);
                 return Result.Handled;
 
             case "/layout":
                 CliCmdUtils.HandleLayout(line);
+                return Result.Handled;
+
+            case "/puppet":
+                MuxConsole.WriteInfo(Puppet.PuppetCommand.Run(line, App.Config));
                 return Result.Handled;
 
             case "/extensions":

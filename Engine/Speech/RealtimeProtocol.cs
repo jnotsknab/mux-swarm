@@ -20,6 +20,12 @@ internal sealed record RealtimeEvent(string Type)
     /// <summary>Error message and code for <c>error</c> events.</summary>
     public string? ErrorMessage { get; init; }
     public string? ErrorCode { get; init; }
+    /// <summary>The request field an <c>error</c> is about, when the provider names it (<c>error.param</c>).</summary>
+    public string? ErrorParam { get; init; }
+    /// <summary>For <c>response.done</c>: the response status (<c>completed</c>, <c>incomplete</c>, <c>cancelled</c>...) and,
+    /// when not completed, its reason (e.g. <c>max_output_tokens</c>).</summary>
+    public string? Status { get; init; }
+    public string? StatusReason { get; init; }
 }
 
 /// <summary>
@@ -75,54 +81,137 @@ internal static class RealtimeProtocol
         return b.Uri;
     }
 
+    /// <summary>Optional session fields (see <see cref="SessionUpdate"/>), named so a provider that rejects one can get
+    /// the session again without it: semantic turn detection (falls back to silence), input noise reduction, input
+    /// transcription, the reply token cap and reasoning effort.</summary>
+    public const string SemanticVadField = "semantic_vad", NoiseReductionField = "noise_reduction", TranscriptionField = "transcription",
+        MaxOutputTokensField = "max_output_tokens", ReasoningField = "reasoning";
+
+    /// <summary>Every optional field, in the order a rejection is matched against the error's <c>param</c>.</summary>
+    public static readonly string[] OptionalFields = [SemanticVadField, NoiseReductionField, TranscriptionField, MaxOutputTokensField, ReasoningField];
+
     /// <summary>
-    /// <c>session.update</c> for a voice front end: audio in/out (PCM16 24 kHz), server VAD that answers and lets the
-    /// user interrupt, the given instructions, optional voice, and the <see cref="AskAgentTool"/> function.
+    /// <c>session.update</c> for a voice front end: audio in/out (PCM16 24 kHz), turn detection that answers and lets the
+    /// user interrupt, the given instructions, optional voice, and the voice tools. With <paramref name="cfg"/> the
+    /// optional fields it asks for are added (semantic turn detection, noise reduction, input transcription, reply cap,
+    /// reasoning), except those in <paramref name="drop"/> (the provider rejected them). Without it: silence detection only.
     /// </summary>
-    public static string SessionUpdate(string instructions, string? voice)
+    public static string SessionUpdate(string instructions, string? voice, SpeechConfig? cfg = null, IReadOnlySet<string>? drop = null)
     {
+        bool Want(string field) => cfg != null && (drop == null || !drop.Contains(field));
         var output = new JsonObject { ["format"] = Pcm() };
         if (!string.IsNullOrWhiteSpace(voice)) output["voice"] = voice.Trim();
+        var turn = new JsonObject { ["type"] = "server_vad" };
+        if (Want(SemanticVadField) && !string.Equals(cfg!.TurnDetection?.Trim(), "server", StringComparison.OrdinalIgnoreCase))
+        {
+            turn["type"] = "semantic_vad";
+            turn["eagerness"] = string.IsNullOrWhiteSpace(cfg.Eagerness) ? "medium" : cfg.Eagerness.Trim().ToLowerInvariant();
+        }
+        turn["create_response"] = true;
+        // With a barge-in window Mux decides when the user really interrupted (and cancels then); the server must not
+        // cancel the reply on the first sound.
+        turn["interrupt_response"] = cfg is null || cfg.BargeInMs <= 0;
+        var input = new JsonObject { ["format"] = Pcm(), ["turn_detection"] = turn };
+        if (Want(NoiseReductionField) && cfg!.NoiseReduction?.Trim().ToLowerInvariant() is { Length: > 0 } nr && nr != "off")
+            input["noise_reduction"] = new JsonObject { ["type"] = nr };
+        if (Want(TranscriptionField) && !string.IsNullOrWhiteSpace(cfg!.TranscribeModel))
+            input["transcription"] = new JsonObject { ["model"] = cfg.TranscribeModel.Trim() };
         var session = new JsonObject
         {
             ["type"] = "realtime",
             ["instructions"] = instructions,
             ["output_modalities"] = new JsonArray("audio"),
-            ["audio"] = new JsonObject
-            {
-                ["input"] = new JsonObject
-                {
-                    ["format"] = Pcm(),
-                    ["turn_detection"] = new JsonObject
-                    {
-                        ["type"] = "server_vad",
-                        ["create_response"] = true,
-                        ["interrupt_response"] = true,
-                    },
-                },
-                ["output"] = output,
-            },
-            ["tools"] = new JsonArray(new JsonObject
-            {
-                ["type"] = "function",
-                ["name"] = AskAgentTool,
-                ["description"] = "Hand the user's request to the Mux agent, which can use tools, files, the web and memory. " +
-                                  "Use it for every task or question beyond small talk. Pass the request in the user's words, with any detail they gave.",
-                ["parameters"] = new JsonObject
-                {
-                    ["type"] = "object",
-                    ["properties"] = new JsonObject
-                    {
-                        ["request"] = new JsonObject { ["type"] = "string", ["description"] = "What the user wants, complete and self-contained." },
-                    },
-                    ["required"] = new JsonArray("request"),
-                },
-            }),
+            ["audio"] = new JsonObject { ["input"] = input, ["output"] = output },
+            ["tools"] = Tools(),
             ["tool_choice"] = "auto",
         };
+        if (Want(MaxOutputTokensField) && cfg!.MaxReplyTokens > 0) session["max_output_tokens"] = cfg.MaxReplyTokens;
+        if (Want(ReasoningField) && !string.IsNullOrWhiteSpace(cfg!.Reasoning))
+            session["reasoning"] = new JsonObject { ["effort"] = cfg.Reasoning.Trim().ToLowerInvariant() };
         return Event("session.update", new JsonObject { ["session"] = session });
 
         static JsonObject Pcm() => new() { ["type"] = "audio/pcm", ["rate"] = SampleRate };
+    }
+
+    /// <summary>
+    /// The optional session field a provider error is about, from its <c>param</c> (e.g.
+    /// <c>session.audio.input.noise_reduction</c>) or, failing that, its message; null when neither names one.
+    /// </summary>
+    public static string? RejectedField(string? param, string? message)
+    {
+        foreach (var text in new[] { param, message })
+        {
+            if (string.IsNullOrWhiteSpace(text)) continue;
+            var t = text.ToLowerInvariant();
+            if (t.Contains("semantic_vad") || t.Contains("eagerness") || t.Contains("turn_detection")) return SemanticVadField;
+            if (t.Contains("noise_reduction")) return NoiseReductionField;
+            if (t.Contains("transcription")) return TranscriptionField;
+            if (t.Contains("max_output_tokens") || t.Contains("max_response_output_tokens")) return MaxOutputTokensField;
+            if (t.Contains("reasoning")) return ReasoningField;
+        }
+        return null;
+    }
+
+    /// <summary>Tool names besides <see cref="AskAgentTool"/>: the voice-control surface.</summary>
+    public const string StatusTool = "mux_status", AnswerTool = "answer_prompt", SteerTool = "steer", StopTool = "stop", CommandTool = "run_command",
+        PanelTool = "panel_keys", WaitTool = "wait_for_user";
+
+    /// <summary>
+    /// The voice model's tools: <c>ask_agent</c> (real work), and voice control so Mux can be run without a keyboard:
+    /// <c>mux_status</c>, <c>answer_prompt</c>, <c>steer</c>, <c>stop</c>, <c>run_command</c>, <c>panel_keys</c>; and
+    /// <c>wait_for_user</c>, the no-op that lets the model stay silent when the speech was not meant for it.
+    /// </summary>
+    public static JsonArray Tools() => new(
+        Fn(AskAgentTool, "Hand the user's request to the Mux agent, which can use tools, files, the web and memory. " +
+                         "Use it for every task or question beyond small talk. Pass the request in the user's words, with any detail they gave. " +
+                         "If the result says the request is held for confirmation, ask the user exactly that question and call ask_agent " +
+                         "again with confirmed true once they say send (put anything they added into the request).",
+            ("request", "string", "What the user wants, complete and self-contained."),
+            ("confirmed", "boolean", "True only after the user said to send it (when Mux asked to confirm first).")),
+        Fn(StatusTool, "What Mux is doing now: the agent, whether it is working and on what, its recent tools, any question waiting on screen, " +
+                       "and the text of an open panel (/resume, /history, /setmodel, /settings...). Use it when the user asks what is going on or what is on screen."),
+        Fn(AnswerTool, "Answer the question waiting on screen with the user's choice: an option number or its words, yes or no, several options for a multi-choice question, free text for a text question, or cancel. Read the question and options to the user first if they have not heard them.",
+            ("answer", "string", "The user's answer.")),
+        Fn(SteerTool, "Add an instruction to the task the agent is working on right now, without stopping it.",
+            ("text", "string", "The instruction.")),
+        Fn(StopTool, "Stop the task the agent is working on (like pressing Escape)."),
+        Fn(CommandTool, "Run a Mux slash command for the user, e.g. /agent CodeAgent, /status, /setmodel, /plan, /resume, /compact, /speech off. " +
+                        "Commands that end the session or drop its history (/qc, /wipe, /undo, /detach...) need the user's spoken yes first: ask, then call again with confirmed true.",
+            ("command", "string", "The full command line, starting with /."), ("confirmed", "boolean", "True only after the user confirmed out loud.")),
+        Fn(PanelTool, "Press keys in the panel open on screen (for example the /resume or /history list, /setmodel, /settings, /theme), the way " +
+                      "the user would with the keyboard: up, down, left, right, enter, escape, tab, space, backspace, home, end, pageup, " +
+                      "pagedown, delete; \"down x3\" repeats; \"type:some words\" types into a search box. Check mux_status afterwards to read the panel.",
+            ("keys", "string", "Keys in order, separated by spaces; typed text runs to the next comma; a call ends as soon as the panel closes or changes, e.g. \"down x2 enter\" or \"type:release notes, enter\".")),
+        Fn(WaitTool, "Call this when the latest audio does not need a spoken response: silence, background noise, TV or music, a side " +
+                     "conversation, the user thinking aloud, or speech not addressed to you. You say nothing and wait for the user."));
+
+    private static JsonObject Fn(string name, string description, params (string Name, string Type, string Description)[] args)
+    {
+        var props = new JsonObject();
+        foreach (var a in args) props[a.Name] = new JsonObject { ["type"] = a.Type, ["description"] = a.Description };
+        var required = new JsonArray();
+        foreach (var a in args) if (a.Type == "string") required.Add(a.Name);
+        return new JsonObject
+        {
+            ["type"] = "function",
+            ["name"] = name,
+            ["description"] = description,
+            ["parameters"] = new JsonObject { ["type"] = "object", ["properties"] = props, ["required"] = required },
+        };
+    }
+
+    /// <summary>A string argument of a tool call's JSON arguments, or "" when absent.</summary>
+    public static string Arg(string? arguments, string name)
+    {
+        if (string.IsNullOrWhiteSpace(arguments)) return "";
+        try
+        {
+            using var doc = JsonDocument.Parse(arguments);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty(name, out var v))
+                return v.ValueKind switch { JsonValueKind.String => v.GetString()!.Trim(), JsonValueKind.True => "true", JsonValueKind.False => "false", _ => v.ToString() };
+        }
+        catch (JsonException) { }
+        return "";
     }
 
     /// <summary><c>input_audio_buffer.append</c> with base64 PCM16.</summary>
@@ -202,10 +291,16 @@ internal static class RealtimeProtocol
                     Arguments = Str(r, "arguments"),
                     ItemId = Str(r, "item_id"),
                 },
+                "response.done" when r.TryGetProperty("response", out var resp) => new RealtimeEvent(type)
+                {
+                    Status = Str(resp, "status"),
+                    StatusReason = resp.TryGetProperty("status_details", out var sd) ? Str(sd, "reason") : null,
+                },
                 "error" => new RealtimeEvent(type)
                 {
                     ErrorMessage = r.TryGetProperty("error", out var e) ? Str(e, "message") : Str(r, "message"),
                     ErrorCode = r.TryGetProperty("error", out var e2) ? Str(e2, "code") : null,
+                    ErrorParam = r.TryGetProperty("error", out var e3) ? Str(e3, "param") : null,
                 },
                 _ => new RealtimeEvent(type),
             };
@@ -245,8 +340,9 @@ internal static class RealtimeProtocol
             null or 0 => string.IsNullOrWhiteSpace(detail) ? "the connection failed" : detail.Trim(),
             _ => $"HTTP {(int)status}",
         };
-        return $"Realtime voice is not available from provider '{providerName}' ({why}). " +
-               "Options: run /proxy update (CLIProxyAPI 8 or newer with a Codex login serves /v1/realtime), " +
-               "or set speech.provider to an OpenAI, xAI or Azure provider that supports the Realtime API.";
+        return $"Realtime voice is not available from '{providerName}' ({why}). " +
+               "Point speech.endpoint (or speech.provider) at any server that speaks the OpenAI Realtime API: " +
+               "OpenAI, Azure OpenAI, xAI, OpenRouter, LiteLLM, a local llama-server or speaches, " +
+               "or the CLIProxyAPI sidecar (/proxy update for version 8+ with a Codex login).";
     }
 }
