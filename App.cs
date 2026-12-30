@@ -440,9 +440,12 @@ internal class App
         }
 
         
-        if (_watchDogEnabled)
+        if (_watchDogEnabled && !ServeThreads.IsChild)   // a thread is stopped on purpose; never restart it
             Common.StartExternalWatchdog(args: args, baseDir: BaseDir, cts: new CancellationTokenSource());
         
+        // A serve thread never runs the daemon (even via startupArgs): triggers and bridges stay in the main process,
+        // nor the telemetry dashboard (its fixed port belongs to the main process).
+        if (ServeThreads.IsChild) parsed = parsed with { DaemonMode = false, TelemetryPort = null };
         DaemonPending = parsed.DaemonMode && Config.Daemon is { Enabled: true };
         if (parsed.ServePort > 0)
             await ServeMode.StartAsync((int)parsed.ServePort);
