@@ -290,7 +290,9 @@ public static class MultiAgentOrchestrator
             var delegationSw = Stopwatch.StartNew();
 
             var flowId = HookWorker.NextFlowId("d");
-            MuxConsole.WriteDelegation(callerName, agentName, task, flowId: flowId);
+            // Per-copy display label (see RunSubAgentAsync); released when this delegation ends.
+            var label = ParallelSwarmOrchestrator.AcquireInstanceLabel(agentName);
+            MuxConsole.WriteDelegation(callerName, label, task, flowId: flowId);
             string? endStatus = null;
             using var flowScope = HookWorker.BeginFlow(callerName, flowId);
             try
@@ -309,7 +311,7 @@ public static class MultiAgentOrchestrator
             });
 
             var (rawResult, status, summary, artifacts) = await RunSubAgentAsync(
-                specialist, enrichedTask, maxSubAgentIterations, delegationCancellation.Token, prodMode: prodMode);
+                specialist, enrichedTask, maxSubAgentIterations, delegationCancellation.Token, prodMode: prodMode, label: label);
             endStatus = status;
 
             bool succeeded = status == "success";
@@ -372,7 +374,11 @@ public static class MultiAgentOrchestrator
                 : compacted;
             }
             catch (OperationCanceledException) { endStatus ??= "cancelled"; throw; }
-            finally { HookWorker.DelegationEnd(callerName, agentName, flowId, endStatus, delegationSw.ElapsedMilliseconds, attemptNumber); }
+            finally
+            {
+                ParallelSwarmOrchestrator.ReleaseInstanceLabel(label);
+                HookWorker.DelegationEnd(callerName, label, flowId, endStatus, delegationSw.ElapsedMilliseconds, attemptNumber);
+            }
         }
 
         var delegateTool = AIFunctionFactory.Create(
@@ -1533,17 +1539,23 @@ public static class MultiAgentOrchestrator
         CancellationToken cancellationToken,
         bool prodMode = false,
         bool cleanSession = false,
-        bool hiddenCapture = false)
+        bool hiddenCapture = false,
+        string? label = null)
     {
-        if (cleanSession)
-            specialist.Session.SetInMemoryChatHistory(new List<ChatMessage>());
+        // Per-copy display label (first live copy = bare name, concurrent copies "Name 2", ...) used
+        // on every user-facing frame so same-name copies stay apart; Def.Name stays the identity for
+        // sessions, telemetry and hooks. A caller that already emitted a delegation passes its label.
+        bool ownsLabel = label is null;
+        label ??= ParallelSwarmOrchestrator.AcquireInstanceLabel(specialist.Def.Name);
+        using var _labelRelease = new LabelRelease(ownsLabel ? label : null);
+        specialist = await ParallelSwarmOrchestrator.SessionForCopyAsync(specialist, label, cleanSession);
 
         // Collapse this sub-agent's live output into a single expandable transcript line when
         // enabled (TUI only). Null scope = stream inline as before. AsyncLocal-scoped, so
         // concurrent parallel sub-agents each capture independently. hiddenCapture marks the lane
         // viewport-hidden at registration (/background) - listed in the backslash Agent View but
         // not in the main viewport, until the user selects it there (or unhides via 'h').
-        using var _subAgentCapture = MuxConsole.BeginSubAgentCapture(specialist.Def.Name, hidden: hiddenCapture);
+        using var _subAgentCapture = MuxConsole.BeginSubAgentCapture(label, hidden: hiddenCapture);
 
         // Native REPL/shell session scope: bind a FRESH per-child session so this sub-agent's
         // Python worker + shell jobs are its own (disposed when the run ends). This is what makes
@@ -1663,13 +1675,13 @@ public static class MultiAgentOrchestrator
 
             try
             {
-                MuxConsole.WriteAgentTurnHeader(specialist.Def.Name);
+                MuxConsole.WriteAgentTurnHeader(label);
 
                 using var turnSpan = OtelTracer.GetSource().StartActivity("agent_turn");
                 turnSpan?.SetTag("agent", specialist.Def.Name);
                 turnSpan?.SetTag("iteration", i);
 
-                thinking = MuxConsole.BeginThinking(specialist.Def.Name);
+                thinking = MuxConsole.BeginThinking(label);
 
                 using var activityTimeout = ActivityTimeout.Start(TimeSpan.FromSeconds(ExecutionLimits.Current.ActivityTimeoutSeconds), cancellationToken);
                 var pendingAskUser = new HashSet<string>();
@@ -1689,12 +1701,12 @@ public static class MultiAgentOrchestrator
                         if (!prodMode && !currentlyStreaming)
                         {
                             // Transition: thinking -> streaming
-                            MuxConsole.BeginStreaming(specialist.Def.Name);
+                            MuxConsole.BeginStreaming(label);
                             currentlyStreaming = true;
                             startedStreaming = true;
                         }
 
-                        MuxConsole.WriteStream(update.Text, agentName: specialist.Def.Name);
+                        MuxConsole.WriteStream(update.Text, agentName: label);
                         iterResponse.Append(update.Text);
 
                         HookWorker.Enqueue(new HookEvent
@@ -1720,12 +1732,12 @@ public static class MultiAgentOrchestrator
                             {
                                 thinking?.Dispose();
                                 thinking = null;
-                                MuxConsole.BeginStreaming(specialist.Def.Name);
+                                MuxConsole.BeginStreaming(label);
                                 currentlyStreaming = true;
                                 startedStreaming = true;
                             }
 
-                            MuxConsole.WriteStream(reasoningContent.Text, muted: true, agentName: specialist.Def.Name);
+                            MuxConsole.WriteStream(reasoningContent.Text, muted: true, agentName: label);
 
                             HookWorker.Enqueue(new HookEvent
                             {
@@ -1757,7 +1769,7 @@ public static class MultiAgentOrchestrator
                             {
                                 currentlyStreaming = false;
                                 thinking?.Dispose();
-                                thinking = MuxConsole.ResumeThinking(specialist.Def.Name);
+                                thinking = MuxConsole.ResumeThinking(label);
                                 iterToolCalls.Add(fc.Name);
                                 thinking.UpdateStatus(iterToolCalls);
                             }
@@ -1795,7 +1807,7 @@ public static class MultiAgentOrchestrator
                             var resultText = fr.Result?.ToString();
 
                             if (resultText != null)
-                                MuxConsole.WriteToolResult(specialist.Def.Name, lastToolName ?? "unknown", resultText, true);
+                                MuxConsole.WriteToolResult(label, lastToolName ?? "unknown", resultText, true);
 
                             Activity.Current?.SetTag("success", true);
                             if (resultText != null)
@@ -1809,7 +1821,7 @@ public static class MultiAgentOrchestrator
                             if (!prodMode && !currentlyStreaming && thinking != null)
                             {
                                 thinking.Dispose();
-                                thinking = MuxConsole.BeginThinking(specialist.Def.Name);
+                                thinking = MuxConsole.BeginThinking(label);
                                 if (iterToolCalls.Count > 0)
                                     thinking.UpdateStatus(iterToolCalls);
                             }
@@ -1832,7 +1844,7 @@ public static class MultiAgentOrchestrator
                 else
                 {
                     if (currentlyStreaming)
-                        MuxConsole.EndStreaming(specialist.Def.Name);
+                        MuxConsole.EndStreaming(label);
 
                     MuxConsole.WriteAgentTurnFooter();
                 }
@@ -1842,7 +1854,7 @@ public static class MultiAgentOrchestrator
                 // If we began streaming but hit an exception before EndStreaming, ensure we end it.
                 if (!prodMode && currentlyStreaming)
                 {
-                    try { MuxConsole.EndStreaming(specialist.Def.Name); } catch { /* ignore */ }
+                    try { MuxConsole.EndStreaming(label); } catch { /* ignore */ }
                 }
 
                 thinking?.Dispose();
@@ -1883,7 +1895,7 @@ public static class MultiAgentOrchestrator
 
             if (iterToolCalls.Any(t => t.Contains("signal_task_complete", StringComparison.OrdinalIgnoreCase)))
             {
-                MuxConsole.WriteTaskComplete(specialist.Def.Name, string.IsNullOrWhiteSpace(completionSummary) ? "sub-task" : completionSummary, completionStatus);
+                MuxConsole.WriteTaskComplete(label, string.IsNullOrWhiteSpace(completionSummary) ? "sub-task" : completionSummary, completionStatus);
                 if (!MuxConsole.IsTui) MuxConsole.WriteRule();
 
 
@@ -1907,5 +1919,11 @@ public static class MultiAgentOrchestrator
 
         return (failRaw, "partial", $"Hit max iterations ({maxIterations}). Last steps: " +
             string.Join(", ", subProgress.TakeLast(3)), null);
+    }
+
+    /// <summary>Releases an instance label this runner acquired itself (null = caller owns it).</summary>
+    private sealed class LabelRelease(string? label) : IDisposable
+    {
+        public void Dispose() { if (label is not null) ParallelSwarmOrchestrator.ReleaseInstanceLabel(label); }
     }
 }
