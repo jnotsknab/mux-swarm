@@ -115,6 +115,25 @@ public sealed class PuppetSpeedTests : IDisposable
     }
 
     [Fact]
+    public async Task Zoom_KeepsTheMonitorTheModelSaw_AndDoesNotMoveThePlanFrame()
+    {
+        // The model saw the left monitor; then the window moves to the primary. A zoom must crop the left monitor (the
+        // region is in its coordinates) and the next act must still map there; the zoom must not silently move the view.
+        var host = ThreeMonitors();
+        host.WindowRects[1] = new ScreenRect(-1800, 200, 800, 600);
+        using var s = Session(host);
+        var tool = (AIFunction)PuppetTools.Create(() => s).Single(t => t.Name == "puppet_screenshot");
+        await tool.InvokeAsync(new AIFunctionArguments());
+        host.WindowRects[1] = new ScreenRect(200, 200, 800, 600);
+        var zoom = (List<AIContent>)(await tool.InvokeAsync(new AIFunctionArguments { ["region"] = new[] { 0, 700, 200, 100 } }))!;
+        Assert.Contains("Monitor 2 of 3", zoom.OfType<TextContent>().First().Text);
+        Assert.Equal(PuppetFrame.For(Left, 1280), host.CapturedFrames[^1]);
+        var r = s.ActBatch([Click(100, 780)]);
+        Assert.True(r.Steps[0].Done, r.Steps[0].Message);
+        Assert.InRange(host.Performed[0].X, -1920 + 150, -1920 + 152);  // still the left monitor
+    }
+
+    [Fact]
     public void Batch_MapsWithTheFrameOfTheShotTheModelSaw_NotTheMonitorInViewNow()
     {
         // The model planned on the left monitor (1280x800 frame). The live watcher then peeks after the window moved to the

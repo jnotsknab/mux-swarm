@@ -92,7 +92,7 @@ public class WebUiThreadsTests
     {
         var js = Block("<!-- ===== Threads:", "<!-- ===== /Threads ===== -->");
         Assert.Contains("var RING = { busy: 'work', ask: 'ask', err: 'err', off: 'err' };", js);
-        Assert.Contains("'<span class=\"mux-ring\" data-ring=\"' + (RING[st] || 'idle') + '\" aria-hidden=\"true\"></span>'", js);
+        Assert.Contains("'<span class=\"mux-ring\" data-ring=\"' + window.escHtml(RING[st] || 'idle') + '\" aria-hidden=\"true\"></span>'", js);
         Assert.Contains("else if (t === 'error') s = 'err';", js);
         Assert.Contains("watch('', window);", js);                            // Main gets a ring too
         Assert.DoesNotContain("mux-thr-dot", Html);                           // the old square mark is gone
@@ -104,7 +104,9 @@ public class WebUiThreadsTests
         Assert.Contains(".mux-ring[data-ring=\"ask\"] { border-color: var(--amber, #f59e0b); }", css);
         Assert.Contains(".mux-ring[data-ring=\"err\"] { border-color: var(--red, #ef4444); }", css);
         Assert.Contains(".sub-row .sub-dot.running::after", css);              // sub-agent rows share the ring
-        Assert.Contains("@media (prefers-reduced-motion: reduce) { :is(.mux-ring, .sub-row .sub-dot)::after { animation: none; } }", Html);
+        // Working is state, not decoration: with reduced motion the arc turns slower, it never freezes.
+        Assert.Contains("@media (prefers-reduced-motion: reduce) { :is(.mux-ring[data-ring=\"work\"], .sub-row .sub-dot.running)::after { animation-duration: 2.4s; } }", Html);
+        Assert.DoesNotContain(".sub-row .sub-dot)::after { animation: none; }", Html);
         Assert.DoesNotContain("subPulse", Html);
     }
 
