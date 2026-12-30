@@ -1263,9 +1263,6 @@ internal class App
                 case "/delimiter":
                     CliCmdUtils.HandleMultiDelimiterToggle();
                     break;
-                case var vc when vc == "/voice" || vc.StartsWith("/voice ", StringComparison.Ordinal):
-                    CliCmdUtils.HandleVoice(vc);
-                    break;
                 case var sp when Engine.Speech.SpeechCommand.Matches(sp):
                     Engine.Speech.SpeechCommand.Run(sp);
                     break;

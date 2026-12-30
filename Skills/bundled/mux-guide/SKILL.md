@@ -87,7 +87,9 @@ first; keep their other keys):
    Keep `narratorReasoning: "none"` (thinking adds seconds to every reply). Tune `endOfTurnMs` (lower = snappier) and
    `vadThreshold` (raise in noisy rooms). Downloading or starting servers is the user's call: ask before doing it.
 4. Tell them: `/speech local` or `/speech realtime` to start (`/speech live` = the saved backend; works at the main
-   menu too), `/speech setup`, `/speech status`, `/speech off`. By voice they can
+   menu too), `/speech setup`, `/speech model` (pick the realtime model or the narrator from their provider's
+   models), `/speech status`, `/speech off`. Plain dictation with no spoken replies is `/speech dictate` (the old
+   `/voice` is gone). By voice they can
    ask what Mux is doing, answer on-screen questions, steer or stop the task, and run any slash command (session-ending
    ones ask for a spoken yes).
 

@@ -204,7 +204,7 @@ typed line (marked "spoken"), a busy one gets it as a mid-turn steer, and the ag
 model, which says the gist (answers over 4000 characters are cut for speech; the full text stays on screen). A spoken
 request is always plain text for the agent: one that starts with `!` or `/` is passed as "Spoken: ..." and never runs
 as a shell escape or a command. Talking while Mux speaks interrupts it (default `duplex: true`; use headphones, since
-speakers can echo Mux into the mic, or set `duplex: false`). `/speech live` and `/voice` share the microphone, so
+speakers can echo Mux into the mic, or set `duplex: false`). `/speech live` and `/speech dictate` share the microphone, so
 starting one stops the other.
 
 Voice control (so Mux can be used without a keyboard): besides `ask_agent` the voice model has `mux_status` (agent,
@@ -215,7 +215,20 @@ a spoken yes, `blockedCommands` removes commands, `!` shell never). With `progre
 when a question opens or a task finishes. At the main menu (no session) the voice model can start one with `/agent`.
 
 Commands: `/speech local` (local voice), `/speech realtime` (a realtime voice model), `/speech live` (the `backend` in
-your config), `/speech setup` (choose the local stack again), `/speech off`, `/speech status`. `local` and `realtime`
+your config), `/speech setup` (choose the local stack again), `/speech model` (pick the model, below), `/speech dictate`
+(type by voice: local whisper.cpp writes what you say into the compose field and nothing is spoken back; `auto` sends on
+silence, saying "send" sends in manual mode, `vol <1-10>` sets mic sensitivity; this replaces the old `/voice`),
+`/speech off` (stops voice or dictation), `/speech status`.
+
+`/speech model` lists the models your active provider serves plus, when one is configured, the speech server's own
+(realtime: `speech.endpoint` or `speech.provider`; local: `speech.local.narratorEndpoint`), each labelled with where it
+runs, and saves your pick together with where it runs. With the realtime backend it sets `speech.model` (realtime and
+voice models first); with the local backend it sets the narrator (`speech.local.narratorModel`), leaving out speech and
+embedding models. Picking a model from the active provider clears the configured server (`endpoint`, `apiKeyEnvVar`,
+`headers`, `provider`, or `narratorEndpoint` and `narratorApiKeyEnvVar`), so that model is served by the active
+provider; picking one from the configured server keeps it. `/speech model <id>` sets it directly (also by voice),
+running it wherever it is listed (an id in neither list keeps the current server). If one source cannot be reached the
+other is still listed. It applies when voice next starts. `local` and `realtime`
 pick the backend for this session only; the saved `backend` is what `live` uses. The first `/speech local` without a
 `speech.local` block runs the setup: it offers a read-only scan of the machine (NVIDIA GPU and free memory, RAM, CPU
 threads, Docker, model servers already answering on local ports), recommends a stack (a speech server already running;
@@ -1028,9 +1041,12 @@ Flags can be combined. Common stacks:
 /wipe           Clear the session history
 /tag <text>     Tag the live session for easy resume/search
 /detach         Park the live session to the background (re-enter with /attach)
-/voice          Local speech-to-text dictation into the compose field (/voice [auto|off|vol <1-10>])
-/speech live    Talk with Mux: a realtime voice model takes the conversation and hands work to the agent (see `speech` config)
-/speech off     Stop realtime voice; /speech status (or bare /speech) shows model, provider and state
+/speech local   Talk with Mux through your own speech-to-text, narrator and text-to-speech (first use runs the setup)
+/speech realtime Talk with Mux through a realtime voice model; /speech live uses the backend in your config
+/speech dictate Type by voice into the compose field, nothing spoken back (/speech dictate [auto|off|vol <1-10>])
+/speech model   Pick the voice model (realtime) or narrator (local) from your provider's models; /speech model <id> sets it
+/speech setup   Choose the local voice stack again (optional hardware scan + recommendation)
+/speech off     Stop voice or dictation; /speech status (or bare /speech) shows backend, model and state
 /unhide <agent> Restore a hidden sub-agent to the viewport (hide via the \ Agent View 'h' key)
 /qc, /qm        Exit the active session
 ```
@@ -2298,7 +2314,7 @@ Combine with `--daemon` for background triggers alongside the web UI. Combine wi
   `{type:"clear"}` (stop playback: the user interrupted) and `{type:"error",message}`. The engine holds the provider
   connection from the `speech` config (no key reaches the browser) and hands requests to the lead agent exactly like
   `/speech live`. One Live socket at a time (`409` otherwise); same `serve.auth` gate as `/api`.
-- `POST /api/voice/transcribe`: raw audio body (`audio/wav`; `webm`/`ogg`/`mpeg` need ffmpeg on PATH, max 25 MB / 5 min) -> `{ text, ms, model }` via the local whisper.cpp assets from `/voice`. Non-speech annotations are filtered and silence returns `""`; `429` when a transcription is already running, `503` when the assets are not installed. Same `serve.auth` gate as `/api`.
+- `POST /api/voice/transcribe`: raw audio body (`audio/wav`; `webm`/`ogg`/`mpeg` need ffmpeg on PATH, max 25 MB / 5 min) -> `{ text, ms, model }` via the local whisper.cpp assets from `/speech dictate`. Non-speech annotations are filtered and silence returns `""`; `429` when a transcription is already running, `503` when the assets are not installed. Same `serve.auth` gate as `/api`.
 
 ### In-app editor & auth
 

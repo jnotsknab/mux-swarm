@@ -104,8 +104,9 @@ internal static class TuiCommands
         new("/extensions new", "Scaffold a new extension (theme, footer chip, slash command, tool, ...)", Scope.Both),
         new("/extensions reload", "Reload extensions from disk (same as /refresh for extensions)", Scope.Both),
         new("/detach",       "Detach this session to the background (re-attach with /attach)", Scope.SessionOnly),
-        new("/voice",        "Voice dictation into the compose field (/voice [auto|off|vol <1-10>]) - TUI only", Scope.SessionOnly),
-        new("/speech",       "Voice: talk with Mux and control it by voice (/speech local|realtime|live|setup|off|status) - TUI only", Scope.Both),
+        new("/speech",       "Voice: talk with Mux and control it by voice (/speech local|realtime|live|setup|model|off|status) - TUI only", Scope.Both),
+        new("/speech dictate", "Dictate into the compose field, nothing spoken back (/speech dictate [auto|off|vol <1-10>]) - TUI only", Scope.Both),
+        new("/speech model", "Pick the voice model from your provider (/speech model [id])", Scope.Both),
         new("/unhide",       "Restore a hidden sub-agent to the viewport (/unhide <agent>; hide via \\ Agent View 'h')", Scope.SessionOnly),
         new("/qc",           "Quit the session loop", Scope.SessionOnly),
         new("/qm",           "Quit the session loop", Scope.SessionOnly),
@@ -164,7 +165,6 @@ internal static class TuiCommands
         new("/proxy update pinned", "Revert the proxy to this build's pinned version", Scope.ReplOnly),
         new("/proxy restart","Cold-restart the sidecar (re-reads auth-dir)", Scope.ReplOnly),
         new("/delimiter",    "Toggle multi-line input delimiter", Scope.ReplOnly),
-        new("/voice",        "Voice dictation into the compose field (/voice [auto|off|vol <1-10>]) - TUI only", Scope.ReplOnly),
 
         // --- global utilities (App.cs menu) ---
         new("/classic",      "Switch to the classic line renderer", Scope.ReplOnly),

@@ -7,7 +7,8 @@ namespace MuxSwarm.Engine.Speech;
 /// <summary>
 /// <c>/speech</c>: realtime voice. <c>/speech live</c> (or <c>/speech on</c> with <c>speech.mode</c> live) starts a
 /// conversation with a realtime voice model that hands work to the lead agent; <c>/speech off</c> stops it;
-/// <c>/speech status</c> (or bare <c>/speech</c>) shows it. One app-wide session; it and <c>/voice</c> exclude each other.
+/// <c>/speech status</c> (or bare <c>/speech</c>) shows it. One app-wide session; it and <c>/speech dictate</c> share the mic and
+/// exclude each other.
 /// </summary>
 internal static class SpeechCommand
 {
@@ -25,20 +26,34 @@ internal static class SpeechCommand
     /// <summary>True while a speech session runs (or failed and has not been dismissed).</summary>
     internal static bool IsActive => _state != LiveState.Off;
 
-    /// <summary>True for <c>/speech</c> and <c>/speech &lt;arg&gt;</c>.</summary>
+    /// <summary>True for <c>/speech</c> and <c>/speech &lt;arg&gt;</c>, and the old <c>/voice</c> (see <see cref="FromOldVoice"/>).</summary>
     internal static bool Matches(string? input)
     {
         var t = (input ?? "").Trim();
-        return t.Equals("/speech", StringComparison.OrdinalIgnoreCase) || t.StartsWith("/speech ", StringComparison.OrdinalIgnoreCase);
+        return t.Equals("/speech", StringComparison.OrdinalIgnoreCase) || t.StartsWith("/speech ", StringComparison.OrdinalIgnoreCase)
+            || IsOldVoice(t);
+    }
+
+    private static bool IsOldVoice(string t) =>
+        t.Equals("/voice", StringComparison.OrdinalIgnoreCase) || t.StartsWith("/voice ", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The old <c>/voice [args]</c> as <c>/speech dictate [args]</c> (it was renamed), or null for any other line.</summary>
+    internal static string? FromOldVoice(string? input)
+    {
+        var t = (input ?? "").Trim();
+        return IsOldVoice(t) ? ("/speech dictate " + t["/voice".Length..].Trim()).TrimEnd() : null;
     }
 
     /// <summary>What a <c>/speech</c> line asks for.</summary>
-    internal enum Action { Status, Live, Local, Realtime, Setup, Off, Usage }
+    internal enum Action { Status, Live, Local, Realtime, Setup, Dictate, Model, Off, Usage }
 
     /// <summary>Parse the argument of a <c>/speech</c> line (<paramref name="mode"/> is what <c>on</c> means).</summary>
     internal static Action Parse(string input, string mode)
     {
-        var arg = input.Trim().Length > "/speech".Length ? input.Trim()["/speech".Length..].Trim().ToLowerInvariant() : "";
+        var arg = Arg(input).ToLowerInvariant();
+        var head = arg.Split(' ', 2)[0];
+        if (head == "dictate") return Action.Dictate;
+        if (head == "model") return Action.Model;
         return arg switch
         {
             "" or "status" => Action.Status,
@@ -52,18 +67,43 @@ internal static class SpeechCommand
         };
     }
 
+    /// <summary>Everything after <c>/speech</c>, trimmed (case kept, for model ids).</summary>
+    internal static string Arg(string input)
+    {
+        var t = (input ?? "").Trim();
+        return t.Length > "/speech".Length ? t["/speech".Length..].Trim() : "";
+    }
+
+    /// <summary>Everything after the first word of <see cref="Arg"/> (e.g. the model id of <c>/speech model &lt;id&gt;</c>).</summary>
+    internal static string Rest(string input)
+    {
+        var parts = Arg(input).Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length > 1 ? parts[1].Trim() : "";
+    }
+
     /// <summary>Handle a <c>/speech</c> line.</summary>
     internal static void Run(string input)
     {
+        if (FromOldVoice(input) is { } renamed)
+        {
+            MuxConsole.WriteMuted("/voice is now /speech dictate (same options).");
+            input = renamed;
+        }
         var cfg = App.Config.Speech ?? new SpeechConfig();
         var action = Parse(input, cfg.Mode);
         switch (action)
         {
-            case Action.Off: MuxConsole.WriteInfo(Stop()); return;
+            case Action.Off:
+                // Off stops whichever voice mode owns the mic.
+                if (VoiceSession.IsActive && !IsActive) { MuxConsole.WriteInfo(VoiceSession.Stop()); return; }
+                MuxConsole.WriteInfo(Stop()); return;
             case Action.Status: MuxConsole.WriteInfo(Status(cfg)); return;
+            case Action.Dictate: CliCmdUtils.HandleDictate(Rest(input)); return;
+            case Action.Model: SpeechModel.Run(Rest(input), cfg); return;
             case Action.Usage:
-                MuxConsole.WriteMuted("Usage: /speech local | realtime | live | setup | off | status  (local = your own speech-to-text, " +
-                                      "narrator and text-to-speech; realtime = a realtime voice model; live = the backend in your config)");
+                MuxConsole.WriteMuted("Usage: /speech local | realtime | live | dictate | model | setup | off | status  (local = your own " +
+                                      "speech-to-text, narrator and text-to-speech; realtime = a realtime voice model; live = the backend in your " +
+                                      "config; dictate = type by voice, nothing spoken back; model = pick the voice model)");
                 return;
         }
         if (!MuxConsole.IsTui)
@@ -144,7 +184,7 @@ internal static class SpeechCommand
         lock (Gate)
         {
             if (_state is not (LiveState.Off or LiveState.Error)) return "Speech is already live. /speech off to stop.";
-            if (VoiceSession.IsActive) MuxConsole.WriteInfo(VoiceSession.Stop());   // /voice and /speech share the mic
+            if (VoiceSession.IsActive) MuxConsole.WriteInfo(VoiceSession.Stop());   // dictation and voice share the mic
             _cts?.Dispose();
             _cts = new CancellationTokenSource();
             _detail = "";

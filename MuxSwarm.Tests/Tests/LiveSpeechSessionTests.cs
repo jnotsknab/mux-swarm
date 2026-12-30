@@ -316,6 +316,11 @@ public class LiveSpeechSessionTests
     [InlineData("/speech local", "live", "Local")]
     [InlineData("/speech Realtime", "live", "Realtime")]
     [InlineData("/speech setup", "live", "Setup")]
+    [InlineData("/speech dictate", "live", "Dictate")]
+    [InlineData("/speech dictate auto", "live", "Dictate")]
+    [InlineData("/speech Dictate vol 7", "live", "Dictate")]
+    [InlineData("/speech model", "live", "Model")]
+    [InlineData("/speech model gpt-realtime-2.1", "live", "Model")]
     public void Parse_MapsArguments(string line, string mode, string expected)
     {
         Assert.Equal(expected, SpeechCommand.Parse(line, mode).ToString());
