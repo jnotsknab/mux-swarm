@@ -31,7 +31,11 @@ public sealed class ServeWebSocketMessageTests : IAsyncLifetime
         await _app.StartAsync();
         var url = _app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
         _ws.Options.Proxy = null;
-        await _ws.ConnectAsync(new Uri(url.Replace("http://", "ws://") + "/ws?replay=0"), _cts.Token);
+        await _ws.ConnectAsync(new Uri(url.Replace("http://", "ws://") + "/ws"), _cts.Token);
+        // A new client first gets a replay of recent lines (of other tests, too): skip past it.
+        var ready = "ready-" + Guid.NewGuid().ToString("N");
+        await Send(ready);
+        while (await NextUserInput() != ready) { }
     }
 
     public async Task DisposeAsync()
