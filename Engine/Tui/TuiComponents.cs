@@ -1238,7 +1238,7 @@ internal static class TuiComponents
     }
 
     /// <summary>
-    /// The /voice replacement for the prompt caret: a state-driven dot animated off the wall
+    /// The /speech dictate replacement for the prompt caret: a state-driven dot animated off the wall
     /// clock (the voice poll loop repaints ~10fps while active). Null when voice is off so the
     /// normal caret renders. warming = dim slow blink, listening = steady dot, hearing = fast
     /// accent pulse, transcribing = braille spinner, error = red cross.
