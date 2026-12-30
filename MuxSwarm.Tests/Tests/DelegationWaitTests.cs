@@ -66,6 +66,26 @@ public class DelegationWaitTests : IDisposable
     }
 
     [Fact]
+    public void WaitBudget_UsesAMonotonicClock_NotTheWallClock()
+    {
+        // A host whose wall clock steps (forward or back, e.g. VM time sync) must not end a wait early
+        // with an empty result or hold it past its budget, so the budget runs on a monotonic clock.
+        var src = File.ReadAllText(Path.Combine(RepoRoot(), "Engine", "DetachedRunner.cs")).Replace("\r\n", "\n");
+        var body = src[src.IndexOf("WaitForProgressAsync(string? jobId", StringComparison.Ordinal)..];
+        body = body[..body.IndexOf("\n    }", StringComparison.Ordinal)];
+        Assert.DoesNotContain("UtcNow", body);
+        Assert.DoesNotContain("DateTime.Now", body);
+        Assert.Contains("Stopwatch.StartNew()", body);
+    }
+
+    private static string RepoRoot()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+            if (File.Exists(Path.Combine(d.FullName, "MuxSwarm.csproj"))) return d.FullName;
+        throw new DirectoryNotFoundException("MuxSwarm.csproj not found above the test output");
+    }
+
+    [Fact]
     public async Task StatusTransition_WakesWaiter()
     {
         var job = DetachedRunner.InjectJobForTests("CodeAgent", DetachedStatus.Running);
