@@ -194,6 +194,10 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
                 if (!string.IsNullOrWhiteSpace(ev.Text)) _notice($"[speech] Mux: {ev.Text.Trim()}");
                 break;
 
+            case SpeechEventKind.UserTranscript:
+                if (!string.IsNullOrWhiteSpace(ev.Text)) _notice($"[speech] You: {ev.Text.Trim()}");
+                break;
+
             case SpeechEventKind.ToolCall when ev.Name == RealtimeProtocol.AskAgentTool && ev.CallId is { } callId:
                 await AskAgentAsync(callId, RealtimeProtocol.AskAgentRequest(ev.Arguments), ct).ConfigureAwait(false);
                 break;

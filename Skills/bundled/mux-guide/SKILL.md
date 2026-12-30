@@ -34,6 +34,7 @@ DOCS.md wins (it ships with the build).
 | Filesystem allowed paths + security mode | `### filesystem` |
 | Telemetry (OTLP + local JSONL sink) | `### telemetry` |
 | Web UI bind address + auth | `### serve` |
+| Voice: `/speech live`, realtime or local backend, voice control | `### speech` |
 | Self-update, `--update`, restart | `## Self-Update & Lifecycle` |
 | Execution sandbox (docker microVM, docker-container/podman/gvisor/kata/bwrap, network allowlist) | `## Execution Sandbox`, `### Docker Sandboxes microVM (docker)` |
 | Daemon triggers (watch/cron/status/bridge/webhook), trigger fields | `## Daemon Triggers`, `### Common Trigger Fields` |
@@ -60,7 +61,35 @@ DOCS.md wins (it ships with the build).
 | Event hooks, outbound + inbound webhooks | `## Event Hooks` |
 | Security recommendations | `## Security Recommendations` |
 
+## Setting up voice (`/speech`) for a user
+
+Voice runs through one of two backends (DOCS.md `### speech`). Help the user pick, then write the `speech` block in
+`Configs/Config.json` (read DOCS.md `### speech` first; keep their other keys):
+
+1. **Ask what they want**: hosted (best fluency, needs an account) or local (private, free, needs a capable machine);
+   whether they will talk over speakers (then `duplex: false` or headphones) and whether to block any commands by voice
+   (`blockedCommands`). Mux never locks voice to one vendor.
+2. **Hosted realtime** (`"backend": "realtime"`): any server that speaks the OpenAI Realtime API. Use an existing
+   `llmProviders` entry (`provider`), or a direct `endpoint` + `apiKeyEnvVar` (+ `headers` for Azure). Examples: OpenAI,
+   Azure OpenAI, xAI, OpenRouter, LiteLLM, or the CLIProxyAPI sidecar with a Codex login. Set `model` to their realtime model.
+3. **Local** (`"backend": "local"`): three parts the user chooses, each any OpenAI-compatible server:
+   speech-to-text (`/audio/transcriptions`), text-to-speech (`/audio/speech`, raw PCM), and a narrator chat model.
+   Check their hardware read-only first (GPU + VRAM, RAM, CPU, OS) and suggest:
+   - **No/small GPU or laptop**: speaches on CPU (faster-whisper small/distil + Kokoro or Piper); narrator = a small
+     hosted model or a small local model. Expect ~2 s replies.
+   - **8-16 GB VRAM**: speaches CUDA (or a whisper server + Kokoro-FastAPI on GPU); narrator = a local small/medium
+     model in llama.cpp/Ollama, or hosted. Leave VRAM for the narrator if it is local.
+   - **Apple Silicon**: local servers with Metal/MLX builds where available.
+   Keep `narratorReasoning: "none"` (thinking adds seconds to every reply). Tune `endOfTurnMs` (lower = snappier) and
+   `vadThreshold` (raise in noisy rooms). Downloading or starting servers is the user's call: ask before doing it.
+4. Tell them: `/speech live` to start (works at the main menu too), `/speech status`, `/speech off`. By voice they can
+   ask what Mux is doing, answer on-screen questions, steer or stop the task, and run any slash command (session-ending
+   ones ask for a spoken yes).
+
 ## What changed since v0.12.1 (headline)
+
+- **Voice: any backend + voice control.** `/speech live` works with any OpenAI Realtime compatible server or a local
+  speech-to-text + narrator + text-to-speech pipeline, and can drive all of Mux by voice. See DOCS.md `### speech`.
 
 - **Mini mode (`/mini`, `--mini`).** A minimal single-agent harness: one short built-in prompt and only shell + file
   tools (no BRAIN/MEMORY, rules, skills, MCP or delegation). See DOCS.md "Mini Mode".

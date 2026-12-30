@@ -8,6 +8,15 @@ namespace MuxSwarm.Engine.Speech;
 /// </summary>
 public sealed class SpeechConfig
 {
+    /// <summary>Voice front end: <c>realtime</c> (default; a realtime speech model over the OpenAI Realtime protocol) or
+    /// <c>local</c> (speech to text + a narrator chat model + text to speech, configured in <see cref="Local"/>).</summary>
+    [JsonPropertyName("backend")]
+    public string Backend { get; set; } = "realtime";
+
+    /// <summary>The local pipeline (used when <see cref="Backend"/> is <c>local</c>).</summary>
+    [JsonPropertyName("local")]
+    public LocalSpeechConfig Local { get; set; } = new();
+
     /// <summary>The mode <c>/speech on</c> starts. <c>live</c> (default) = realtime voice front end + lead agent back end.</summary>
     [JsonPropertyName("mode")]
     public string Mode { get; set; } = "live";
@@ -53,4 +62,74 @@ public sealed class SpeechConfig
     /// speak up without being asked. False: it only speaks when spoken to.</summary>
     [JsonPropertyName("progressUpdates")]
     public bool ProgressUpdates { get; set; } = true;
+}
+
+/// <summary>
+/// <c>speech.local</c>: the local voice pipeline (<c>speech.backend: "local"</c>). Every stage is the user's choice; each
+/// points at an OpenAI-compatible server (local or hosted), so any engine that serves the standard routes works.
+/// </summary>
+public sealed class LocalSpeechConfig
+{
+    /// <summary>Speech to text: base URL of a server with <c>/audio/transcriptions</c> (e.g. <c>http://127.0.0.1:8000/v1</c>).</summary>
+    [JsonPropertyName("sttEndpoint")]
+    public string SttEndpoint { get; set; } = "";
+
+    /// <summary>Model name sent to the speech-to-text server (e.g. <c>whisper-1</c>, <c>Systran/faster-whisper-small</c>).</summary>
+    [JsonPropertyName("sttModel")]
+    public string SttModel { get; set; } = "whisper-1";
+
+    /// <summary>Language hint for speech to text (e.g. <c>en</c>). Empty = the server detects it.</summary>
+    [JsonPropertyName("language")]
+    public string Language { get; set; } = "";
+
+    /// <summary>Text to speech: base URL of a server with <c>/audio/speech</c> returning PCM (e.g. Kokoro-FastAPI, speaches).</summary>
+    [JsonPropertyName("ttsEndpoint")]
+    public string TtsEndpoint { get; set; } = "";
+
+    /// <summary>Model name sent to the text-to-speech server (e.g. <c>kokoro</c>, <c>tts-1</c>).</summary>
+    [JsonPropertyName("ttsModel")]
+    public string TtsModel { get; set; } = "kokoro";
+
+    /// <summary>Voice name for text to speech (e.g. <c>af_heart</c>, <c>alloy</c>). Empty = <c>speech.voice</c>.</summary>
+    [JsonPropertyName("ttsVoice")]
+    public string TtsVoice { get; set; } = "";
+
+    /// <summary>Environment variable with a bearer key for the speech servers. Empty = no key (local servers).</summary>
+    [JsonPropertyName("apiKeyEnvVar")]
+    public string ApiKeyEnvVar { get; set; } = "";
+
+    /// <summary>The narrator: the chat model that talks with the user and drives the voice tools. Empty = the session's
+    /// lead model on the active provider. A small fast model is best (it only talks and routes; the agent does the work).</summary>
+    [JsonPropertyName("narratorModel")]
+    public string NarratorModel { get; set; } = "";
+
+    /// <summary>Optional OpenAI-compatible endpoint for the narrator (e.g. a local llama.cpp or Ollama <c>/v1</c>).
+    /// Empty = the active provider.</summary>
+    [JsonPropertyName("narratorEndpoint")]
+    public string NarratorEndpoint { get; set; } = "";
+
+    /// <summary>Environment variable with the key for <see cref="NarratorEndpoint"/>. Empty = no key.</summary>
+    [JsonPropertyName("narratorApiKeyEnvVar")]
+    public string NarratorApiKeyEnvVar { get; set; } = "";
+
+    /// <summary>Narrator reasoning effort: <c>none</c> (default; fastest replies), <c>low</c>, <c>medium</c>, <c>high</c>, or
+    /// <c>default</c> (send nothing, the model's own default). The narrator only talks and routes, so none is usually right.</summary>
+    [JsonPropertyName("narratorReasoning")]
+    public string NarratorReasoning { get; set; } = "none";
+
+    /// <summary>Silence (ms) that ends the user's turn. Lower = snappier, higher = fewer cut-offs mid-thought.</summary>
+    [JsonPropertyName("endOfTurnMs")]
+    public int EndOfTurnMs { get; set; } = 600;
+
+    /// <summary>Mic speech threshold (normalized RMS). Raise it in a noisy room.</summary>
+    [JsonPropertyName("vadThreshold")]
+    public double VadThreshold { get; set; } = 0.012;
+
+    /// <summary><paramref name="baseUrl"/> + <paramref name="route"/> (a trailing route already present is kept once).</summary>
+    internal static Uri Join(Uri baseUrl, string route)
+    {
+        var s = baseUrl.ToString().TrimEnd('/');
+        if (s.EndsWith("/" + route, StringComparison.OrdinalIgnoreCase)) return new Uri(s);
+        return new Uri(s + "/" + route);
+    }
 }

@@ -161,10 +161,53 @@ internal static class SpeechCommand
     /// </summary>
     internal static async Task<(ISpeechBackend Backend, string Name)> OpenBackendAsync(SpeechConfig cfg, CancellationToken ct)
     {
+        if (string.Equals(cfg.Backend, "local", StringComparison.OrdinalIgnoreCase)) return OpenLocal(cfg);
+        if (!string.IsNullOrWhiteSpace(cfg.Backend) && !string.Equals(cfg.Backend, "realtime", StringComparison.OrdinalIgnoreCase))
+            throw new RealtimeConnectException($"speech.backend '{cfg.Backend}' is not known. Use \"realtime\" or \"local\".");
         var target = await ResolveReadyTargetAsync(cfg, ct).ConfigureAwait(false);
         var rt = await RealtimeSession.ConnectAsync(target, ct).ConfigureAwait(false);
         return (new RealtimeBackend(rt), target.ProviderName);
     }
+
+    /// <summary>Builds the narrator chat client for the local backend; tests replace it.</summary>
+    internal static Func<LocalSpeechConfig, Microsoft.Extensions.AI.IChatClient> NarratorClient = l =>
+    {
+        if (!string.IsNullOrWhiteSpace(l.NarratorEndpoint))
+        {
+            string key = string.IsNullOrWhiteSpace(l.NarratorApiKeyEnvVar) ? "no-key" : Environment.GetEnvironmentVariable(l.NarratorApiKeyEnvVar) ?? "no-key";
+            var client = new OpenAI.OpenAIClient(new System.ClientModel.ApiKeyCredential(key),
+                new OpenAI.OpenAIClientOptions { Endpoint = new Uri(l.NarratorEndpoint.Trim()) });
+            return Microsoft.Extensions.AI.OpenAIClientExtensions.AsIChatClient(client.GetChatClient(NarratorModelOrDefault(l)));
+        }
+        return App.CreateChatClient(NarratorModelOrDefault(l));
+    };
+
+    private static string NarratorModelOrDefault(LocalSpeechConfig l) =>
+        !string.IsNullOrWhiteSpace(l.NarratorModel) ? l.NarratorModel.Trim()
+        : SingleAgentOrchestrator.AgentDef?.Name is { } lead && Common.LoadAgentModels().TryGetValue(lead, out var m) ? m
+        : Common.LoadAgentModels().Values.FirstOrDefault()
+          ?? throw new RealtimeConnectException("speech.local.narratorModel is empty and no agent model is configured.");
+
+    /// <summary>The local pipeline from <c>speech.local</c>: every stage must be set (no hidden fallbacks).</summary>
+    internal static (ISpeechBackend Backend, string Name) OpenLocal(SpeechConfig cfg)
+    {
+        var l = cfg.Local ?? new LocalSpeechConfig();
+        var missing = new List<string>();
+        if (!Uri.TryCreate(l.SttEndpoint.Trim(), UriKind.Absolute, out var stt)) missing.Add("speech.local.sttEndpoint (an /audio/transcriptions server)");
+        if (!Uri.TryCreate(l.TtsEndpoint.Trim(), UriKind.Absolute, out var tts)) missing.Add("speech.local.ttsEndpoint (an /audio/speech server)");
+        if (missing.Count > 0)
+            throw new RealtimeConnectException($"The local voice pipeline needs {string.Join(" and ", missing)}. See DOCS: speech.local.");
+        string? key = string.IsNullOrWhiteSpace(l.ApiKeyEnvVar) ? null : Environment.GetEnvironmentVariable(l.ApiKeyEnvVar);
+        string voice = !string.IsNullOrWhiteSpace(l.TtsVoice) ? l.TtsVoice : !string.IsNullOrWhiteSpace(cfg.Voice) ? cfg.Voice : "af_heart";
+        var backend = new LocalBackend(
+            new EndpointSpeechToText(LocalHttp(stt!), stt!, l.SttModel, key, l.Language),
+            new EndpointTextToSpeech(LocalHttp(tts!), tts!, l.TtsModel, voice, key),
+            NarratorClient(l), l);
+        return (backend, $"local ({stt!.Host}:{stt.Port} + {tts!.Host}:{tts.Port})");
+    }
+
+    private static HttpClient LocalHttp(Uri u) =>
+        new(new SocketsHttpHandler { UseProxy = !u.IsLoopback, PooledConnectionLifetime = TimeSpan.FromMinutes(5) }) { Timeout = TimeSpan.FromSeconds(60) };
 
     /// <summary>Starts the local sidecar; tests replace it.</summary>
     internal static Func<CancellationToken, Task> EnsureSidecar = ct => CliProxyManager.EnsureRunningAsync(ct);
