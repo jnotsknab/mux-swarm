@@ -63,11 +63,13 @@ public sealed class SpeechConfig
     [JsonPropertyName("progressUpdates")]
     public bool ProgressUpdates { get; set; } = true;
 
-    /// <summary>True (default): before a spoken request goes to the agent, the voice asks "Ready to send, or anything to
-    /// add?" so a pause mid-thought never sends half a request. Only requests for the agent (ask_agent) are held; small talk,
-    /// status, stop and answers to on-screen questions are not. False: requests are sent as soon as they are heard.</summary>
+    /// <summary>True: before a spoken request goes to the agent, the voice asks "Ready to send, or anything to add?" so a
+    /// pause mid-thought never sends half a request. Only requests for the agent (ask_agent) are held; small talk, status,
+    /// stop and answers to on-screen questions are not. False (default): requests are sent as soon as they are heard;
+    /// semantic turn detection (<see cref="TurnDetection"/>) already waits through pauses, and anything added later steers
+    /// the running task.</summary>
     [JsonPropertyName("confirmBeforeSend")]
-    public bool ConfirmBeforeSend { get; set; } = true;
+    public bool ConfirmBeforeSend { get; set; }
 
     /// <summary>How the realtime model decides the user finished: <c>semantic</c> (default; judges the words, so a pause
     /// mid-sentence does not end the turn) or <c>server</c> (silence only). Providers without semantic detection get silence.</summary>

@@ -119,7 +119,7 @@ public class LiveSpeechSessionTests
         r.Agent.Answer("list the files", "There are 3 files.");
         var output = r.Server.Expect("conversation.item.create");
         Assert.Contains("\"call_id\":\"c1\"", output);
-        Assert.Contains("There are 3 files.", output);
+        Assert.Contains("There are 3 files.", output);   // the gist of the shaped result
         r.Server.Expect("response.create");
         Assert.False(r.Live.AwaitingAgent);
     }
@@ -300,8 +300,8 @@ public class LiveSpeechSessionTests
     public void AnswerForVoice_CapsLongAnswers()
     {
         var text = LiveSpeechSession.AnswerForVoice(new string('a', 10_000), "ok");
-        Assert.True(text.Length < LiveSpeechSession.MaxAnswerChars + 100);
-        Assert.Contains("full answer is on screen", text);
+        Assert.True(text.Length <= LiveSpeechSession.MaxAnswerChars);
+        Assert.Contains("\"more_on_screen\":true", text);
     }
 
     [Theory]
