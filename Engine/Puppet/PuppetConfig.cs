@@ -12,10 +12,16 @@ public sealed class PuppetConfig
     [JsonPropertyName("consented")]
     public bool Consented { get; set; }
 
-    /// <summary>Which screen area Puppet sees and controls: <c>all</c> (default, the whole virtual desktop),
-    /// <c>primary</c>, or a 1-based monitor number (<c>"2"</c>).</summary>
+    /// <summary>Which screen area Puppet sees and controls: <c>auto</c> (default: the monitor holding the window in front,
+    /// else the cursor's), <c>primary</c>, a 1-based monitor number (<c>"2"</c>), or <c>all</c> (the whole virtual desktop
+    /// in one scaled image).</summary>
     [JsonPropertyName("monitor")]
-    public string Monitor { get; set; } = "all";
+    public string Monitor { get; set; } = "auto";
+
+    /// <summary>After actions that change something, wait up to this many ms for the screen to react before the
+    /// "after" screenshot (0 = no wait).</summary>
+    [JsonPropertyName("settleMs")]
+    public int SettleMs { get; set; } = 500;
 
     /// <summary>Realtime model for <c>/puppet live</c> (must accept image input on the Realtime API).</summary>
     [JsonPropertyName("liveModel")]

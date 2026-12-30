@@ -83,6 +83,18 @@ internal static class PuppetImage
         return maxX < 0 ? null : new ScreenRect(minX, minY, maxX - minX + 1, maxY - minY + 1);
     }
 
+    /// <summary>True when any pixel differs (same rule as <see cref="Changed"/>), stopping at the first one: the cheap
+    /// check for "send this frame?" (no bounding box needed).</summary>
+    public static bool Differs(PuppetPixels? before, PuppetPixels after, int threshold = 24)
+    {
+        if (before is null || before.Width != after.Width || before.Height != after.Height) return true;
+        var a = before.Bgra; var b = after.Bgra;
+        for (int i = 0; i < b.Length; i += 4)
+            if (Math.Abs(a[i] - b[i]) > threshold || Math.Abs(a[i + 1] - b[i + 1]) > threshold || Math.Abs(a[i + 2] - b[i + 2]) > threshold)
+                return true;
+        return false;
+    }
+
     private static void Chunk(Stream s, string type, byte[] data)
     {
         var len = new byte[4];

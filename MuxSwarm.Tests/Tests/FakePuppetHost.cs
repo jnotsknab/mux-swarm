@@ -16,6 +16,15 @@ internal sealed class FakePuppetHost : IPuppetHost
     public long UserIdleMs { get; set; } = long.MaxValue;
     public Func<int, bool> MuxFn { get; set; } = _ => false;
     public int Captures { get; private set; }
+    /// <summary>The frame of every capture, in order (which monitor was looked at).</summary>
+    public List<PuppetFrame> CapturedFrames { get; } = [];
+    /// <summary>The pixels of every capture, in order.</summary>
+    public List<PuppetPixels> CapturedPixels { get; } = [];
+    /// <summary>Bounds per window handle (null/absent = unknown, like a minimized window).</summary>
+    public Dictionary<long, ScreenRect> WindowRects { get; } = [];
+    public (int X, int Y)? CursorAt { get; set; }
+    /// <summary>Called on every capture before painting (e.g. an app that repaints a moment after input).</summary>
+    public Action? OnCapture { get; set; }
     /// <summary>Called on every Perform (e.g. to change the screen or the foreground window like a real app would).</summary>
     public Action<PuppetAction, int, int>? OnPerform { get; set; }
     /// <summary>Paints the synthetic screen for a capture (frame-size BGRA). Default: solid grey, plus any painted boxes.</summary>
@@ -27,6 +36,8 @@ internal sealed class FakePuppetHost : IPuppetHost
     public PuppetPixels Capture(PuppetFrame frame)
     {
         Captures++;
+        lock (CapturedFrames) CapturedFrames.Add(frame);
+        OnCapture?.Invoke();
         int w = frame.FrameWidth, h = frame.FrameHeight;
         var px = new byte[w * h * 4];
         for (int i = 0; i < px.Length; i += 4) { px[i] = 0x80; px[i + 1] = 0x80; px[i + 2] = 0x80; px[i + 3] = 0xFF; }
@@ -38,7 +49,9 @@ internal sealed class FakePuppetHost : IPuppetHost
                         int i = (y * w + x) * 4;
                         px[i] = b; px[i + 1] = g; px[i + 2] = r;
                     }
-        return new PuppetPixels(px, w, h);
+        var shot = new PuppetPixels(px, w, h);
+        lock (CapturedPixels) CapturedPixels.Add(shot);
+        return shot;
     }
 
     public void Perform(PuppetAction action, int sx, int sy, int sx2, int sy2)
@@ -54,5 +67,7 @@ internal sealed class FakePuppetHost : IPuppetHost
     public event Action? StopRequested;
     public void PressStopHotkey() => StopRequested?.Invoke();
     public void ShowBorder(IReadOnlyList<ScreenRect> monitors, bool on) => Borders.Add((monitors.Count, on));
+    public ScreenRect? WindowBounds(long handle) => WindowRects.TryGetValue(handle, out var r) ? r : null;
+    public (int X, int Y)? Cursor() => CursorAt;
     public void Dispose() => Disposed = true;
 }

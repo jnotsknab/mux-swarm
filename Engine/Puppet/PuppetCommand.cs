@@ -136,7 +136,7 @@ internal static class PuppetCommand
     internal static string Status(PuppetConfig cfg)
     {
         if (Session is not { } s) return $"Puppet: off. /puppet lets the agent see and use the desktop (monitor {cfg.Monitor}); /puppet live adds realtime mode.";
-        return $"Puppet: ON, {(IsLive ? "live" : "step")} mode. Area {s.Area.Width}x{s.Area.Height} at ({s.Area.Left},{s.Area.Top}), " +
+        return $"Puppet: ON, {(IsLive ? "live" : "step")} mode. {(s.View.Length > 0 ? s.View + ", area" : "Area")} {s.Area.Width}x{s.Area.Height} at ({s.Area.Left},{s.Area.Top}), " +
                $"screenshots {s.Frame.FrameWidth}x{s.Frame.FrameHeight}, {s.ActionCount} actions. Stop: {cfg.StopHotkey}, Esc (cancels the turn too), or /puppet off.";
     }
 
