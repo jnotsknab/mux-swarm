@@ -208,7 +208,7 @@ public static partial class ServeMode
         catch { /* non-fatal */ }
     }
 
-    private static async Task HandleWebSocket(HttpContext context)
+    internal static async Task HandleWebSocket(HttpContext context)
     {
         if (!context.WebSockets.IsWebSocketRequest)
         {
@@ -230,8 +230,10 @@ public static partial class ServeMode
                 await ws.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None);
             }
 
-            // Read loop
+            // Read loop. A message longer than the buffer arrives in pieces: collect them until EndOfMessage, and decode
+            // only then (a piece can end in the middle of a character).
             var buf = new byte[8192];
+            using var message = new MemoryStream();
             while (ws.State == WebSocketState.Open)
             {
                 var result = await ws.ReceiveAsync(buf, CancellationToken.None);
@@ -241,7 +243,10 @@ public static partial class ServeMode
 
                 if (result.MessageType == WebSocketMessageType.Text)
                 {
-                    var msg = Encoding.UTF8.GetString(buf, 0, result.Count).Trim();
+                    message.Write(buf, 0, result.Count);
+                    if (!result.EndOfMessage) continue;
+                    var msg = Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length).Trim();
+                    message.SetLength(0);
 
                     if (msg == "__CANCEL__")
                     {
