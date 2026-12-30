@@ -78,6 +78,47 @@ All routes are served from the same Kestrel host as the web UI (`ServeMode.cs`).
 | `/api/shutdown` | Shut down the server process | `serve.auth` |
 | `/api/voice/transcribe` | `POST`: transcribe an audio clip with local whisper.cpp (see below) | `serve.auth` |
 | `/api/hook/{id}` | `POST`: inbound webhook, fires the matching daemon trigger | Per-trigger HMAC/bearer (see below) |
+| `/api/threads` | `GET`: running threads + cap; `POST {agent?}`: start a thread; `PATCH /api/threads/{id} {name}`: rename one; `DELETE /api/threads/{id}`: stop one (see below) | `serve.auth` |
+| `?thread=<id>` on `/ws` or any `/api/*` route | Forwarded to that thread's own serve (same path and query, minus `thread` and `token`) | `serve.auth` of this serve, checked before forwarding |
+
+### Threads (`/api/threads`)
+
+A thread is another agent session running at the same time in its own Mux process: a child
+`MuxSwarm --serve <port> --bind 127.0.0.1 --agent-mode` on the same `--cfg`, `--swarmcfg` and workspace. Children
+listen on loopback only; clients reach them through this serve, so the web app (and the desktop shell) keep one
+origin, one token and one public port. Requests without `thread` are unchanged.
+
+- **`GET /api/threads`** -> `200 { "max": 4, "items": [{ "id", "agent", "name", "pid", "startedUtc", "footprintMb" }] }`.
+  `name` is `""` until the thread is renamed. Threads whose process exited on its own drop out of the list.
+- **`POST /api/threads`** with optional `{ "agent": "<name>" }` (default: the current lead agent) starts a child and
+  waits until it answers (`/api/health`), then returns `201 { "thread": {...}, "warning": null | "<text>" }`.
+  `warning` is set when free memory looks too small for another thread (a full Mux process with its own MCP servers;
+  measured from the running threads). Errors: `404` unknown agent, `409` at `serve.threads.max`, `504` the child did not
+  become ready (it is stopped), `500` it could not start. Starts run one at a time, at least 2 s apart.
+- **`PATCH /api/threads/{id}`** with `{ "name": "<text>" }` renames a thread -> `200 { "thread": {...} }`. The name is
+  plain text: control characters and whitespace runs become one space, then it is trimmed; at most 80 characters; `""`
+  clears it (clients show their default, e.g. the first prompt). It is kept by this serve only (never sent to the
+  child) and lasts while the thread runs. Errors: `404` unknown id, `400` no JSON object with a string `name`, or longer
+  than 80 characters.
+- **`DELETE /api/threads/{id}`** ends the thread's session with `/qc` (so it is saved and listed under Sessions), asks the
+  child to exit, then kills its process tree by its own PID if needed. `404` unknown id.
+- **Forwarding:** `/ws?thread=<id>` (WebSocket, both directions) and `/api/...?thread=<id>` (any method, body and headers
+  passed through) go to the child after this serve's `serve.auth` check; `Authorization` and `?token=` are replaced by
+  the child's own token. `/api/threads` (including `PATCH`) and `/api/hook/*` are never forwarded. Unknown id: `404`; child not answering:
+  `502`.
+- **Auth:** with `serve.auth` on, each child gets a random token handed over in a one-shot file readable only by the
+  user (its path is the only thing in the child's environment; the child reads and deletes it at startup). The main
+  token never reaches a child. Without auth, children are as reachable as the main session (loopback only).
+- **Children** never run the daemon, the watchdog or the telemetry dashboard and never host threads themselves. On
+  Windows they are in the serve's kill-on-close job; on every platform they are stopped (whole tree) when the serve exits.
+- Same-second sessions in different threads get distinct folders (`<stamp>`, `<stamp>-2`, ...).
+
+```bash
+curl -X POST -H "Content-Type: application/json" -d '{"agent":"CodeAgent"}' http://127.0.0.1:6723/api/threads
+curl "http://127.0.0.1:6723/api/status?thread=<id>"
+curl -X PATCH -H "Content-Type: application/json" -d '{"name":"Fix the build"}' http://127.0.0.1:6723/api/threads/<id>
+curl -X DELETE http://127.0.0.1:6723/api/threads/<id>
+```
 
 ### `POST /api/voice/transcribe`
 
@@ -117,6 +158,7 @@ Opt-in bearer auth for `/api` and `/ws`, configured in `config.json`:
   `/api/fs` writes.
 - `configExposed` (default off): gates config visibility and the in-browser config editor
   (`/api/config`, `/api/config-files/{which}`).
+- `threads.max` (default 4, `0` = off): most threads running at once (see Threads above).
 
 **Exception:** `/api/hook/{id}` is excluded from the bearer middleware. Inbound webhooks
 authenticate per-trigger instead, via HMAC (`X-Hub-Signature-256`) or a per-trigger bearer
