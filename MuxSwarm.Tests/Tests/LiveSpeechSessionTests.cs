@@ -51,13 +51,14 @@ public class LiveSpeechSessionTests
         public Task Run = Task.CompletedTask;
         private readonly CancellationTokenSource _cts = new(TimeSpan.FromSeconds(30));
 
-        public static async Task<Rig> StartAsync(bool duplex = false)
+        public static async Task<Rig> StartAsync(bool duplex = false, bool confirm = false)
         {
             var r = new Rig { Server = await FakeRealtimeServer.StartAsync() };
             var rt = await RealtimeSession.ConnectAsync(
                 new RealtimeTarget("Fake", RealtimeProtocol.BuildSocketUri(r.Server.Endpoint, "m"), "k", new Dictionary<string, string>()),
                 CancellationToken.None);
-            r.Live = new LiveSpeechSession(new RealtimeBackend(rt), r.Speaker, r.Agent, duplex, n => r.Notices.Enqueue(n));
+            r.Live = new LiveSpeechSession(new RealtimeBackend(rt), r.Speaker, r.Agent, duplex, n => r.Notices.Enqueue(n),
+                options: new SpeechConfig { ConfirmBeforeSend = confirm });
             r.Run = r.Live.RunAsync("CodeAgent", "marin", r._cts.Token);
             r.Server.Expect("session.update");
             return r;

@@ -64,7 +64,7 @@ public class LocalSpeechLiveTests
             new EndpointSpeechToText(new HttpClient(), url, cfg.SttModel, null, cfg.Language), tts,
             SpeechCommand.NarratorClient(cfg), cfg), "local");
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(180));
-        await using var live = new LiveSpeechSession(backend, speaker, agent, duplex: true, n => notices.Enqueue(n));
+        await using var live = new LiveSpeechSession(backend, speaker, agent, duplex: true, n => notices.Enqueue(n), options: new SpeechConfig { ConfirmBeforeSend = false });
         var run = live.RunAsync("CodeAgent", null, cts.Token);
 
         // The question, then silence so the turn ends; fed in 100 ms chunks like a mic.

@@ -63,6 +63,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
     private volatile LiveState _state = LiveState.Connecting;
     private readonly IReadOnlyCollection<string> _blocked;
     private readonly bool _progress;
+    private readonly bool _confirmBeforeSend;
     private CancellationTokenSource? _cts;
 
     public LiveSpeechSession(ISpeechBackend rt, IAudioOut audio, ILiveAgent agent, bool duplex,
@@ -76,6 +77,7 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
         _onState = onState ?? (_ => { });
         _blocked = options?.BlockedCommands ?? [];
         _progress = options?.ProgressUpdates ?? true;
+        _confirmBeforeSend = options?.ConfirmBeforeSend ?? true;
         _agent.Answered += OnAnswered;
         VoiceBridge.Progress += OnProgress;
     }
@@ -105,28 +107,51 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
         return t.Length > 0 && (t[0] is '!' or '/' || char.IsControl(t[0])) ? "Spoken: " + t : t;
     }
 
-    /// <summary>Instructions for the voice model.</summary>
-    internal static string Instructions(string? agentName) =>
+    /// <summary>Instructions for the voice model (also the local narrator's system prompt).</summary>
+    internal static string Instructions(string? agentName, bool confirmBeforeSend = true) =>
         "You are the voice of Mux, an AI agent app, talking with the user out loud. The user may not be able to see the screen " +
         "or use a keyboard, so you are their full interface to Mux. " +
         (agentName is null
             ? "No agent session is open yet; to start one use run_command with /agent (or /agent <name>). "
             : $"The work is done by the Mux agent \"{agentName}\", which has tools, files, the web and memory. ") +
-        "Keep every reply short and natural to hear: one to three sentences, no lists, no markdown, no code, no file paths or URLs " +
-        "read out; summarize instead and say the details are on screen. For any task or question beyond small talk, call ask_agent " +
-        "with the user's full request and say only a few words first (for example \"On it.\"). Never answer such requests yourself " +
-        "or claim you did something. When ask_agent returns, tell the user the gist. Use mux_status when the user asks what is " +
-        "happening. When a question is waiting on screen, read it and its options to the user in plain words and pass their " +
-        "answer to answer_prompt. Use steer to add to the running task and stop to stop it. Use run_command for Mux commands; " +
-        "for one that ends or clears the session, ask the user to confirm out loud first. Messages that start with " +
-        "\"[Mux update\" come from Mux, not the user: mention them briefly only if useful.";
+        Brevity + " " +
+        "For any task or question beyond small talk, call ask_agent with the user's full request. Never answer such requests " +
+        "yourself or claim you did something. " +
+        (confirmBeforeSend
+            ? "Before a request goes to the agent, Mux asks the user to confirm: when ask_agent says it is held, ask \"Ready to send, " +
+              "or anything to add?\" in those few words; if they add something, call ask_agent again with the whole request; when " +
+              "they say send, yes or go, call it with confirmed true and say only \"On it.\" "
+            : "Say only a few words first, for example \"On it.\" ") +
+        "When ask_agent returns, give the gist in a sentence or two and offer more only if there is more worth hearing. " +
+        "Use mux_status when the user asks what is happening or what is on screen. When a question is waiting on screen, read it " +
+        "and its options in plain words and pass the answer to answer_prompt. Use steer to add to the running task and stop to " +
+        "stop it. Use run_command for Mux commands; for one that ends or clears the session, ask the user to confirm out loud " +
+        "first. When a panel is open (mux_status shows it), read the relevant part and move in it with panel_keys. Messages that " +
+        "start with \"[Mux update\" come from Mux, not the user: mention them briefly only if useful. " + MuxGuide;
+
+    /// <summary>How the voice talks: short by default, longer only on request.</summary>
+    internal const string Brevity =
+        "Talk like a person on a call: one or two short sentences by default, never more than three unless the user asks for " +
+        "detail. No lists, markdown, code, file paths, URLs, ids or numbers longer than a few digits read out: summarize, and " +
+        "say the details are on screen. Do not repeat what the user said, do not narrate what you are about to do, and skip " +
+        "filler like \"Great question\" or \"Sure thing\".";
+
+    /// <summary>What the voice needs to know about Mux to help (kept short; /help and the agent know the rest).</summary>
+    internal const string MuxGuide =
+        "About Mux: it is a terminal app where AI agents work for the user. A session is a conversation with an agent: /agent " +
+        "starts one (/agent <name> picks the agent, e.g. CodeAgent), /swarm and /teams run several agents. Earlier sessions: " +
+        "/resume opens a list to continue one, /history browses and reads them. /setmodel changes an agent's model, /settings " +
+        "opens settings, /status shows the setup, /help lists every command, /plan toggles plan mode (the agent shows a plan " +
+        "to approve first), /compact shrinks a long conversation, /clear starts the conversation over, /qc leaves the session. " +
+        "/speech off turns voice off; /speech model picks the voice model; /speech dictate types by voice with no spoken " +
+        "replies. The agent itself can explain anything else about Mux: ask it with ask_agent.";
 
     /// <summary>Send the session setup and pump server events until the socket closes or <paramref name="ct"/> fires.</summary>
     public async Task RunAsync(string? agentName, string? voice, CancellationToken ct)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _cts = linked;
-        await _rt.StartAsync(Instructions(agentName), voice, ct).ConfigureAwait(false);
+        await _rt.StartAsync(Instructions(agentName, _confirmBeforeSend), voice, ct).ConfigureAwait(false);
         var sender = Task.Run(() => PumpUpAsync(linked.Token), CancellationToken.None);
         SetState(LiveState.Listening);
         try
@@ -199,6 +224,17 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
                 break;
 
             case SpeechEventKind.ToolCall when ev.Name == RealtimeProtocol.AskAgentTool && ev.CallId is { } callId:
+                if (_confirmBeforeSend && RealtimeProtocol.Arg(ev.Arguments, "confirmed") != "true")
+                {
+                    // Held: the user may have paused mid-thought. The voice asks; the next call carries the whole request.
+                    var held = AsSpokenGoal(RealtimeProtocol.AskAgentRequest(ev.Arguments));
+                    await ReplyAsync(callId, held.Length == 0 ? "The request was empty. Ask the user what they want."
+                        : $"Held for confirmation, not sent yet. Ask the user: \"Ready to send, or anything to add?\" If they add something, " +
+                          $"call ask_agent again with the complete request; when they say send, call it with confirmed true. Held request: {held}",
+                        ct).ConfigureAwait(false);
+                    _notice($"[speech] ready to send? {held}");
+                    break;
+                }
                 await AskAgentAsync(callId, RealtimeProtocol.AskAgentRequest(ev.Arguments), ct).ConfigureAwait(false);
                 break;
 
@@ -232,6 +268,13 @@ internal sealed class LiveSpeechSession : IAsyncDisposable
             }
             case RealtimeProtocol.StopTool:
                 return VoiceBridge.StopTurn();
+            case RealtimeProtocol.PanelTool:
+            {
+                var keys = RealtimeProtocol.Arg(args, "keys");
+                var result = VoiceBridge.PanelKeys(keys);
+                if (result.StartsWith("Pressed", StringComparison.Ordinal)) _notice($"[speech] panel keys: {keys}");
+                return result;
+            }
             case RealtimeProtocol.CommandTool:
             {
                 var line = RealtimeProtocol.Arg(args, "command");

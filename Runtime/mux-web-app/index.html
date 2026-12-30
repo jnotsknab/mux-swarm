@@ -3001,7 +3001,7 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
   // localhost or https) -> hidden mic with a tooltip saying why.
   const _hostVoice = () => (window.muxHost && window.muxHost.voice && Array.isArray(window.muxHost.capabilities)
     && window.muxHost.capabilities.indexOf('voice') >= 0) ? window.muxHost.voice : null;
-  const _canRecord = () => !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+  const _canRecord = () => !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (window.MediaRecorder || window.AudioWorkletNode));
   function voiceMode() { return _hostVoice() ? 'host' : recognition ? 'speech' : _canRecord() ? 'server' : ''; }
   // Whisper prints non-speech annotations ([BLANK_AUDIO], (air whooshing), [MUSIC]) as whole lines.
   function cleanTranscript(text) {
@@ -3070,6 +3070,172 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
     }
   }
 
+  // Live dictation (server and desktop capture): mic -> AudioWorklet -> a small energy voice detector. Each phrase
+  // (ended by a short pause, or cut at 15 s of speech) is sent as a 16 kHz WAV to /api/voice/transcribe and its text
+  // is added to the composer at once, in order; the mic stays on until it is clicked again. Never auto-sent.
+  const DICT_RATE = 16000;
+  const DICTATE_WORKLET = `class MuxDictateCapture extends AudioWorkletProcessor {
+    process(inputs) { const ch = inputs[0] && inputs[0][0]; if (ch) this.port.postMessage(ch.slice(0)); return true; }
+  }
+  registerProcessor('mux-dictate-capture', MuxDictateCapture);`;
+  const _canStream = () => !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia
+    && window.AudioContext && window.AudioWorkletNode);
+  // Splits a stream of mono samples at pauses. 20 ms windows; speech starts after startMs above the threshold
+  // (max(minRms, 3x the adaptive noise floor)) and ends after endMs below it; preMs of audio before the start is kept.
+  function makePhraseSegmenter(rate, onPhrase, opt) {
+    // minRms is low on purpose: native desktop capture has no automatic gain, and normal speech into a desk mic can
+    // sit near 0.002-0.005 RMS; the adaptive floor (3x the room noise) keeps background hiss out.
+    const o = Object.assign({ startMs: 100, endMs: 700, maxMs: 15000, preMs: 300, minRms: 0.0015, settleMs: 300 }, opt || {});
+    const win = Math.max(1, Math.round(rate * 0.02)), preMax = Math.round(rate * o.preMs / 1000);
+    let floor = 0.0005, inSpeech = false, loudMs = 0, quietMs = 0, speechMs = 0;
+    let acc = new Float32Array(win), accN = 0, pre = [], preN = 0, cur = [];
+    function emit() {
+      let n = 0; for (const a of cur) n += a.length;
+      const out = new Float32Array(n); let k = 0;
+      for (const a of cur) { out.set(a, k); k += a.length; }
+      cur = []; inSpeech = false; loudMs = quietMs = speechMs = 0;
+      if (n) onPhrase(out);
+    }
+    let elapsed = 0;
+    function windowDone(w) {
+      if ((elapsed += 20) <= o.settleMs) return;   // the mic's start-up click is not speech
+      let s = 0; for (let i = 0; i < w.length; i++) s += w[i] * w[i];
+      const rms = Math.sqrt(s / w.length), loud = rms > Math.max(o.minRms, floor * 3);
+      if (!inSpeech) {
+        pre.push(w); preN += w.length;
+        while (pre.length > 1 && preN - pre[0].length >= preMax) preN -= pre.shift().length;
+        if (loud) {
+          loudMs += 20;
+          if (loudMs >= o.startMs) { inSpeech = true; cur = pre; pre = []; preN = 0; quietMs = 0; speechMs = loudMs; }
+        } else { loudMs = 0; floor = floor * 0.95 + rms * 0.05; }
+        return;
+      }
+      cur.push(w); speechMs += 20;
+      if (loud) quietMs = 0; else if ((quietMs += 20) >= o.endMs) { emit(); return; }
+      if (speechMs >= o.maxMs) emit();
+    }
+    return {
+      push(frame) {
+        for (let i = 0; i < frame.length; i++) {
+          acc[accN++] = frame[i];
+          if (accN === win) { windowDone(acc); acc = new Float32Array(win); accN = 0; }
+        }
+      },
+      flush() { if (inSpeech) emit(); },
+    };
+  }
+  // Mono float samples at `rate` -> 16 kHz 16-bit PCM WAV (box-filter downsampling). Quiet phrases (native desktop
+  // capture has no automatic gain) are raised to a normal level, up to 20x, so the transcriber does not drop them.
+  function phraseWav(samples, rate) {
+    let peak = 0; for (let i = 0; i < samples.length; i++) { const a = Math.abs(samples[i]); if (a > peak) peak = a; }
+    const gain = peak > 0 ? Math.min(20, Math.max(1, 0.5 / peak)) : 1;
+    const step = rate / DICT_RATE, n = Math.floor(samples.length / step);
+    const buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+    const tag = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    tag(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); tag(8, 'WAVE'); tag(12, 'fmt '); v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, DICT_RATE, true); v.setUint32(28, DICT_RATE * 2, true);
+    v.setUint16(32, 2, true); v.setUint16(34, 16, true); tag(36, 'data'); v.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) {
+      const a = Math.floor(i * step), e = Math.max(a + 1, Math.floor((i + 1) * step));
+      let s = 0, c = 0; for (let j = a; j < e && j < samples.length; j++) { s += samples[j]; c++; }
+      s = Math.max(-1, Math.min(1, c ? s / c * gain : 0));
+      v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+    }
+    return new Blob([buf], { type: 'audio/wav' });
+  }
+  async function transcribeClip(blob) {
+    for (let attempt = 0; ; attempt++) {
+      const r = await fetch(_apiUrl('/api/voice/transcribe'), { method: 'POST', headers: { 'Content-Type': (blob.type || 'audio/wav').split(';')[0] }, body: blob });
+      if (r.ok) return (await r.json()).text || '';
+      if (r.status === 429 && attempt < 5) { await new Promise(res => setTimeout(res, 300)); continue; }   // another clip is running
+      let why = '';
+      try { why = (await r.json()).error || ''; } catch (_) {}
+      throw new Error(r.status === 429 ? 'busy, try again' : (why || ('transcribe failed (' + r.status + ')')));
+    }
+  }
+  // 16-bit PCM WAV bytes (the desktop shell's 16 kHz captures) -> mono float samples and their rate.
+  function wavSamples(buf) {
+    if (ArrayBuffer.isView(buf)) buf = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+    else if (Array.isArray(buf)) buf = new Uint8Array(buf).buffer;
+    if (!(buf instanceof ArrayBuffer)) return { samples: new Float32Array(0), rate: DICT_RATE };
+    const v = new DataView(buf);
+    if (buf.byteLength < 44 || v.getUint32(0, false) !== 0x52494646) return { samples: new Float32Array(0), rate: DICT_RATE };
+    const rate = v.getUint32(24, true), ch = v.getUint16(22, true) || 1;
+    const n = Math.floor((buf.byteLength - 44) / 2 / ch), out = new Float32Array(n);
+    for (let i = 0; i < n; i++) out[i] = v.getInt16(44 + i * 2 * ch, true) / 32768;
+    return { samples: out, rate };
+  }
+  let _dict = null;
+  function dictPhrase(st, rate) {
+    return (samples) => {
+      st.chain = st.chain.then(async () => {
+        st.pending++; micBtn.classList.add('transcribing');
+        try { if (appendTranscript(await transcribeClip(phraseWav(samples, rate)))) st.got = true; }
+        catch (e) { if (!st.failed) { st.failed = true; showToast('Voice: ' + (e && e.message ? e.message : e), 'error'); } }
+        finally { if (--st.pending === 0) micBtn.classList.remove('transcribing'); }
+      });
+    };
+  }
+  // Desktop shell with native capture: poll the audio captured so far and cut phrases the same way, while the
+  // shell keeps recording (pages on a plain-http address cannot open the mic in the page itself).
+  async function startHostDictation(hv) {
+    const st = { host: hv, chain: Promise.resolve(), pending: 0, got: false, failed: false, timer: 0 };
+    await hv.start();
+    st.seg = makePhraseSegmenter(DICT_RATE, dictPhrase(st, DICT_RATE));
+    const poll = async () => {
+      if (_dict !== st) return;
+      try {
+        const buf = await hv.take();
+        if (_dict !== st) return;
+        if (buf) st.seg.push(wavSamples(buf).samples);
+      } catch (_) { /* a missed poll only delays text; stop reports real errors */ }
+      if (_dict === st) st.timer = setTimeout(poll, 200);
+    };
+    _dict = st; isRecording = true;
+    micBtn.classList.add('recording');
+    st.timer = setTimeout(poll, 200);
+  }
+  async function startDictation() {
+    const st = { stream: null, ctx: null, chain: Promise.resolve(), pending: 0, got: false, failed: false };
+    try {
+      st.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+      st.ctx = new AudioContext();
+      const url = URL.createObjectURL(new Blob([DICTATE_WORKLET], { type: 'application/javascript' }));
+      await st.ctx.audioWorklet.addModule(url); URL.revokeObjectURL(url);
+      const src = st.ctx.createMediaStreamSource(st.stream);
+      const node = new AudioWorkletNode(st.ctx, 'mux-dictate-capture');
+      const sink = st.ctx.createGain(); sink.gain.value = 0;   // keeps the node pulled without playing the mic back
+      src.connect(node); node.connect(sink); sink.connect(st.ctx.destination);
+      st.seg = makePhraseSegmenter(st.ctx.sampleRate, dictPhrase(st, st.ctx.sampleRate));
+      node.port.onmessage = (e) => { if (_dict === st) st.seg.push(e.data); };
+    } catch (e) {
+      try { st.stream && st.stream.getTracks().forEach(t => t.stop()); } catch (_) {}
+      try { st.ctx && st.ctx.close(); } catch (_) {}
+      throw e;
+    }
+    _dict = st; isRecording = true;
+    micBtn.classList.add('recording');
+  }
+  async function stopDictation() {
+    const st = _dict; if (!st) return;
+    _dict = null; isRecording = false;
+    micBtn.classList.remove('recording');
+    if (st.host) {
+      clearTimeout(st.timer);
+      try {   // the last bit of audio since the final poll
+        const wav = await st.host.stopRaw();
+        if (wav) st.seg.push(wavSamples(wav).samples);
+      } catch (_) {}
+    }
+    st.seg.flush();   // the phrase still being spoken when the mic was turned off
+    if (st.stream) try { st.stream.getTracks().forEach(t => t.stop()); } catch (_) {}
+    if (st.ctx) try { await st.ctx.close(); } catch (_) {}
+    await st.chain;
+    if (!st.got && !st.failed) showToast('Voice: no speech detected', 'error');
+    input.focus();
+  }
+  let _streamUnavailable = false;   // the in-page mic was refused here (e.g. a desktop webview): use native capture
+
     micBtn.addEventListener('click', async () => {
     const mode = voiceMode();
     if (mode === 'speech') {
@@ -3078,7 +3244,32 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
       return;
     }
     if (!mode || _voiceBusy) return;
-    // Host / server capture: click to record, click again to transcribe. Text is appended to
+    if (_dict) { _voiceBusy = true; try { await stopDictation(); } finally { _voiceBusy = false; } return; }
+    // Live dictation first (phrases appear while you talk): the desktop shell's native capture when it can hand
+    // over audio while recording (take), else the in-page mic. Older shells record until the second click.
+    const hv = _hostVoice();
+    if (!isRecording && hv && typeof hv.take === 'function' && typeof hv.stopRaw === 'function') {
+      try { _voiceBusy = true; await startHostDictation(hv); }
+      catch (e) { showToast('Voice: ' + (e && e.message ? e.message : e), 'error'); }
+      finally { _voiceBusy = false; }
+      return;
+    }
+    if (!isRecording && _canStream() && !_streamUnavailable) {
+      try { _voiceBusy = true; await startDictation(); return; }
+      catch (e) {
+        // In the browser a refused mic is final; anything else (e.g. a browser that cannot mix the mic's sample rate
+        // into an AudioContext) falls back to record-then-transcribe where that path exists. A desktop shell always
+        // falls back to its native capture, even when its webview refuses the in-page mic.
+        const denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
+        if (mode !== 'host' && (denied || !window.MediaRecorder)) {
+          showToast('Voice: ' + (e && e.message ? e.message : e), 'error');
+          return;
+        }
+        _streamUnavailable = true;
+      }
+      finally { _voiceBusy = false; }
+    }
+    // Native / recorder capture: click to record, click again to transcribe. Text is appended to
     // the composer (never auto-sent).
     try {
       if (!isRecording) {
