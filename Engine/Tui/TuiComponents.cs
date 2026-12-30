@@ -959,9 +959,9 @@ internal static class TuiComponents
         if (Share.ShareHost.FooterLabel is { } shareChip)
             segs.Add(new("share", $"[{Err}]\u25cf {Esc(shareChip)}[/]"));
 
-        // Puppet (computer use) armed: never degraded away - the user must always see that Mux can drive the desktop.
+        // Puppet (computer use) on: never degraded away - the user must always see that Mux can drive the desktop.
         if (Puppet.PuppetCommand.IsActive)
-            segs.Add(new("puppet", $"[{Warn} bold]\u25c9 PUPPET[/]"));
+            segs.Add(new("puppet", Puppet.PuppetCommand.IsLive ? $"[{Warn} bold]\u25c9 PUPPET LIVE[/]" : $"[{Warn} bold]\u25c9 PUPPET[/]"));
 
         // Orchestration-mode chip: surfaces the active multi-agent mode set by the App loop
         // (ServeMode.ActiveMode) - "swarm" (sequential orchestrator) or "pswarm" (parallel

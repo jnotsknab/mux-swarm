@@ -27,9 +27,6 @@ internal interface IPuppetHost : IDisposable
     /// <summary>The focused (foreground) top-level window (Handle 0 when none).</summary>
     PuppetWindow Foreground();
 
-    /// <summary>True when the keyboard focus is a password field (where the OS tells us).</summary>
-    bool FocusIsPassword();
-
     /// <summary>True for a process id that is Mux itself or the terminal/app it runs in (its window counts as Mux's).</summary>
     bool IsMuxProcess(int pid);
 

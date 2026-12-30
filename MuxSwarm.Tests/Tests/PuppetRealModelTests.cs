@@ -42,7 +42,7 @@ public sealed class PuppetRealModelTests
     private static bool Pressed(FakePuppetHost h) { lock (h.Boxes) return h.Boxes.Count == 1 && h.Boxes[0].B == 200; }
 
     private static PuppetSession Session(FakePuppetHost host) =>
-        new(host, new PuppetConfig { MaxEdge = 1280 }, new PuppetGate("risky", 120, () => [], _ => false), _ => true,
+        new(host, new PuppetConfig { MaxEdge = 1280 }, new PuppetGate(120, () => [], _ => false),
             Path.Combine(Path.GetTempPath(), "mux-puppet-e2e-actions.jsonl"));
 
     [Fact]
@@ -60,7 +60,7 @@ public sealed class PuppetRealModelTests
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var text = new StringBuilder();
         await foreach (var u in client.GetStreamingResponseAsync(
-            [new ChatMessage(ChatRole.System, "You operate a computer with the puppet tools." + PuppetTools.Preamble),
+            [new ChatMessage(ChatRole.System, "You operate a computer with the puppet tools. " + PuppetTools.Guidance),
              new ChatMessage(ChatRole.User, "Take a screenshot, then press the big green button on the screen. Reply PRESSED when the button turned blue.")],
             new ChatOptions { Tools = [.. tools], MaxOutputTokens = 800 }))
             text.Append(u.Text);

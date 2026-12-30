@@ -3,16 +3,12 @@
 namespace MuxSwarm.Engine.Puppet;
 
 /// <summary>
-/// Puppet (computer use, <c>/puppet</c>), config block <c>puppet</c>. Off unless <see cref="Enabled"/>: Mux sees the
-/// whole desktop (or one monitor) and operates the real mouse and keyboard. Absent = off.
+/// Puppet (computer use, <c>/puppet</c>), config block <c>puppet</c>: settings for when the user toggles it on (Mux sees
+/// the whole desktop, or one monitor, and operates the real mouse and keyboard). The toggle itself is the opt-in.
 /// </summary>
 public sealed class PuppetConfig
 {
-    /// <summary>Master switch. False (default): no puppet tools, <c>/puppet</c> refuses.</summary>
-    [JsonPropertyName("enabled")]
-    public bool Enabled { get; set; }
-
-    /// <summary>Set once the user accepted the first-use notice (Mux sees and controls the desktop).</summary>
+    /// <summary>Set once the user accepted the first-use notice (Mux sees and controls the desktop); never asked again.</summary>
     [JsonPropertyName("consented")]
     public bool Consented { get; set; }
 
@@ -20,10 +16,6 @@ public sealed class PuppetConfig
     /// <c>primary</c>, or a 1-based monitor number (<c>"2"</c>).</summary>
     [JsonPropertyName("monitor")]
     public string Monitor { get; set; } = "all";
-
-    /// <summary>Which actions ask first: <c>risky</c> (default), <c>all</c>, or <c>none</c>.</summary>
-    [JsonPropertyName("approval")]
-    public string Approval { get; set; } = "risky";
 
     /// <summary>Realtime model for <c>/puppet live</c> (must accept image input on the Realtime API).</summary>
     [JsonPropertyName("liveModel")]

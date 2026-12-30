@@ -4,7 +4,7 @@ using MuxSwarm.Engine.Puppet;
 
 namespace MuxSwarm.Tests.Tests;
 
-/// <summary>Puppet core against a fake host: coordinate mapping, the safety gate, user-input-wins, stop, and the log.</summary>
+/// <summary>Puppet core against a fake host: coordinate mapping, the refusal gate (no approvals), user-input-wins, stop, and the log.</summary>
 public sealed class PuppetCoreTests : IDisposable
 {
     private readonly string _log = Path.Combine(Path.GetTempPath(), "mux-puppet-log-" + Guid.NewGuid().ToString("N") + ".jsonl");
@@ -14,12 +14,11 @@ public sealed class PuppetCoreTests : IDisposable
     private static PuppetAction Key(string k) => new(PuppetActionKind.Keypress) { Keys = k };
     private static PuppetAction Type(string t) => new(PuppetActionKind.Type) { Text = t };
 
-    private PuppetSession Session(FakePuppetHost host, string policy = "risky", Func<string, bool>? ask = null,
-        int perMinute = 120, string monitor = "all", Func<int, bool>? isMux = null, string[]? secrets = null)
+    private PuppetSession Session(FakePuppetHost host, int perMinute = 120, string monitor = "all", Func<int, bool>? isMux = null, string[]? secrets = null)
     {
-        var cfg = new PuppetConfig { Approval = policy, MaxActionsPerMinute = perMinute, Monitor = monitor, MaxEdge = 1280 };
-        var gate = new PuppetGate(policy, perMinute, () => secrets ?? [], isMux ?? (_ => false));
-        return new PuppetSession(host, cfg, gate, ask ?? (_ => true), _log) { Sleep = _ => { } };
+        var cfg = new PuppetConfig { MaxActionsPerMinute = perMinute, Monitor = monitor, MaxEdge = 1280 };
+        var gate = new PuppetGate(perMinute, () => secrets ?? [], isMux ?? (_ => false));
+        return new PuppetSession(host, cfg, gate, _log) { Sleep = _ => { } };
     }
 
     // ---- frame mapping ----
@@ -65,60 +64,36 @@ public sealed class PuppetCoreTests : IDisposable
 
     // ---- gate ----
 
-    [Theory]
-    [InlineData("enter", true)]
-    [InlineData("ctrl+enter", true)]
-    [InlineData("Enter+Ctrl", false)]       // main key must be last
-    [InlineData("alt + F4", true)]
-    [InlineData("shift+ctrl+w", true)]      // modifier order does not matter
-    [InlineData("ctrl+shift+w", true)]
-    [InlineData("control+w", true)]
-    [InlineData("cmd+q", false)]            // win+q is not a quit combo
-    [InlineData("delete", true)]
-    [InlineData("ctrl+s", false)]
-    [InlineData("tab", false)]
-    [InlineData("", false)]
-    public void IsRiskyKey_Combos(string keys, bool risky)
-        => Assert.Equal(risky, PuppetGate.IsRiskyKey(keys));
-
     [Fact]
-    public void Risky_AsksForSubmitDeleteDragPasswordMuxAndRiskyReasons_AllowsPlainClicks()
+    public void Gate_NoApprovals_RiskyLookingActionsAreAllowed_RefusalsStillApply()
     {
         var host = new FakePuppetHost();
-        var gate = new PuppetGate("risky", 0, () => [], pid => pid == 42);
+        var gate = new PuppetGate(0, () => ["sk-secret-value-123"], _ => false);
         var f = PuppetFrame.For(host.Screens[0], 1280);
-        Assert.Equal(PuppetVerdict.Allow, gate.Check(Click(100, 100), f, host, 0).Verdict);
-        Assert.Equal(PuppetVerdict.Allow, gate.Check(Type("hello"), f, host, 0).Verdict);
-        Assert.Equal(PuppetVerdict.Ask, gate.Check(Key("enter"), f, host, 0).Verdict);
-        Assert.Equal(PuppetVerdict.Ask, gate.Check(Type("line\n"), f, host, 0).Verdict);
-        Assert.Equal(PuppetVerdict.Ask, gate.Check(new PuppetAction(PuppetActionKind.Drag) { X = 1, Y = 1, X2 = 5, Y2 = 5 }, f, host, 0).Verdict);
-        Assert.Contains("send", gate.Check(Click(10, 10, "Send the email"), f, host, 0).Why);
-        Assert.Equal(PuppetVerdict.Allow, gate.Check(Click(10, 10, "open the settings"), f, host, 0).Verdict);
-
-        host.Password = true;
-        Assert.Contains("password", gate.Check(Type("x"), f, host, 0).Why);
-        host.Password = false;
-
-        host.Front = new PuppetWindow(9, 42, "Mux");
-        Assert.Contains("Mux's own window", gate.Check(Type("x"), f, host, 0).Why);
-        host.Front = new PuppetWindow(1, 7, "Notepad");
-        host.ProcessAtFn = (x, y) => x < 500 ? 42 : 7;
-        Assert.Contains("clicks in Mux", gate.Check(Click(10, 10), f, host, 0).Why);
-        Assert.Equal(PuppetVerdict.Allow, gate.Check(Click(1000, 10), f, host, 0).Verdict);
+        Assert.Null(gate.Refusal(Key("enter"), f, host, 0));
+        Assert.Null(gate.Refusal(Key("alt+f4"), f, host, 0));
+        Assert.Null(gate.Refusal(Type("line\n"), f, host, 0));
+        Assert.Null(gate.Refusal(new PuppetAction(PuppetActionKind.Drag) { X = 1, Y = 1, X2 = 5, Y2 = 5 }, f, host, 0));
+        Assert.Null(gate.Refusal(Click(10, 10, "Send the email"), f, host, 0));
+        Assert.Contains("outside", gate.Refusal(Click(5000, 1), f, host, 0));
+        Assert.Contains("secret", gate.Refusal(Type("my key is sk-secret-value-123"), f, host, 0));
     }
 
     [Fact]
-    public void Policies_AllAsksEverything_NoneAsksNothing_RefusalsAlwaysApply()
+    public void Gate_MuxOwnWindow_IsRefused_OtherWindowsAreNot()
     {
         var host = new FakePuppetHost();
+        var gate = new PuppetGate(0, () => [], pid => pid == 42);
         var f = PuppetFrame.For(host.Screens[0], 1280);
-        var all = new PuppetGate("all", 0, () => [], _ => false);
-        var none = new PuppetGate("none", 0, () => ["sk-secret-value-123"], _ => false);
-        Assert.Equal(PuppetVerdict.Ask, all.Check(Click(1, 1), f, host, 0).Verdict);
-        Assert.Equal(PuppetVerdict.Allow, none.Check(Key("enter"), f, host, 0).Verdict);
-        Assert.Equal(PuppetVerdict.Refuse, none.Check(Click(5000, 1), f, host, 0).Verdict);
-        Assert.Equal(PuppetVerdict.Refuse, none.Check(Type("my key is sk-secret-value-123"), f, host, 0).Verdict);
-        Assert.Equal("risky", new PuppetGate("bogus", 0, () => [], _ => false).Policy);
+        host.Front = new PuppetWindow(9, 42, "Mux");
+        Assert.Contains("can't act on Mux's own window", gate.Refusal(Type("x"), f, host, 0));
+        Assert.Contains("can't act on Mux's own window", gate.Refusal(Key("enter"), f, host, 0));
+        host.Front = new PuppetWindow(1, 7, "Notepad");
+        Assert.Null(gate.Refusal(Type("x"), f, host, 0));
+        host.ProcessAtFn = (x, y) => x < 500 ? 42 : 7;
+        Assert.Contains("can't act on Mux's own window", gate.Refusal(Click(10, 10), f, host, 0));
+        Assert.Contains("can't act on Mux's own window", gate.Refusal(new PuppetAction(PuppetActionKind.Drag) { X = 600, Y = 1, X2 = 10, Y2 = 1 }, f, host, 0));
+        Assert.Null(gate.Refusal(Click(1000, 10), f, host, 0));
     }
 
     [Fact]
@@ -126,11 +101,11 @@ public sealed class PuppetCoreTests : IDisposable
     {
         var host = new FakePuppetHost();
         var f = PuppetFrame.For(host.Screens[0], 1280);
-        var g = new PuppetGate("none", 3, () => [], _ => false);
-        for (int i = 0; i < 3; i++) Assert.Equal(PuppetVerdict.Allow, g.Check(Click(1, 1), f, host, i * 10).Verdict);
-        Assert.Contains("rate limit", g.Check(Click(1, 1), f, host, 100).Why);
-        Assert.Equal(PuppetVerdict.Allow, g.Check(Click(1, 1), f, host, 60_001).Verdict);
-        Assert.Equal(PuppetVerdict.Allow, g.Check(new PuppetAction(PuppetActionKind.Wait) { Amount = 1 }, f, host, 100).Verdict);
+        var g = new PuppetGate(3, () => [], _ => false);
+        for (int i = 0; i < 3; i++) Assert.Null(g.Refusal(Click(1, 1), f, host, i * 10));
+        Assert.Contains("rate limit", g.Refusal(Click(1, 1), f, host, 100));
+        Assert.Null(g.Refusal(Click(1, 1), f, host, 60_001));
+        Assert.Null(g.Refusal(new PuppetAction(PuppetActionKind.Wait) { Amount = 1 }, f, host, 100));
     }
 
     // ---- session ----
@@ -162,22 +137,15 @@ public sealed class PuppetCoreTests : IDisposable
     }
 
     [Fact]
-    public void Act_RiskyAsks_DeclineDoesNothing_ApproveRuns()
+    public void Act_MuxOwnWindow_IsAToolError_NothingRuns()
     {
-        var host = new FakePuppetHost();
-        var asked = new List<string>();
-        bool answer = false;
-        using var s = Session(host, ask: q => { asked.Add(q); return answer; });
-        var r = s.Act(Key("enter"));
+        var host = new FakePuppetHost { Front = new PuppetWindow(9, 42, "Mux") };
+        using var s = Session(host, isMux: pid => pid == 42);
+        var r = s.Act(Type("hello"));
         Assert.False(r.Done);
-        Assert.Contains("declined", r.Message);
+        Assert.Contains("Refused: can't act on Mux's own window", r.Message);
         Assert.Empty(host.Performed);
-        answer = true;
-        Assert.True(s.Act(Key("enter")).Done);
-        Assert.Single(host.Performed);
-        Assert.Equal(2, asked.Count);
-        Assert.Contains("presses enter", asked[0]);
-        Assert.Contains("\"approved\"", File.ReadAllText(_log));
+        Assert.Contains("\"refused\"", File.ReadAllText(_log));
     }
 
     [Fact]
@@ -332,17 +300,19 @@ public sealed class PuppetCoreTests : IDisposable
     }
 
     [Fact]
-    public void Config_AbsentBlock_IsOffWithSafeDefaults()
+    public void Config_AbsentBlock_HasSafeDefaults_AndNoApprovalOrEnabledKeys()
     {
         var c = JsonSerializer.Deserialize<AppConfig>("{}")!.Puppet;
-        Assert.False(c.Enabled);
         Assert.False(c.Consented);
         Assert.Equal("all", c.Monitor);
-        Assert.Equal("risky", c.Approval);
         Assert.Equal("gpt-realtime-2.1", c.LiveModel);
         Assert.Equal(1280, c.MaxEdge);
         Assert.Equal(120, c.MaxActionsPerMinute);
         Assert.Equal("ctrl+alt+end", c.StopHotkey);
+        // Old configs keep loading: the removed keys are simply ignored.
+        Assert.True(JsonSerializer.Deserialize<AppConfig>("""{"puppet":{"enabled":true,"approval":"all","consented":true}}""")!.Puppet.Consented);
+        Assert.Null(typeof(PuppetConfig).GetProperty("Approval"));
+        Assert.Null(typeof(PuppetConfig).GetProperty("Enabled"));
     }
 
     [Fact]

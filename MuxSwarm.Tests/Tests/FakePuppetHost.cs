@@ -13,7 +13,6 @@ internal sealed class FakePuppetHost : IPuppetHost
     public List<(int Count, bool On)> Borders { get; } = [];
     public Func<int, int, int> ProcessAtFn { get; set; } = (_, _) => 0;
     public PuppetWindow Front { get; set; } = new(1, 100, "Notepad");
-    public bool Password { get; set; }
     public long UserIdleMs { get; set; } = long.MaxValue;
     public Func<int, bool> MuxFn { get; set; } = _ => false;
     public int Captures { get; private set; }
@@ -50,7 +49,6 @@ internal sealed class FakePuppetHost : IPuppetHost
 
     public int ProcessAt(int sx, int sy) => ProcessAtFn(sx, sy);
     public PuppetWindow Foreground() => Front;
-    public bool FocusIsPassword() => Password;
     public bool IsMuxProcess(int pid) => MuxFn(pid);
     public long MsSinceUserInput() => UserIdleMs;
     public event Action? StopRequested;
