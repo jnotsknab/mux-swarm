@@ -111,10 +111,10 @@ public class LiveSpeechSessionTests
 
         r.Agent.Answer("some other typed goal", "not this one");   // a different turn does not answer the call...
         Assert.True(r.Live.AwaitingAgent);
-        var note = r.Server.Expect("conversation.item.create");     // ...but the voice model hears it finished
+        var note = r.Server.Expect("conversation.item.create");     // ...but the voice model learns it finished
         Assert.Contains("[Mux update", note);
         Assert.DoesNotContain("call_id", note);
-        r.Server.Expect("response.create");
+        Assert.Throws<TimeoutException>(() => r.Server.Expect("response.create", 300));   // without being made to speak
 
         r.Agent.Answer("list the files", "There are 3 files.");
         var output = r.Server.Expect("conversation.item.create");

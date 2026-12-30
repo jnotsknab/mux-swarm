@@ -58,6 +58,9 @@ internal interface ISpeechBackend : IAsyncDisposable
     Task ToolResultSilentAsync(string callId, string output, CancellationToken ct) => ToolResultAsync(callId, output, ct);
     /// <summary>Tell the voice model something happened in Mux (not from the user) and let it speak if it should.</summary>
     Task NotifyAsync(string note, CancellationToken ct);
+    /// <summary>Tell the voice model something happened in Mux WITHOUT a reply: it only updates what the model knows, so
+    /// it can mention it when the user asks or in its next reply.</summary>
+    Task ContextAsync(string note, CancellationToken ct) => Task.CompletedTask;
 }
 
 /// <summary>Audio format shared by every backend and the audio devices.</summary>
@@ -150,9 +153,16 @@ internal sealed class RealtimeBackend(RealtimeSession rt, SpeechConfig? cfg = nu
 
     public async Task NotifyAsync(string note, CancellationToken ct)
     {
-        await rt.SendAsync(RealtimeProtocol.UserText("[Mux update, not from the user] " + note), ct).ConfigureAwait(false);
+        await rt.SendAsync(RealtimeProtocol.UserText(UpdatePrefix + note), ct).ConfigureAwait(false);
         await rt.SendAsync(RealtimeProtocol.ResponseCreate(), ct).ConfigureAwait(false);
     }
+
+    /// <summary>The note goes into the conversation; no <c>response.create</c>.</summary>
+    public Task ContextAsync(string note, CancellationToken ct) =>
+        rt.SendAsync(RealtimeProtocol.UserText(UpdatePrefix + note), ct);
+
+    /// <summary>Prefix of every Mux update message, so the model never takes it for the user's words.</summary>
+    internal const string UpdatePrefix = "[Mux update, not from the user] ";
 
     /// <summary>Protocol event -> backend event; null for events the session does not use.</summary>
     internal static SpeechEvent? Map(RealtimeEvent ev) => ev.Type switch

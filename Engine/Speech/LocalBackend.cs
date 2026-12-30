@@ -123,9 +123,18 @@ internal sealed class LocalBackend : ISpeechBackend
 
     public Task NotifyAsync(string note, CancellationToken ct)
     {
-        _work.Writer.TryWrite(c => RespondAsync(new ChatMessage(ChatRole.User, "[Mux update, not from the user] " + note), c));
+        _work.Writer.TryWrite(c => RespondAsync(new ChatMessage(ChatRole.User, RealtimeBackend.UpdatePrefix + note), c));
         return Task.CompletedTask;
     }
+
+    /// <summary>Kept for the narrator's next response (it rides along with the next message); nothing is spoken now.</summary>
+    public Task ContextAsync(string note, CancellationToken ct)
+    {
+        lock (_gate) _context.Add(RealtimeBackend.UpdatePrefix + note);
+        return Task.CompletedTask;
+    }
+
+    private readonly List<string> _context = [];   // context-only updates waiting for the next narrator message
 
     // ------------------------------------------------------------------ pipeline (one worker, in order)
 
@@ -210,6 +219,8 @@ internal sealed class LocalBackend : ISpeechBackend
             if (input != null)
             {
                 if (_pendingCalls.Count > 0) DeferPendingLocked();
+                foreach (var note in _context) _history.Add(new ChatMessage(ChatRole.User, note));
+                _context.Clear();
                 _history.Add(input);
             }
             _reply?.Cancel();
