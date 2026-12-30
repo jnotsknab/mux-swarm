@@ -11,21 +11,24 @@ namespace MuxSwarm.Engine.Speech;
 internal static class SpeechPuppetBridge
 {
     /// <summary>The listener Puppet reports to while voice runs.</summary>
-    private sealed class Listener(Action<string> say) : IPuppetVoice
+    private sealed class Listener(Action<string> say, Action<CancellationToken>? waitHeard, Action<CancellationToken>? waitUserDone) : IPuppetVoice
     {
         public void Note(string text) => VoiceBridge.Note(text);
         public void Milestone(string text) => VoiceBridge.Milestone(text);
         public void Say(string text) => say(text);
+        public void WaitHeard(CancellationToken stop) => waitHeard?.Invoke(stop);
+        public void WaitUserDone(CancellationToken stop) => waitUserDone?.Invoke(stop);
     }
 
     private static readonly object Gate = new();
     private static int _attached;
 
     /// <summary>Attach while a live voice session runs; dispose the result when it ends. <paramref name="say"/> speaks a
-    /// line at once (the session's own milestone path).</summary>
-    internal static IDisposable Attach(Action<string> say)
+    /// line at once (the session's own milestone path); <paramref name="waitHeard"/> and <paramref name="waitUserDone"/>
+    /// are <see cref="IPuppetVoice.WaitHeard"/> and <see cref="IPuppetVoice.WaitUserDone"/>.</summary>
+    internal static IDisposable Attach(Action<string> say, Action<CancellationToken>? waitHeard = null, Action<CancellationToken>? waitUserDone = null)
     {
-        var listener = new Listener(say);
+        var listener = new Listener(say, waitHeard, waitUserDone);
         lock (Gate)
         {
             PuppetVoice.Listener = listener;
@@ -54,8 +57,9 @@ internal static class SpeechPuppetBridge
         if (PuppetCommand.IsActive) MuxConsole.WriteInfo(PuppetCommand.Stop("voice") + " (you said stop)");
     }
 
-    /// <summary>Asks the user a yes/no question; tests replace it.</summary>
-    internal static Func<string, bool> Ask = q => MuxConsole.Confirm(q, defaultValue: true);
+    /// <summary>Asks the user a yes/no question; tests replace it. No by default: Esc takes the default, and turning a
+    /// microphone on needs an explicit yes.</summary>
+    internal static Func<string, bool> Ask = q => MuxConsole.Confirm(q, defaultValue: false);
 
     /// <summary>Runs a <c>/speech</c> line; tests replace it.</summary>
     internal static Action<string> RunSpeech = line => SpeechCommand.Run(line);

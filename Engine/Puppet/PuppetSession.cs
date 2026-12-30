@@ -473,17 +473,7 @@ internal sealed class PuppetSession : IDisposable
         }
         if (_gate.Refusal(a, frame, _host, _clock.ElapsedMilliseconds) is { } why) { Log(a, "refused", why); return new(false, "Refused: " + why + "."); }
         if (a.Kind == PuppetActionKind.Wait) return WaitLocked(a, frame);
-        if (_host.MsSinceUserInput() < UserQuietMs)
-        {
-            Log(a, "paused", "user input");
-            return new(false, "Paused: the user is using the mouse or keyboard. Wait a few seconds, take a new screenshot, then continue.");
-        }
-        if (staleGuard && _last is not null && _host.Foreground() is var fg && fg.Handle != _lastForeground.Handle)
-        {
-            Log(a, "stale", fg.Title);
-            return new(false, $"Stopped: the window in front changed to \"{fg.Title}\" since the last screenshot; look at the new screenshot before acting.");
-        }
-        if (_stop.IsCancellationRequested) return new(false, $"Puppet is stopped ({StopReason}).");
+        if (Blocked() is { } blocked) return blocked;
 
         // With live voice on, a send / delete / pay type action is announced and waits a few seconds so the user can say
         // stop (on-screen approvals stay with the user; voice can only cancel here).
@@ -491,7 +481,10 @@ internal sealed class PuppetSession : IDisposable
         {
             voice.Say($"{verb} in {PuppetVoice.ConfirmPauseMs / 1000} seconds. Say stop to cancel.");
             Log(a, "announced", verb);
+            voice.WaitHeard(_stop.Token);
             if (!Pause(PuppetVoice.ConfirmPauseMs, _stop.Token)) return new(false, $"Puppet is stopped ({StopReason}).");
+            voice.WaitUserDone(_stop.Token);
+            if (Blocked() is { } late) return late;   // seconds went by: the user may have stepped in or the window changed
         }
 
         var (sx, sy) = a.HasPoint ? frame.ToScreen(a.X, a.Y) : (0, 0);
@@ -504,6 +497,22 @@ internal sealed class PuppetSession : IDisposable
         _actions++;
         Log(a, "done", null, Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
         return new(true, $"Done: {a.Describe()}.");
+
+        // Why the action must not run right now (user at the controls, another window in front, stopped), or null.
+        PuppetResult? Blocked()
+        {
+            if (_host.MsSinceUserInput() < UserQuietMs)
+            {
+                Log(a, "paused", "user input");
+                return new(false, "Paused: the user is using the mouse or keyboard. Wait a few seconds, take a new screenshot, then continue.");
+            }
+            if (staleGuard && _last is not null && _host.Foreground() is var fg && fg.Handle != _lastForeground.Handle)
+            {
+                Log(a, "stale", fg.Title);
+                return new(false, $"Stopped: the window in front changed to \"{fg.Title}\" since the last screenshot; look at the new screenshot before acting.");
+            }
+            return _stop.IsCancellationRequested ? new(false, $"Puppet is stopped ({StopReason}).") : null;
+        }
     }
 
     private PuppetResult WaitLocked(PuppetAction a, PuppetFrame frame)

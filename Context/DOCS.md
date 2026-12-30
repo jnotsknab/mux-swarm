@@ -409,8 +409,8 @@ live voice?". Yes starts `/speech live`; when no realtime voice model is set up 
 does not narrate: the voice stays silent while it works and speaks only when the task is done (one sentence), when
 Puppet is stuck (three failed attempts in a row), when it needs you, or when you ask what it is doing. Before a send,
 delete or pay type action (a Send / Delete / Place order button, the Delete key, Ctrl+Enter) the voice says "Sending in 3
-seconds. Say stop to cancel." and Puppet waits 3 seconds; saying "stop" (or Esc, the stop hotkey) stops Puppet before
-it acts. Voice can only cancel: on-screen approvals stay with you.
+seconds. Say stop to cancel." and Puppet waits 3 seconds, counted from when you have heard it; saying "stop" (or Esc, the
+stop hotkey) stops Puppet before it acts. Voice can only cancel: on-screen approvals stay with you.
 
 ## Self-Update & Lifecycle
 

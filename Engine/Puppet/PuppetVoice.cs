@@ -14,6 +14,13 @@ internal interface IPuppetVoice
     void Milestone(string text);
     /// <summary>Say <paramref name="text"/> now (the pause before a send or delete).</summary>
     void Say(string text);
+    /// <summary>Block until the line passed to <see cref="Say"/> was heard, so the pause after it is time the user can
+    /// really use (a half-duplex mic is muted while the voice speaks). Returns early when <paramref name="stop"/> fires and
+    /// gives up after a while when nothing is spoken.</summary>
+    void WaitHeard(CancellationToken stop) { }
+    /// <summary>At the end of the pause: if the user is talking, or just did, block until their words are known (they may
+    /// be "stop"). Bounded; returns early when <paramref name="stop"/> fires.</summary>
+    void WaitUserDone(CancellationToken stop) { }
 }
 
 /// <summary>
@@ -33,7 +40,7 @@ internal static class PuppetVoice
     /// </summary>
     internal static Func<AppConfig, string?>? Offer { get; set; }
 
-    /// <summary>How long Puppet waits, after saying so, before a send or delete (the user can say stop).</summary>
+    /// <summary>How long Puppet waits, once the user heard it say so, before a send or delete (they can say stop).</summary>
     internal const int ConfirmPauseMs = 3000;
 
     /// <summary>Failed batches in a row after which Puppet counts as stuck.</summary>

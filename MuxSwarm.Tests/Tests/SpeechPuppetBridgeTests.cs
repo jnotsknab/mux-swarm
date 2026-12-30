@@ -29,7 +29,8 @@ public sealed class SpeechPuppetBridgeTests : IAsyncLifetime
         public void Clear() { }
         public string? CurrentItemId => null;
         public int PlayedMs => 0;
-        public bool IsPlaying(int tailMs = 0) => false;
+        public volatile bool Playing;
+        public bool IsPlaying(int tailMs = 0) => Playing;
     }
 
     private readonly Func<PuppetConfig, IPuppetHost>? _override = PuppetHosts.Override;
@@ -42,6 +43,7 @@ public sealed class SpeechPuppetBridgeTests : IAsyncLifetime
     private readonly FakePuppetHost _host = new();
     private FakeRealtimeServer _srv = null!;
     private LiveSpeechSession _live = null!;
+    private readonly Speaker _speaker = new();
     private Task _run = Task.CompletedTask;
     private readonly CancellationTokenSource _cts = new(TimeSpan.FromSeconds(30));
     private readonly ConcurrentQueue<string> _notices = new();
@@ -58,7 +60,7 @@ public sealed class SpeechPuppetBridgeTests : IAsyncLifetime
         _srv = await FakeRealtimeServer.StartAsync();
         var rt = await RealtimeSession.ConnectAsync(
             new RealtimeTarget("Fake", RealtimeProtocol.BuildSocketUri(_srv.Endpoint, "m"), null, new Dictionary<string, string>()), CancellationToken.None);
-        _live = new LiveSpeechSession(new RealtimeBackend(rt), new Speaker(), new Agent(), true, _notices.Enqueue, options: new SpeechConfig());
+        _live = new LiveSpeechSession(new RealtimeBackend(rt), _speaker, new Agent(), duplex: false, _notices.Enqueue, options: new SpeechConfig());
         _run = _live.RunAsync("CodeAgent", null, _cts.Token);
         _srv.Expect("session.update");
         PuppetCommand.Run("/puppet", _cfg);
@@ -148,6 +150,59 @@ public sealed class SpeechPuppetBridgeTests : IAsyncLifetime
         Assert.False(PuppetCommand.IsActive);
     }
 
+    /// <summary>Starts a send and waits until the voice was asked to announce it.</summary>
+    private Task<PuppetBatchResult> AnnouncedSend(PuppetSession s)
+    {
+        s.Sleep = _ => { };
+        s.Capture();
+        var batch = Task.Run(() => s.ActBatch([Click(10, 10, "Send button")]));
+        while (!_srv.Expect("conversation.item.create", 3000).Contains("Sending in 3 seconds")) { }
+        _srv.Expect("response.create", 3000);
+        return batch;
+    }
+
+    [Fact]
+    public async Task SendPause_StartsAfterTheLineWasHeard_SoStopWorksWithAHalfDuplexMic()
+    {
+        // The terminal mic is muted while Mux speaks: a countdown that runs meanwhile leaves no time to say "stop".
+        var s = PuppetCommand.Session!;
+        s.Pause = (_, stop) => { try { return !stop.WaitHandle.WaitOne(2000); } catch (ObjectDisposedException) { return false; } };
+        var batch = AnnouncedSend(s);
+        _speaker.Playing = true;
+        await _srv.SendAsync("""{"type":"response.created","response":{"id":"r1"}}""");
+        await Task.Delay(2600);                       // longer than the whole pause
+        Assert.Empty(_host.Performed);
+        await _srv.SendAsync("""{"type":"response.done","response":{"id":"r1","status":"completed"}}""");
+        _speaker.Playing = false;                     // the line ends; only now can the user be heard
+        await _srv.SendAsync("""{"type":"conversation.item.input_audio_transcription.completed","item_id":"u1","transcript":"Stop."}""");
+        Assert.False((await batch.WaitAsync(TimeSpan.FromSeconds(10))).Steps[0].Done);
+        Assert.Empty(_host.Performed);
+    }
+
+    [Fact]
+    public async Task SendPause_UserStillTalkingAtTheEnd_WaitsForTheirWords()
+    {
+        // "Stop" said in the last moment: its transcript arrives after the countdown, and must still win.
+        var s = PuppetCommand.Session!;
+        using var ended = new ManualResetEventSlim();
+        s.Pause = (_, _) =>
+        {
+            _srv.SendAsync("""{"type":"input_audio_buffer.speech_started","item_id":"u1"}""").Wait();
+            Thread.Sleep(300);
+            ended.Set();
+            return true;
+        };
+        var batch = AnnouncedSend(s);
+        await _srv.SendAsync("""{"type":"response.created","response":{"id":"r1"}}""");
+        await _srv.SendAsync("""{"type":"response.done","response":{"id":"r1","status":"completed"}}""");
+        Assert.True(ended.Wait(TimeSpan.FromSeconds(10)));
+        await _srv.SendAsync("""{"type":"input_audio_buffer.speech_stopped","item_id":"u1"}""");
+        await Task.Delay(300);                        // transcription takes a moment
+        await _srv.SendAsync("""{"type":"conversation.item.input_audio_transcription.completed","item_id":"u1","transcript":"Stop."}""");
+        Assert.False((await batch.WaitAsync(TimeSpan.FromSeconds(10))).Steps[0].Done);
+        Assert.Empty(_host.Performed);
+    }
+
     [Fact]
     public void Offer_RealtimeReady_StartsSpeechLive_Else_RecommendsLocal()
     {
@@ -182,6 +237,20 @@ public sealed class SpeechPuppetBridgeTests : IAsyncLifetime
         ran = null;
         Assert.Contains("not started", SpeechPuppetBridge.Offer(new AppConfig { Speech = new SpeechConfig { Backend = "local" } }));
         Assert.Null(ran);
+    }
+
+    [Fact]
+    public void Offer_DismissedWithoutAnAnswer_DoesNotTurnTheMicOn()
+    {
+        // Esc and an empty answer both take the prompt's default: opening the microphone needs an explicit yes.
+        bool stdio = MuxConsole.StdioMode; var input = MuxConsole.InputOverride;
+        try
+        {
+            MuxConsole.StdioMode = true;
+            MuxConsole.InputOverride = new StringReader("\n");
+            Assert.False(_bridgeAsk("Turn on live voice?"));
+        }
+        finally { MuxConsole.StdioMode = stdio; MuxConsole.InputOverride = input; }
     }
 
     [Fact]
