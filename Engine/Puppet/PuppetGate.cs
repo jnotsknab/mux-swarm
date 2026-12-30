@@ -30,6 +30,9 @@ internal sealed class PuppetGate
             return $"({a.X},{a.Y}) is outside the {frame.FrameWidth}x{frame.FrameHeight} screenshot";
         if (a.Kind == PuppetActionKind.Drag && !frame.Contains(a.X2, a.Y2))
             return $"({a.X2},{a.Y2}) is outside the {frame.FrameWidth}x{frame.FrameHeight} screenshot";
+        if (a.Kind == PuppetActionKind.Drag && a.Via is { } via)
+            foreach (var (vx, vy) in via)
+                if (!frame.Contains(vx, vy)) return $"({vx},{vy}) is outside the {frame.FrameWidth}x{frame.FrameHeight} screenshot";
         if (a.Kind == PuppetActionKind.Type && ContainsSecret(a.Text))
             return "the text contains a secret from Mux's configuration; Puppet never types secrets";
         if (a.Kind == PuppetActionKind.Wait) return null;
