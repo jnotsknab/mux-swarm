@@ -920,15 +920,10 @@ public sealed class AcpServer
     internal const string CwdFileName = "acp.muxcwd";
     private const int ListPageSize = 50;
 
-    /// <summary>A new session id: the Sessions folder-name timestamp, suffixed if that folder exists.</summary>
-    private string NewSessionId()
-    {
-        string baseId = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
-        string sid = baseId;
-        for (int n = 2; Directory.Exists(Path.Combine(PlatformContext.SessionsDirectory, sid)) || sid == _sessionId; n++)
-            sid = $"{baseId}-{n}";
-        return sid;
-    }
+    /// <summary>A new session id: the Sessions folder-name timestamp, suffixed if taken; the folder is claimed so a
+    /// same-second session in another process cannot get the same id.</summary>
+    private string NewSessionId() =>
+        Common.NewSessionId(PlatformContext.SessionsDirectory, claim: true, avoid: _sessionId);
 
     private static void WriteCwdSidecar(string sessionDir, string? cwd)
     {
