@@ -347,7 +347,7 @@ internal sealed partial class TuiDriver
     // stashed here and replayed through the normal edit path so nothing is dropped.
     private readonly Queue<ConsoleKeyInfo> _ungetq = new();
 
-    // --- /voice: transcripts + submit requests from the voice worker thread. Drained by the
+    // --- /speech dictate: transcripts + submit requests from the voice worker thread. Drained by the
     // input thread inside ReadLine's poll loop (active only while voice is on), so the line
     // editor is NEVER mutated cross-thread. The poll tick doubles as the animation clock for
     // the compose-field voice indicator (pulsing dot replaces the prompt caret).
@@ -1496,6 +1496,8 @@ internal sealed partial class TuiDriver
         if (kind != PromptModalView.Kind.Text && (choices is null || choices.Count == 0)) return null;
         _promptModal.Open(kind, question, choices, defaultValue, secret, initialSel);
         _promptModalActive = true;
+        // Voice control: the question is visible to /speech, which may answer it (polled below).
+        if (!secret) Speech.VoiceBridge.QuestionOpened(kind, question, choices);
         // Claim the pump: the mid-turn EscapeKeyListener must stand down for the modal's
         // lifetime exactly as it does for the idle prompt (same ownership contract), and the
         // pump itself must keep reading THROUGH EscapeKeyListener.IsInputSuspended - the
@@ -1515,6 +1517,16 @@ internal sealed partial class TuiDriver
             Repaint();
             while (true)
             {
+                // A human-only question (security, consent, approvals) never takes a voice answer, even one queued early.
+                if (!secret && Speech.VoiceBridge.TryTakeAnswerFor(question, out var spoken))
+                {
+                    // Answered by voice: same result shapes as the keyboard paths below.
+                    if (spoken.Cancel) return new PromptModalResult(true, null, _promptModal.Sel, null);
+                    if (kind == PromptModalView.Kind.Text) return new PromptModalResult(false, spoken.Text ?? "", -1, null);
+                    if (kind == PromptModalView.Kind.MultiSelect)
+                        return new PromptModalResult(false, null, spoken.Index, spoken.Checked ?? [spoken.Index]);
+                    return new PromptModalResult(false, null, spoken.Index, null);
+                }
                 if (!pump.TryTake(out var ev, 100))
                 {
                     if (pump.Disposed) return new PromptModalResult(true, null, _promptModal.Sel, null);
@@ -1597,6 +1609,7 @@ internal sealed partial class TuiDriver
         }
         finally
         {
+            Speech.VoiceBridge.QuestionClosed();
             ConsoleInputPump.ModalActive = false;
             ConsoleInputPump.PromptActive = prevPromptActive;
             _promptModalActive = false;
@@ -3647,7 +3660,7 @@ internal sealed partial class TuiDriver
                         }
                         if (Voice.VoiceSession.IsActive)
                         {
-                            // /voice on: poll so the loop services transcript injects, voice-driven
+                            // dictation on: poll so the loop services transcript injects, voice-driven
                             // submits, and the indicator animation between keys (~30 fps).
                             bool changed = DrainVoice(out var submitted);
                             if (submitted is not null) return submitted;
@@ -3718,7 +3731,7 @@ internal sealed partial class TuiDriver
                 }
                 else if (Voice.VoiceSession.IsActive)
                 {
-                    // /voice on: poll instead of blocking so the loop can service transcript
+                    // dictation on: poll instead of blocking so the loop can service transcript
                     // injects, voice-driven submits, and the indicator animation between keys.
                     ConsoleKeyInfo? polled = null;
                     int frame = 0;
