@@ -21,7 +21,7 @@ internal class App
 {
     /// <summary>Product version string surfaced by <c>--version</c>, the splash, <c>/api/health</c> and the updater.
     /// A const so it can be read before <see cref="App"/> (and its config-loading static state) is touched.</summary>
-    public const string Version = "0.15.4";
+    public const string Version = "0.15.5";
     /// <summary>Local debug/build tag shown next to the version on the splash. Empty string = release (no tag rendered). Bump per local test build.</summary>
     public static readonly string DebugTag = "";
     
@@ -64,6 +64,14 @@ internal class App
     private static CancellationTokenSource _cts = new();
     private static readonly Lock CtsLock = new();
     public static int ServePort;
+
+    /// <summary>Listen address from <c>--bind</c> for this process only (never saved to config); null = use <c>serveAddress</c>.</summary>
+    internal static string? ServeBindOverride;
+
+    /// <summary>The address <c>--serve</c> (and the telemetry dashboard) binds: <c>--bind</c> when given, else config <c>serveAddress</c>.</summary>
+    internal static string ServeBindAddress =>
+        string.IsNullOrWhiteSpace(ServeBindOverride) ? Config?.ServeAddress ?? "127.0.0.1" : ServeBindOverride;
+
     public static DaemonRunner? DaemonRunner;
 
     /// <summary>True from startup (when <c>--daemon</c> is requested and enabled) until
@@ -1263,8 +1271,8 @@ internal class App
                 case "/delimiter":
                     CliCmdUtils.HandleMultiDelimiterToggle();
                     break;
-                case var vc when vc == "/voice" || vc.StartsWith("/voice ", StringComparison.Ordinal):
-                    CliCmdUtils.HandleVoice(vc);
+                case var pp when Engine.Puppet.PuppetCommand.Matches(pp):
+                    MuxConsole.WriteInfo(Engine.Puppet.PuppetCommand.Run(pp, Config));
                     break;
                 case var sp when Engine.Speech.SpeechCommand.Matches(sp):
                     Engine.Speech.SpeechCommand.Run(sp);
@@ -2161,6 +2169,17 @@ internal class App
                     if (Common.TryNextUInt(args, ref i, out var sp)) ServePort = (int)sp;
                     else ServePort = 6723;
                     break;
+                case "--bind":
+                    // Process-only listen address (e.g. a loopback-only child serve); config is untouched.
+                    var bindAddr = NextValue(args, ref i);
+                    if (!string.IsNullOrWhiteSpace(bindAddr) && !bindAddr.StartsWith("-", StringComparison.Ordinal))
+                        ServeBindOverride = bindAddr.Trim();
+                    else
+                    {
+                        if (bindAddr != null) i--;
+                        MuxConsole.WriteWarning("--bind requires an address (e.g. --bind 127.0.0.1)");
+                    }
+                    break;
                 case "--telemetry":
                     // Standalone telemetry dashboard (parity with /telemetry). Optional port.
                     telemetryPort = Common.TryNextUInt(args, ref i, out var tport) && tport is > 0 and < 65536
@@ -2892,10 +2911,17 @@ internal class App
             // (ExtraHigh -> wire "xhigh"), transparently retry that single call one tier lower
             // instead of failing the turn. No-op unless ExtraHigh was actually requested.
             .Use(inner => new ReasoningEffortFallbackClient(inner, modelId))
+            // Lead sessions: Puppet screenshots in tool results go to the model as images (no-op without them).
+            .Use(inner => wrapMidTurnReflection || insight ? new Engine.Puppet.PuppetImageClient(inner) : inner)
             // Innermost (closest to the wire): strip empty text parts from the outbound history so
             // providers that reject them (e.g. Kimi/Moonshot: 400 "text content is empty") accept the
             // replayed assistant turns. No-op on clean histories; harmless for tolerant providers.
             .Use(inner => new EmptyContentSanitizerClient(inner))
+            // Innermost (after empty-text sanitization, right before OpenAIChatClient): round-trip
+            // assistant TextReasoningContent as messages[i].reasoning_content for interleaved-thinking
+            // OpenAI-compatible endpoints (workaround for dotnet/extensions#7525). Zero-alloc no-op
+            // when no reasoning content is present; skips Claude and falls back on strict 400/422.
+            .Use(inner => new ReasoningContentReplayClient(inner, modelId, ActiveProvider?.Endpoint))
             .Build();
 
         // Lead-only: wrap so mid-turn (post-tool-result) reflection deltas reach the model on every

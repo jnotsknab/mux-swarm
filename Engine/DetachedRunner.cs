@@ -157,8 +157,11 @@ public static class DetachedRunner
                     }
                 }
                 catch { /* activity is best-effort */ }
+                // A background job runs on its own fresh session: it must neither grow nor clear the shared
+                // specialist session that warm (non-clean) blocking delegations keep reusing.
+                var jobSpecialist = (specialist.Agent, await specialist.Agent.CreateSessionAsync(), specialist.Def);
                 var (raw, status, _, _) = await MultiAgentOrchestrator.RunSubAgentAsync(
-                    specialist, job.Goal, maxIters, job.Cts.Token, prodMode: false, hiddenCapture: true, label: label);
+                    jobSpecialist, job.Goal, maxIters, job.Cts.Token, prodMode: false, hiddenCapture: true, label: label);
                 job.Cts.Token.ThrowIfCancellationRequested();
                 lock (_gate)
                 {
@@ -360,7 +363,10 @@ public static class DetachedRunner
     /// </summary>
     internal static async Task<List<string>> WaitForProgressAsync(string? jobId, int waitSeconds, CancellationToken ct)
     {
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(Math.Clamp(waitSeconds, 0, 600));
+        // Budget on a monotonic clock: a host whose wall clock steps (NTP/VM time sync) must not end
+        // the wait early or hold it past its budget.
+        var budget = TimeSpan.FromSeconds(Math.Clamp(waitSeconds, 0, 600));
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
         while (true)
         {
             ct.ThrowIfCancellationRequested();
@@ -371,7 +377,7 @@ public static class DetachedRunner
             var changed = jobs.Where(HasNewProgress).Select(j => j.Id).ToList();
             if (changed.Count > 0) return changed;
             if (jobs.All(j => j.Status != DetachedStatus.Running)) return changed;   // nothing left to wait on
-            if (DateTimeOffset.UtcNow >= deadline) return changed;
+            if (elapsed.Elapsed >= budget) return changed;
             await Task.Delay(250, ct).ConfigureAwait(false);
         }
     }

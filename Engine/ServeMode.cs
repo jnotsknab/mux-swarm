@@ -92,7 +92,7 @@ public static partial class ServeMode
         MonacoAssets.EnsureInBackground(wwwroot, App.Config.Serve.Editor);
 
         var builder = WebApplication.CreateSlimBuilder();
-        builder.WebHost.UseUrls($"http://{App.Config.ServeAddress}:{port}");
+        builder.WebHost.UseUrls($"http://{App.ServeBindAddress}:{port}");
         builder.Logging.ClearProviders();
 
         var app = builder.Build();
@@ -193,12 +193,12 @@ public static partial class ServeMode
         });
 
         await Task.Delay(200);
-        MuxConsole.WriteSuccess($"Web UI available at http://{App.Config.ServeAddress}:{port}");
+        MuxConsole.WriteSuccess($"Web UI available at http://{App.ServeBindAddress}:{port}");
 
         // Show all network interfaces if bound to 0.0.0.0
         try
         {
-            if (App.Config.ServeAddress == "0.0.0.0")
+            if (App.ServeBindAddress == "0.0.0.0")
             {
                 foreach (var ip in System.Net.Dns.GetHostAddresses(System.Net.Dns.GetHostName())
                              .Where(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork))

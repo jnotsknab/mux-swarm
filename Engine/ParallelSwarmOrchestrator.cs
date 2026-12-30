@@ -804,7 +804,7 @@ public static class ParallelSwarmOrchestrator
             _swarmTokens = 0;
             MuxConsole.UpdateDockedFooter(0, 0, shouldPlan, App.UltraMode, false, giga: App.GigaMode);
 
-            currentIterationSessionDir = Path.Combine(PlatformContext.SessionsDirectory, DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss"));
+            currentIterationSessionDir = Path.Combine(PlatformContext.SessionsDirectory, Common.NewSessionId(PlatformContext.SessionsDirectory, claim: false));
 
             if (state != null)
             {
