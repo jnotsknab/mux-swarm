@@ -49,6 +49,9 @@ namespace MuxSwarm
                 if (Array.IndexOf(args, "--join") >= 0)
                     return await MuxSwarm.Engine.Share.ShareGuest.RunCliAsync(ArgValue(args, "--join"));
 
+                // A serve thread child (started by ServeThreads) is marked in its environment; read and clear it first.
+                MuxSwarm.Engine.ServeThreads.CaptureChildEnvironment();
+
                 //Override for native multi-tenancy support
                 PlatformContext.ApplyOverrides(
                     ArgValue(args, "--cfg"),

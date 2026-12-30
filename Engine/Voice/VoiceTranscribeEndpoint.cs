@@ -9,10 +9,10 @@ namespace MuxSwarm.Engine.Voice;
 
 /// <summary>
 /// Server-side speech-to-text for the web UI and desktop shells: <c>POST /api/voice/transcribe</c>.
-/// Runs the same local whisper.cpp assets that back the TUI <c>/voice</c> command
+/// Runs the same local whisper.cpp assets that back the TUI <c>/speech dictate</c> command
 /// (<see cref="WhisperAssets"/>) on an uploaded audio clip and returns the transcript.
 /// Assets are never downloaded inside a request: when they are missing the endpoint answers
-/// 503 and a later <c>/voice</c> (which provisions them in the background) makes it work.
+/// 503 and a later <c>/speech dictate</c> (which provisions them in the background) makes it work.
 /// </summary>
 internal static class VoiceTranscribeEndpoint
 {
@@ -74,7 +74,7 @@ internal static class VoiceTranscribeEndpoint
         var model = ResolveModel(ModelsDir());
         if (!File.Exists(cli) || model is null)
         {
-            await Json(context, 503, new { error = "whisper assets not installed; run /voice in the TUI once to download them" });
+            await Json(context, 503, new { error = "whisper assets not installed; run /speech dictate in the TUI once to download them" });
             return;
         }
 

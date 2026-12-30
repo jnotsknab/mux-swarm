@@ -64,6 +64,20 @@ public static class ParallelSwarmOrchestrator
         if (string.IsNullOrEmpty(label)) return;
         lock (_stateLock) { _liveInstanceLabels.Remove(label); }
     }
+
+    /// <summary>The session a sub-agent copy runs on. The first live copy (label == agent name) keeps
+    /// the shared specialist session (cleared when <paramref name="cleanSession"/>), so single-copy
+    /// warm reuse is unchanged. A concurrent copy ("Name 2", ...) gets its own fresh session, so it
+    /// neither wipes nor interleaves the running copy's chat history.</summary>
+    internal static async Task<(AIAgent Agent, AgentSession Session, Common.AgentDefinition Def)> SessionForCopyAsync(
+        (AIAgent Agent, AgentSession Session, Common.AgentDefinition Def) specialist, string label, bool cleanSession)
+    {
+        if (!string.Equals(label, specialist.Def.Name, StringComparison.Ordinal))
+            return (specialist.Agent, await specialist.Agent.CreateSessionAsync(), specialist.Def);
+        if (cleanSession)
+            specialist.Session.SetInMemoryChatHistory(new List<ChatMessage>());
+        return specialist;
+    }
     private static string _orchestratorModelId = string.Empty;
 
 
@@ -790,7 +804,7 @@ public static class ParallelSwarmOrchestrator
             _swarmTokens = 0;
             MuxConsole.UpdateDockedFooter(0, 0, shouldPlan, App.UltraMode, false, giga: App.GigaMode);
 
-            currentIterationSessionDir = Path.Combine(PlatformContext.SessionsDirectory, DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss"));
+            currentIterationSessionDir = Path.Combine(PlatformContext.SessionsDirectory, Common.NewSessionId(PlatformContext.SessionsDirectory, claim: false));
 
             if (state != null)
             {
@@ -1302,9 +1316,6 @@ public static class ParallelSwarmOrchestrator
         if (agentName == callerName && callerName.Equals("Orchestrator", System.StringComparison.OrdinalIgnoreCase))
             return $"[ERROR] The Orchestrator cannot delegate to itself.";
 
-        if (cleanSession)
-            specialist.Session.SetInMemoryChatHistory(new List<ChatMessage>());
-
         // Unique per-instance display identity for THIS run, so concurrent duplicates of the same
         // agent (delegate_parallel with repeated AgentNames) are distinguishable on every emitted
         // frame - the delegation target, the sub-agent's own tool_call/result/stream, and its
@@ -1317,6 +1328,7 @@ public static class ParallelSwarmOrchestrator
         int attemptNumber = 1;
         try
         {
+        specialist = await SessionForCopyAsync(specialist, label, cleanSession);
 
         string retryKey = $"{agentName}:{Math.Abs(task.GetHashCode())}";
         RetryState? retryState;
