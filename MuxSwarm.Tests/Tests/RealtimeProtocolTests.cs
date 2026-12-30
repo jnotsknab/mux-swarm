@@ -141,8 +141,9 @@ public class RealtimeProtocolTests
         var msg = RealtimeProtocol.DescribeConnectFailure("prov", status, null);
         Assert.Contains("'prov'", msg);
         Assert.Contains(why, msg);
-        Assert.Contains("/proxy update", msg);
+        Assert.Contains("speech.endpoint", msg);   // any compatible server, not one vendor
         Assert.Contains("speech.provider", msg);
+        Assert.Contains("llama-server", msg);
     }
 
     [Fact]

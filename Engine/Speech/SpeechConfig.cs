@@ -26,6 +26,19 @@ public sealed class SpeechConfig
     [JsonPropertyName("provider")]
     public string Provider { get; set; } = "";
 
+    /// <summary>Direct realtime endpoint (e.g. <c>https://api.openai.com/v1</c>, <c>http://127.0.0.1:8080/v1</c> for a local
+    /// server). When set it wins over <see cref="Provider"/>, so voice needs no chat provider. Empty = use the provider.</summary>
+    [JsonPropertyName("endpoint")]
+    public string Endpoint { get; set; } = "";
+
+    /// <summary>Environment variable holding the bearer key for <see cref="Endpoint"/>. Empty = no key (local servers).</summary>
+    [JsonPropertyName("apiKeyEnvVar")]
+    public string ApiKeyEnvVar { get; set; } = "";
+
+    /// <summary>Extra headers for <see cref="Endpoint"/> (values may use <c>${ENV}</c>), e.g. Azure <c>api-key</c>.</summary>
+    [JsonPropertyName("headers")]
+    public Dictionary<string, string>? Headers { get; set; }
+
     /// <summary>True (default): the mic stays open while Mux speaks, so talking interrupts it (barge-in); best with
     /// headphones, since speakers can echo Mux back into the mic. False: the mic is muted while Mux speaks (no barge-in).</summary>
     [JsonPropertyName("duplex")]

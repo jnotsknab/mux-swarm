@@ -54,7 +54,7 @@ public class LiveSpeechSessionTests
             var rt = await RealtimeSession.ConnectAsync(
                 new RealtimeTarget("Fake", RealtimeProtocol.BuildSocketUri(r.Server.Endpoint, "m"), "k", new Dictionary<string, string>()),
                 CancellationToken.None);
-            r.Live = new LiveSpeechSession(rt, r.Speaker, r.Agent, duplex, n => r.Notices.Enqueue(n));
+            r.Live = new LiveSpeechSession(new RealtimeBackend(rt), r.Speaker, r.Agent, duplex, n => r.Notices.Enqueue(n));
             r.Run = r.Live.RunAsync("CodeAgent", "marin", r._cts.Token);
             r.Server.Expect("session.update");
             return r;
@@ -85,7 +85,7 @@ public class LiveSpeechSessionTests
         await using var srv = await FakeRealtimeServer.StartAsync();
         var rt = await RealtimeSession.ConnectAsync(
             new RealtimeTarget("Fake", RealtimeProtocol.BuildSocketUri(srv.Endpoint, "m"), null, new Dictionary<string, string>()), CancellationToken.None);
-        await using var live = new LiveSpeechSession(rt, new FakeSpeaker(), new FakeAgent(), false, _ => { });
+        await using var live = new LiveSpeechSession(new RealtimeBackend(rt), new FakeSpeaker(), new FakeAgent(), false, _ => { });
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var run = live.RunAsync("CodeAgent", "marin", cts.Token);
         var upd = srv.Expect("session.update");

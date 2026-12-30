@@ -18,8 +18,8 @@ internal static class SpeechLiveRelay
     private static int _active;
 
     /// <summary>Opens the provider session; tests replace it.</summary>
-    internal static Func<SpeechConfig, CancellationToken, Task<RealtimeSession>> Connect = async (cfg, ct) =>
-        await RealtimeSession.ConnectAsync(await SpeechCommand.ResolveReadyTargetAsync(cfg, ct), ct);
+    internal static Func<SpeechConfig, CancellationToken, Task<ISpeechBackend>> Connect = async (cfg, ct) =>
+        (await SpeechCommand.OpenBackendAsync(cfg, ct)).Backend;
 
     /// <summary>The agent requests go to; tests replace it.</summary>
     internal static Func<ILiveAgent> Agent = () => new SpeechCommand.LeadAgent();
@@ -50,7 +50,7 @@ internal static class SpeechLiveRelay
         }
         Task SendJson(object o) => Send(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(o)), WebSocketMessageType.Text);
 
-        RealtimeSession rt;
+        ISpeechBackend rt;
         try { rt = await Connect(cfg, cts.Token); }
         catch (Exception ex) when (ex is RealtimeConnectException or OperationCanceledException)
         {
@@ -101,7 +101,7 @@ internal static class SpeechLiveRelay
     /// The browser does echo cancellation, so the mic is never gated (the session runs duplex).</summary>
     private sealed class BrowserSpeaker(Func<byte[], Task> send, Func<Task> clear) : IAudioOut
     {
-        private readonly PlaybackClock _clock = new(RealtimeProtocol.SampleRate);
+        private readonly PlaybackClock _clock = new(SpeechAudio.SampleRate);
         private readonly System.Diagnostics.Stopwatch _sw = System.Diagnostics.Stopwatch.StartNew();
         private readonly object _gate = new();
 

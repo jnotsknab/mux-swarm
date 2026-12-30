@@ -245,8 +245,9 @@ internal static class RealtimeProtocol
             null or 0 => string.IsNullOrWhiteSpace(detail) ? "the connection failed" : detail.Trim(),
             _ => $"HTTP {(int)status}",
         };
-        return $"Realtime voice is not available from provider '{providerName}' ({why}). " +
-               "Options: run /proxy update (CLIProxyAPI 8 or newer with a Codex login serves /v1/realtime), " +
-               "or set speech.provider to an OpenAI, xAI or Azure provider that supports the Realtime API.";
+        return $"Realtime voice is not available from '{providerName}' ({why}). " +
+               "Point speech.endpoint (or speech.provider) at any server that speaks the OpenAI Realtime API: " +
+               "OpenAI, Azure OpenAI, xAI, OpenRouter, LiteLLM, a local llama-server or speaches, " +
+               "or the CLIProxyAPI sidecar (/proxy update for version 8+ with a Codex login).";
     }
 }
