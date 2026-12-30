@@ -23,6 +23,9 @@ internal sealed record PuppetAction(PuppetActionKind Kind)
     public string? Element { get; init; }
     /// <summary>The model's stated reason (used for approval and the log).</summary>
     public string? Reason { get; init; }
+    /// <summary>Role and name of the element an <see cref="Element"/> id resolved to (set by the session), e.g.
+    /// <c>button "Send"</c>; null for coordinate actions.</summary>
+    public string? Target { get; init; }
     /// <summary>For <see cref="PuppetActionKind.Wait"/>: <c>change</c> (until the screen changes) or <c>stable</c> (until it
     /// stops changing); null = a plain wait of <see cref="Amount"/> ms. <see cref="Amount"/> is then the timeout.</summary>
     public string? WaitFor { get; init; }
