@@ -51,11 +51,19 @@ internal static class PuppetHosts
     {
         why = null;
         if (Override is { } o) return o(cfg);
-        if (OperatingSystem.IsWindows()) return CreateWindows(cfg, out why);
+        if (!Supported(out why)) return null;
+        return OperatingSystem.IsWindows() ? CreateWindows(cfg, out why) : null;
+    }
+
+    /// <summary>True when this OS has a Puppet host (or a test host is set); otherwise <paramref name="why"/> says so.</summary>
+    public static bool Supported(out string? why)
+    {
+        why = null;
+        if (Override is not null || OperatingSystem.IsWindows()) return true;
         why = PlatformContext.IsMac
             ? "Puppet is not supported on macOS yet."
             : "Puppet is not supported on Linux yet (Windows only for now).";
-        return null;
+        return false;
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]

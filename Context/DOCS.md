@@ -178,7 +178,7 @@ mode on). In live mode the agent also gets `puppet_live(task)`: a realtime model
 task with the same actions and safety rules, then the tool returns its outcome. Skydive-style, not Skydive: frames are
 images sent when the screen changes (at most `puppet.fps` per second), not native video; only the latest 2 frames stay
 in the realtime conversation, and the element changes go along as text. A run ends when the model calls `done`, you
-stop it (Esc, the stop hotkey, `/puppet off`, moving the mouse), or after 10 minutes. If the provider has no realtime
+stop it (Esc, the stop hotkey, `/puppet off`), or after 10 minutes; using the mouse or keyboard pauses it. If the provider has no realtime
 image input or the run fails, the agent continues with the step tools. The realtime model's accuracy on real apps is
 unmeasured.
 
@@ -202,11 +202,17 @@ task: anything typed after them is ignored with a hint.
 | `stopHotkey` | `"ctrl+alt+end"` | Global hotkey that stops Puppet at once, whichever window has focus. |
 
 Safety, always on: a coloured border on the edges of every controlled monitor and a `PUPPET` (or `PUPPET LIVE`) footer
-chip while it runs; the stop hotkey, Esc in Mux and `/puppet off` stop it; any physical mouse or keyboard input pauses
-it (you always win); points outside the screenshot are refused; input into Mux's own window (or the terminal it runs
-in) is refused with a tool error; it never types a secret from Mux's configuration (provider keys, the serve token);
+chip while it runs; the stop hotkey, Esc in Mux (it cancels the turn and turns Puppet off) and `/puppet off` stop it;
+any physical mouse or keyboard input pauses it (you always win); points outside the screenshot are refused; input into
+Mux's own window (or the terminal it runs in) is refused with a tool error; it never types a secret from Mux's configuration (provider keys, the serve token);
 every action is written to `puppet-actions.jsonl` in the session folder (typed text by length only; screenshots are
-not stored). Windows only for now; Linux and macOS report "not supported yet".
+not stored). Windows only for now; Linux and macOS report "not supported yet" (and never ask for consent).
+
+Limits to know: the own-window guard covers this Mux process and the terminal/multiplexer it runs in. Other windows
+that control Mux are ordinary windows to Puppet: the web UI in a browser, another Mux, other terminal panes. Keep them
+off the controlled monitor (`puppet.monitor`) while Puppet is on. The voice (`/speech`) never answers the consent or a
+`[security]` prompt. `/puppet` is also a command over `--serve`/`--stdio`: once `puppet.consented` is saved, a client
+that can reach the server can turn on desktop control, so use `serve.auth` and a loopback bind when Puppet is in use.
 
 ### serve
 

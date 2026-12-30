@@ -58,7 +58,7 @@ internal sealed class PuppetSession : IDisposable
     /// <summary>Frame size the model works in.</summary>
     public PuppetFrame Frame { get; }
 
-    /// <summary>Fires when the session is stopped (hotkey, /puppet off, Esc).</summary>
+    /// <summary>Fires when the session is stopped (hotkey, /puppet off, Esc cancelling the turn).</summary>
     public CancellationToken Stopped => _stop.Token;
 
     /// <summary>Why it stopped, once stopped.</summary>

@@ -181,6 +181,45 @@ public sealed class PuppetStepTests : IDisposable
     }
 
     [Fact]
+    public void TurnCancel_StopsPuppet_AndIsANoOpWhenOff()
+    {
+        var cfg = new AppConfig { Puppet = { Consented = true } };
+        Assert.Null(PuppetCommand.StopOnTurnCancel());
+        PuppetCommand.Run("/puppet live", cfg);
+        var stopped = PuppetCommand.Session!.Stopped;   // the session is disposed on stop; keep its token
+        var line = PuppetCommand.StopOnTurnCancel();
+        Assert.Contains("Puppet off", line);
+        Assert.False(PuppetCommand.IsActive);
+        Assert.False(PuppetCommand.IsLive);
+        Assert.True(stopped.IsCancellationRequested);
+        Assert.True(_host.Disposed);
+    }
+
+    [Fact]
+    public void Consent_IsNeverAskedOrSaved_WhereThereIsNoHost()
+    {
+        if (OperatingSystem.IsWindows()) return;   // the check under test is the non-Windows path
+        PuppetHosts.Override = null;
+        var cfg = new AppConfig();
+        int asked = 0;
+        PuppetCommand.Ask = _ => { asked++; return true; };
+        Assert.Contains("not supported", PuppetCommand.Run("/puppet", cfg));
+        Assert.Equal(0, asked);
+        Assert.False(cfg.Puppet.Consented);
+        Assert.Equal(0, _saves);
+    }
+
+    [Fact]
+    public void Consent_IsAHumanOnlyQuestion()
+    {
+        string? q = null;
+        PuppetCommand.Ask = x => { q = x; return false; };
+        PuppetCommand.Run("/puppet", new AppConfig());
+        Assert.StartsWith("[consent]", q);
+        Assert.DoesNotContain("moving the mouse", q);
+    }
+
+    [Fact]
     public void Command_Live_TogglesAndTurnsPuppetOn_OffKeepsStep_ExtraTextIgnored()
     {
         var cfg = new AppConfig { Puppet = { Consented = true } };
