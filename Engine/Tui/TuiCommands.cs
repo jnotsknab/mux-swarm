@@ -103,6 +103,7 @@ internal static class TuiCommands
         new("/extensions",    "Extensions panel: enable/disable, resolve conflicts, trust, create, edit, reload", Scope.Both),
         new("/extensions new", "Scaffold a new extension (theme, footer chip, slash command, tool, ...)", Scope.Both),
         new("/extensions reload", "Reload extensions from disk (same as /refresh for extensions)", Scope.Both),
+        new("/puppet",       "Computer use: let the agent see and use the desktop (/puppet step|off|status; needs puppet.enabled)", Scope.Both),
         new("/detach",       "Detach this session to the background (re-attach with /attach)", Scope.SessionOnly),
         new("/speech",       "Voice: talk with Mux and control it by voice (/speech local|realtime|live|setup|model|off|status) - TUI only", Scope.Both),
         new("/speech dictate", "Dictate into the compose field, nothing spoken back (/speech dictate [auto|off|vol <1-10>]) - TUI only", Scope.Both),
