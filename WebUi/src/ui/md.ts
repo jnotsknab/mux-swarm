@@ -1,5 +1,6 @@
 // Markdown to elements. It never builds an HTML string, so model output cannot become markup.
 import { html, Component } from 'mux';
+import { Code } from './fold.js';
 
 const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s][^*\n]*\*)|(\[[^\]\n]+\]\((?:https?:|mailto:)[^)\s]+\))/g;
 function inline(text: string): any[] {
@@ -43,7 +44,7 @@ const cells = (l: string) => l.trim().replace(/^\||\|$/g, '').split('|').map((c:
 function block(t: string): any {
   if (t.startsWith('```')) {
     const lines = t.split('\n'), lang = lines[0].slice(3).trim();
-    return html`<pre data-lang=${lang}><code>${lines.slice(1, lines.length > 1 && lines[lines.length - 1].startsWith('```') ? -1 : undefined).join('\n')}</code></pre>`;
+    return html`<${Code} lang=${lang} text=${lines.slice(1, lines.length > 1 && lines[lines.length - 1].startsWith('```') ? -1 : undefined).join('\n')}/>`;
   }
   const lines = t.split('\n'), head = /^(#{1,4})\s+(.*)$/.exec(lines[0]);
   if (head) {

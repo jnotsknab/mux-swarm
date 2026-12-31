@@ -4,6 +4,7 @@ import { Icon } from './icons.js';
 import { register } from './parts.js';
 import { Extensions, Source } from './apps.js';
 import { Chat } from './chat.js';
+import { LogPanel } from './logpanel.js';
 import { SidebarPanel } from './sidebar.js';
 import { Markdown } from './md.js';
 import { LookSettings } from './look.js';
@@ -72,6 +73,7 @@ const own = (id: string, title: string, icon: string, C: any, extra: Partial<Pan
 
 export const panels: Panel[] = [
   own('chat', 'Chat', 'chat', Chat),
+  own('log', 'Log', 'lines', () => html`<${LogPanel}/>`),
   own('sessions', 'Threads and sessions', 'list', () => html`<${SidebarPanel}/>`),
   own('files', 'Files', 'folder', Files),
   own('tools', 'Tools', 'terminal', Tools),

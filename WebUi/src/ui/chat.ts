@@ -1,55 +1,31 @@
-// The conversation: turns, streaming text, reasoning, tool rows, diffs, sub-agents and prompt cards.
+// The conversation: turns, streaming text, reasoning, tool calls, sub-agents and prompt cards.
 import { html, signal, useEffect, useLayoutEffect, useRef, useState } from 'mux';
 import { Icon } from './icons.js';
 import { Markdown } from './md.js';
 import { register } from './parts.js';
-import { Composer, submit } from './composer.js';
-import { targetOf, type Session, type Item } from '../session.js';
-import { Above, Mount, toolCard } from './ext.js';
-import { cur, send, resume, threads, maxThreads } from '../app.js';
+import { Composer, submit, run } from './composer.js';
+import { opt, type Session, type Item, type SubRow } from '../session.js';
+import { Above } from './ext.js';
+import { Clamp, CopyButton, anchor, folds, over, previewLines } from './fold.js';
+import { Group, Single, ToolCard, secs } from './tools.js';
+import { cur, send, resume, threads, maxThreads, sessions, health } from '../app.js';
+import { setPref } from '../prefs.js';
 
 /** The saved session being read (from the sidebar), or null. */
 export const viewing = signal<{ name: string; title: string; parts: any[] | null } | null>(null);
 
-const secs = (ms: number | null) => (ms == null ? '' : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
-const Fold = ({ open, children }: any) => html`<div class="fold" data-open=${open}><div inert=${!open}>${children}</div></div>`;
+const time = (at: any) => (at ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');
+const amount = (n: number) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + 'k' : String(n));
 
-const isDiff = (t: string) => /^@@ |\n@@ /.test(t) || /(^|\n)--- .*\n\+\+\+ /.test(t) || /(^|\n)\s*\d* ?[+-] .*\n\s*\d* ?[+-] /.test(t) && /(^|\n)(diff|Index:|Edited|Updated|Applied)/i.test(t);
-const Diff = ({ text }: { text: string }) => html`<div class="diff">${text.trimEnd().split('\n').slice(0, 600).map((l) =>
-  html`<span class=${/^\+(?!\+\+)/.test(l) ? 'add' : /^-(?!--)/.test(l) ? 'del' : l.startsWith('@@') ? 'hunk' : ''}>${l || ' '}</span>`)}</div>`;
-
-/** What an edit changed, from the call's own arguments, when the result carries no diff. */
-function editDiff(tool: string, a: any): string | null {
-  if (!/edit|replace|patch/i.test(tool)) return null;
-  const before = a.oldText ?? a.old_string ?? a.search, after = a.newText ?? a.new_string ?? a.replace;
-  if (typeof before !== 'string' || typeof after !== 'string') return null;
-  return [...before.split('\n').map((l) => '-' + l), ...after.split('\n').map((l) => '+' + l)].join('\n');
-}
-
-/** The server a tool comes from is in the row's tooltip: the name alone says what happened. */
-const short = (tool: string) => tool.replace(/^[A-Z][A-Za-z0-9-]*_(?=[a-z])/, '');
-const Tool = register('tool.card', function StockTool({ tool, args, result, sub }: any) {
-  const [open, set] = useState(false), r = result;
-  const text: string = r ? r.text : '';
-  const diff = r && !r.error ? (isDiff(text) ? text : editDiff(tool, args)) : null;
-  const hasCode = typeof args.code === 'string';
-  return html`<div class=${'tool' + (sub ? ' sub' : '')} data-mux="tool"><button class="tool-row" aria-expanded=${open} title=${tool} onClick=${() => set(!open)}>
-      <span class=${'mark ' + (!r ? 'run' : r.error ? 'bad' : 'ok')} role="img" aria-label=${!r ? 'running' : r.error ? 'failed' : 'done'}></span><b>${short(tool)}</b><span class="target">${targetOf(args)}</span>
-      <small>${sub ? sub + ' · ' : ''}${!r ? 'running' : r.error ? 'failed' : secs(r.ms)}</small><${Icon} name="chevron" size=${14}/></button>
-    ${diff && html`<${Diff} text=${diff}/>`}
-    <${Fold} open=${open}>${open && Object.keys(args).length > 0 && html`<pre class="args">${hasCode ? args.code : JSON.stringify(args, null, 2)}</pre>`}
-      ${open && r && html`<pre class=${'out' + (r.error ? ' bad' : '')}>${text.length > 20000 ? text.slice(0, 20000) + '\n... ' + (text.length - 20000) + ' more characters' : text}</pre>`}<//></div>`;
-});
-
-/** An extension's card for this tool if there is one; it receives the stock card and can put it anywhere. */
-function ToolCard(props: any) {
-  const e = toolCard(props.tool), Stock = (p: any) => html`<${Tool} ...${props} ...${p}/>`, stock = useRef<any>(Stock);
-  return e ? html`<${Mount} entry=${e} props=${{ ...props, state: !props.result ? 'running' : props.result.error ? 'failed' : 'done', Stock: stock.current }} fallback=${html`<${Tool} ...${props}/>`}/>` : html`<${Tool} ...${props}/>`;
-}
 const Reasoning = register('message.reasoning', function StockReasoning({ it }: { it: Item }) {
-  const [pick, set] = useState<boolean | null>(null), done = it.done.value, open = pick ?? !done;
-  return html`<div class="reasoning" data-mux="thinking"><button class="tool-row" aria-expanded=${open} onClick=${() => set(!open)}><b>${done ? 'Reasoning' : 'Thinking'}</b><${Icon} name="chevron" size=${14}/></button>
-    <${Fold} open=${open}><p>${open ? it.text.value : ''}</p><//></div>`;
+  const [pick, set] = useState<boolean | null>(null), done = it.done.value, mode = opt('showReasoning', 'show');
+  const text: string = it.text.value;
+  // "Show" keeps it open until it is long; "Collapsed" starts folded. A click wins over both.
+  const open = pick ?? (mode === 'show' && text.length < opt('reasoningCollapseAt', 600));
+  const flat = open ? '' : text.slice(-400).replace(/\s+/g, ' ').trim();
+  return html`<div class=${'reasoning' + (open ? ' open' : '')} data-mux="thinking"><button type="button" class="tool-row" aria-expanded=${open} onClick=${(e: any) => { anchor(e.currentTarget); set(!open); }}>
+      <${Icon} name="chevron" size=${12}/><b>${done ? 'Reasoning' : 'Thinking'}</b><span class="target">${done && flat ? text.slice(0, 200).replace(/\s+/g, ' ') : flat.slice(-110)}</span></button>
+    <div class="fold" data-open=${open}><div inert=${!open}><div class="think">${open ? html`<${Markdown} text=${text}/>` : null}</div></div></div></div>`;
 });
 
 const Ask = register('prompt.card', function StockAsk({ it, session }: { it: Item; session: Session }) {
@@ -61,117 +37,256 @@ const Ask = register('prompt.card', function StockAsk({ it, session }: { it: Ite
   const custom = () => {
     const v = text.trim();
     if (type === 'input_request') {
-      if (delimiter) { for (const l of text.split('\n')) reply(l || ' '); reply(delimiter); } else if (v) reply(text);
+      if (delimiter) { for (const l of text.split('\n')) reply(l || ' '); reply(delimiter); } else if (v) reply(text); else if (it.ev.default) reply(it.ev.default);
     } else if (v) reply((multi && picked.length ? picked.join(',') + ',' : '') + '=' + v);
   };
+  const submitMulti = () => reply(picked.join(',') || (bailout ? 'cancel' : '1'));
   const choose = (i: number) => {
     if (type === 'confirm_request') reply(i ? 'n' : 'y');
     else if (multi) setPicked((p) => (p.includes(i + 1) ? p.filter((x) => x !== i + 1) : [...p, i + 1].sort((x, y) => x - y)));
     else reply(String(i + 1));
   };
+  // The card takes the focus for its number keys, but never from a field someone is typing in.
   useEffect(() => { const f = document.activeElement as any; if (a == null && !(f?.matches('input,textarea') && f.value)) el.current?.focus({ preventScroll: true }); }, []);
   if (a != null) {
-    const label = type === 'confirm_request' ? (({ y: 'Yes', n: 'No' } as any)[a] || a) : /^[\d,]+$/.test(a) && opts.length ? a.split(',').map((n: string) => opts[+n - 1] || n).join(', ') : secret ? '(hidden)' : a.replace(/^=/, '');
-    return html`<div class="ask done"><${Markdown} text=${prompt || ''}/><p class="answer"><${Icon} name="check" size=${14}/> ${label}</p></div>`;
+    const label = a === '(closed)' ? 'Closed without an answer' : a === 'cancel' ? 'Cancelled' : type === 'confirm_request' ? (({ y: 'Yes', n: 'No' } as any)[a] || a)
+      : secret ? '(hidden)' : opts.length ? a.split(',').map((n: string) => (/^\d+$/.test(n) ? opts[+n - 1] || n : n.replace(/^=/, ''))).join(', ') : a.replace(/^=/, '');
+    return html`<div class="ask done"><${Markdown} text=${prompt || ''}/><p class="answer"><${Icon} name=${a === '(closed)' || a === 'cancel' ? 'x' : 'check'} size=${14}/> ${label}</p></div>`;
   }
   const key = (e: any) => {
-    if (e.target.matches('input,textarea')) return;
+    if (e.target.matches('input,textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
     const n = +e.key;
-    if (n >= 1 && n <= opts.length) { e.preventDefault(); choose(n - 1); }
-    if (e.key === 'Escape' && bailout) { e.stopPropagation(); reply('cancel'); }
+    if (n >= 1 && n <= Math.min(9, opts.length)) { e.preventDefault(); choose(n - 1); }
+    else if (e.key === 'Enter' && multi && e.target === el.current) { e.preventDefault(); submitMulti(); }
+    else if (e.key === 'Escape' && bailout) { e.preventDefault(); e.stopPropagation(); reply('cancel'); }
   };
   const free = type === 'input_request' || (bailout && type !== 'confirm_request');
-  return html`<div class="ask" ref=${el} tabindex="-1" role="group" aria-label="The agent has a question" onKeyDown=${key}><${Markdown} text=${prompt || 'The agent needs an answer.'}/>
-    ${opts.length > 0 && html`<div class="opts">${opts.map((o, i) => html`<button key=${i} class="opt" aria-pressed=${multi ? picked.includes(i + 1) : undefined} onClick=${() => choose(i)}><kbd>${i + 1}</kbd>${o}</button>`)}</div>`}
-    <div class="row wrap">${multi && html`<button class="btn main" onClick=${() => reply(picked.join(',') || (bailout ? 'cancel' : '1'))}>Send ${picked.length} selected</button>`}
+  return html`<div class="ask" ref=${el} tabindex="-1" role="group" aria-label="The agent has a question" data-mux="ask" onKeyDown=${key}><${Markdown} text=${prompt || 'The agent needs an answer.'}/>
+    ${opts.length > 0 && html`<div class="opts">${opts.map((o, i) => html`<button type="button" key=${i} class="opt" aria-pressed=${multi ? picked.includes(i + 1) : undefined} onClick=${() => choose(i)}>${i < 9 && html`<kbd>${i + 1}</kbd>`}<span>${o}</span></button>`)}</div>`}
+    <div class="row wrap">${multi && html`<button type="button" class="btn main" onClick=${submitMulti}>Send ${picked.length} selected</button>`}
       ${free && html`<form class="row grow" onSubmit=${(e: any) => { e.preventDefault(); custom(); }}>
         ${delimiter ? html`<textarea class="field" rows="3" aria-label="Your answer" value=${text} onInput=${(e: any) => setText(e.target.value)}></textarea>`
-          : html`<input class="field" type=${secret ? 'password' : 'text'} aria-label="Your answer" placeholder=${type === 'input_request' ? it.ev.default || 'Your answer' : 'Or write your own answer'} value=${text} onInput=${(e: any) => setText(e.target.value)}/>`}
+          : html`<input class="field" type=${secret ? 'password' : 'text'} autocomplete="off" aria-label="Your answer" placeholder=${type === 'input_request' ? it.ev.default || 'Your answer' : 'Or write your own answer'} value=${text} onInput=${(e: any) => setText(e.target.value)}/>`}
         <button class="btn">Send</button></form>`}
-      ${bailout && html`<button class="btn quiet" onClick=${() => reply('cancel')}>Cancel</button>`}</div></div>`;
+      ${bailout && html`<button type="button" class="btn quiet" onClick=${() => reply('cancel')}>Cancel</button>`}</div>
+    <p class="keys">${opts.length > 0 && html`<span><kbd>1</kbd>–<kbd>${Math.min(9, opts.length)}</kbd> ${multi ? 'toggle' : 'pick'}</span>`}${multi && html`<span><kbd>Enter</kbd> send</span>`}${bailout && html`<span><kbd>Esc</kbd> cancel</span>`}</p></div>`;
 });
 
-const UserMessage = register('message.user', function StockUser({ it }: { it: Item }) {
-  const long = it.text.length > 900 || it.text.split('\n').length > 14, [all, set] = useState(false);
-  return html`<div class="user" data-mux="msg-user"><p class=${long && !all ? 'cut' : ''}>${it.text}</p>
-    ${long && html`<button class="link" onClick=${() => set(!all)}>${all ? 'Show less' : 'Show all'}</button>`}${it.steer && html`<span class="steer">sent while the agent was working</span>`}</div>`;
+const inSession = (s?: Session) => !!s && !!s.mode.value;
+const UserMessage = register('message.user', function StockUser({ it, session }: { it: Item; session?: Session }) {
+  const files = [...String(it.text).matchAll(/\[file:\s*(.+?)\]/g)].map((m) => m[1]);
+  const text = String(it.text).replace(/\[file:\s*.+?\]\n?/g, '').trim();
+  const lines = text.split('\n').length, long = text.length > 900 || lines > 14;
+  return html`<div class=${'user' + (it.undone ? ' undone' : '')} data-mux="msg-user">
+    ${files.length > 0 && html`<p class="attached">${files.map((f) => html`<span key=${f} title=${f}><${Icon} name="file" size=${12}/>${f.split(/[\\/]/).pop()}</span>`)}</p>`}
+    <div class="said"><div class="meta">${it.steer && html`<span class="steer">sent while the agent was working</span>`}${it.undone && html`<span class="steer">undone</span>`}
+      ${it.at > 0 && opt('showTimestamps', true) && html`<time>${time(it.at)}</time>`}
+      <span class="acts"><${CopyButton} text=${text} label="Copy message" what="Message copied."/>
+      ${session && html`<button type="button" class="act" title="Put into the message box" aria-label="Put into the message box" onClick=${() => { session.draft.value = text; focusComposer(); }}><${Icon} name="edit" size=${14}/></button>`}</span></div>
+    ${text && html`<div class="bubble">${long ? html`<${Clamp} lines=${10} fold=${true} more=${`Show all ${lines} lines`}><p>${text}</p><//>` : html`<p>${text}</p>`}</div>`}</div></div>`;
 });
-const AgentMessage = register('message.agent', ({ it }: { it: Item }) => html`<div class=${it.done.value ? '' : 'streaming'} data-mux="msg-agent"><${Markdown} text=${it.text.value}/></div>`);
-const time = (d: Date) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+export const focusComposer = () => requestAnimationFrame(() => (document.querySelector('[data-mux=composer-input]') as HTMLElement | null)?.focus());
 
-function View({ it, session, lead }: { it: any; session?: Session; lead?: string }) {
+const AgentMessage = register('message.agent', function StockAgent({ it, session, newest, fold }: { it: Item; session?: Session; newest?: boolean; fold?: boolean }) {
+  const done = it.done.value, text: string = it.text.value;
+  const body = html`<${Markdown} text=${text}/>`;
+  return html`<div class=${'agent' + (done ? '' : ' streaming') + (it.undone ? ' undone' : '')} data-mux="msg-agent">
+    ${done && folds() && over(text.length) ? html`<${Clamp} lines=${previewLines()} fold=${!!fold} more="Show the whole reply">${body}<//>` : body}
+    ${done && text && html`<div class=${'meta' + (newest ? ' on' : '')}><span class="acts"><${CopyButton} text=${text} label="Copy reply" what="Reply copied."/>
+      ${newest && inSession(session) && !session!.working.value && html`<button type="button" class="act" title="Retry: send your last message again" aria-label="Retry" onClick=${() => run(session!, '/retry')}><${Icon} name="refresh" size=${14}/></button>
+        <button type="button" class="act" title="Undo this exchange" aria-label="Undo" onClick=${() => run(session!, '/undo')}><${Icon} name="undo" size=${14}/></button>`}</span></div>`}</div>`;
+});
+
+// ---- cards
+function TurnEnd({ it, latest }: { it: any; latest: boolean }) {
+  it.v.value;
+  const tokens = opt('showTokens', true) && !opt('hideAllPills', false) && it.tokens > 0;
+  const banner = latest && it.path && opt('showSavedBanner', true) && !opt('hideAllPills', false);
+  if (!tokens && !banner && !(it.ms >= 1000)) return null;
+  const mode = opt('pathMode', 'full'), path: string = it.path;
+  const shown = mode === 'compact' ? path.split(/[\\/]/).slice(-3).join('/') : mode === 'redacted' ? path.replace(/^([A-Za-z]:\\Users\\|\/(?:home|Users)\/)[^\\/]+/, '$1••••') : path;
+  return html`<p class="turn-end">${[it.ms >= 1000 && 'Worked ' + secs(it.ms), tokens && amount(it.tokens) + ' tokens in context', tokens && it.cached > 0 && amount(it.cached) + ' cached'].filter(Boolean).join(' · ')}
+    ${banner && html`<span class="saved">Session saved <code title=${mode === 'full' ? path : undefined}>${shown}</code><${CopyButton} text=${path} label="Copy the session folder" what="Path copied."/></span>`}</p>`;
+}
+function Compaction({ it }: { it: any }) {
+  it.v.value;
+  return html`<div class=${'compaction ' + it.state} role="status">${it.state === 'running' ? html`<span class="mark run"></span> Compacting the conversation…`
+    : html`<${Icon} name=${it.state === 'done' ? 'check' : 'alert'} size=${14}/> ${it.state === 'done' ? 'Context compacted' : 'Compaction ended without a result'}${it.from > 0 && html`<small>${amount(it.from)} → ${amount(it.to)} tokens</small>`}`}</div>`;
+}
+function Done({ it }: { it: any }) {
+  return html`<div class="done-card"><h3><${Icon} name="check" size=${14}/> ${it.agent} completed</h3>
+    <${Clamp} lines=${previewLines(2, 3)} fold=${folds() && over(it.summary.length)} more="Show the summary"><${Markdown} text=${it.summary}/><//></div>`;
+}
+function SubAgent({ row, shut }: { row: SubRow; shut: boolean }) {
+  const [open, set] = useState(false), preview = row.parts.length ? row.parts[row.parts.length - 1] : null;
+  const last = !preview ? row.summary || row.task : preview.kind === 'text' ? preview.buf.slice(-160) : preview.tool;
+  return html`<div class=${'sub' + (open ? ' open' : '')}><button type="button" class="tool-row" aria-expanded=${open} onClick=${(e: any) => { anchor(e.currentTarget); set(!open); }}>
+      <${Icon} name="chevron" size=${12}/><span class=${'mark ' + (row.state === 'done' ? 'ok' : row.state === 'running' ? 'run' : '')}></span><b>${row.agent}</b><span class="label">${row.label}</span><span class="target">${open ? '' : String(last).replace(/[#>*_`-]/g, ' ').replace(/\s+/g, ' ')}</span></button>
+    <div class="fold" data-open=${open}><div inert=${!open || shut}>${open && html`<div class="sub-body">
+      ${row.summary && html`<div class="sub-summary"><h4>Completion summary</h4><${Markdown} text=${row.summary}/></div>`}
+      ${row.task && html`<div><h4>Task</h4><${Clamp} lines=${3} fold=${over(row.task.length)}><p>${row.task}</p><//></div>`}
+      ${row.parts.map((p: any, i: number) => (p.kind === 'text' ? html`<${Markdown} key=${'t' + i} text=${p.buf}/>` : html`<${ToolCard} key=${p.key} tool=${p.tool} args=${p.args} result=${p.result.value} sub=""/>`))}</div>`}</div></div></div>`;
+}
+function Roster({ it }: { it: any }) {
+  it.v.value;
+  const [pick, set] = useState<boolean | null>(null), open = pick ?? !opt('rosterCollapsed', false);
+  const rows: SubRow[] = it.rows, running = rows.filter((r) => r.state === 'running').length, done = rows.filter((r) => r.state === 'done').length;
+  return html`<div class=${'roster' + (open ? ' open' : '')} data-mux="sub-agents"><button type="button" class="tool-row" aria-expanded=${open} onClick=${(e: any) => { anchor(e.currentTarget); set(!open); }}>
+      <${Icon} name="chevron" size=${12}/><b>Sub-agents</b><span class="count">${rows.length}</span><span class="target"></span><small>${running ? running + ' running' : done === rows.length ? 'all done' : done + ' of ' + rows.length + ' done'}</small></button>
+    <div class="fold" data-open=${open}><div inert=${!open}>${rows.map((r) => html`<${SubAgent} key=${r.agent} row=${r} shut=${!open}/>`)}</div></div></div>`;
+}
+function Hint({ it, session }: { it: any; session?: Session }) {
+  const [gone, set] = useState(false);
+  if (gone || !session) return null;
+  const on = (cmd: string) => { set(true); run(session, cmd); };
+  return html`<p class="hint"><span><b>${it.agent}</b> can delegate to sub-agents. Delegation is off.</span>
+    <button type="button" class="btn" onClick=${() => on('/sub')}>Turn on</button><button type="button" class="btn" onClick=${() => on('/psub')}>In parallel</button>
+    <button type="button" class="btn quiet" onClick=${() => set(true)}>Dismiss</button><button type="button" class="link" onClick=${() => { setPref('hideCapabilityHints', true); set(true); }}>Never show</button></p>`;
+}
+
+/** What the settings leave on screen. Errors and the answer to a command the user sent always show. */
+function visible(it: any): boolean {
+  const quiet = () => opt('hideAllPills', false);
   switch (it.kind) {
-    case 'user': return html`<${UserMessage} it=${it}/>`;
-    case 'turn': return html`<div class="dateline"><b>${it.agent}</b><time>${time(it.at)}</time></div>`;
-    case 'text': return html`<${AgentMessage} it=${it}/>`;
-    case 'reasoning': return html`<${Reasoning} it=${it}/>`;
     // The question card says it all; only a failed ask is worth a row. A saved session has no card, so it keeps the row.
-    case 'tool': if (it.tool === 'ask_user' && it.at && !it.result.value?.error) return null; return html`<${ToolCard} tool=${it.tool} args=${it.args} result=${it.result.value} sub=${it.agent && lead && it.agent !== lead ? it.agent : ''}/>`;
+    case 'tool': return !opt('hideToolCalls', false) && !(it.tool === 'ask_user' && it.at !== undefined && !it.result.value?.error);
+    case 'reasoning': return opt('showReasoning', 'show') !== 'hide';
+    case 'roster': return !opt('hideSubRoster', false) && !quiet();
+    case 'hint': return !opt('hideCapabilityHints', false) && !quiet();
+    case 'done': return !opt('hideTaskCompletePills', false) && !quiet();
+    case 'compact': return it.state === 'running' || !quiet();
+    case 'note': {
+      if (it.level === 'error') return true;
+      if (it.cat === 'compact') return !opt('hideCompactingPills', true) && !quiet();
+      if (it.reply || !it.cat) return true;
+      if (quiet()) return false;
+      if (it.cat === 'important' || it.cat === 'stopped') return true;
+      if (it.cat === 'warn' || it.cat === 'debug') return opt('showDebugLines', false);
+      if (it.cat === 'task') return !opt('hideTaskStatusPills', false) && !opt('hideStatusUpdates', true);
+      return !opt('hideStatusUpdates', true);
+    }
+  }
+  return true;
+}
+/** The visible items, with tool calls that follow each other gathered into one group. */
+function arrange(items: any[]): any[] {
+  const out: any[] = [], list = items.filter(visible), grouping = opt('toolGrouping', true);
+  for (let i = 0; i < list.length; i++) {
+    const it = list[i];
+    let j = i + 1;
+    // Lines that are not drawn must not split a burst of calls.
+    if (grouping && it.kind === 'tool') while (j < list.length && (list[j].kind === 'tool' && list[j].agent === it.agent || list[j].kind === 'turnend' && list[j + 1]?.kind === 'tool')) j++;
+    const calls = list.slice(i, j).filter((x) => x.kind === 'tool');
+    if (calls.length > 1) { out.push({ kind: 'group', key: it.key, fresh: it.fresh, run: calls }); i = j - 1; } else out.push(it);
+  }
+  return out;
+}
+
+function View({ it, session, ctx }: { it: any; session?: Session; ctx?: { newest: number; asked: number; ended: number } }) {
+  switch (it.kind) {
+    case 'user': return html`<${UserMessage} it=${it} session=${session}/>`;
+    case 'turn': return html`<div class="dateline"><b>${opt('showAgentBadge', true) ? it.agent : 'Reply'}</b>${opt('showTimestamps', true) && html`<time>${time(it.at)}</time>`}</div>`;
+    // Replies of earlier exchanges start folded; what answers the latest message stays open.
+    case 'text': return html`<${AgentMessage} it=${it} session=${session} newest=${it.key === ctx?.newest} fold=${!!ctx && it.key < ctx.asked}/>`;
+    case 'reasoning': return html`<${Reasoning} it=${it}/>`;
+    case 'tool': return html`<${Single} it=${it}/>`;
+    case 'group': return html`<${Group} run=${it.run}/>`;
     case 'ask': return html`<${Ask} it=${it} session=${session}/>`;
-    case 'note': return html`<p class=${'note ' + it.level}>${it.text}</p>`;
+    case 'note': return it.level === 'error' ? html`<div class="note error" role="alert"><${Icon} name="alert" size=${14}/><span>${it.text}</span><${CopyButton} text=${it.text} label="Copy error"/></div>` : html`<p class=${'note ' + it.level + (it.reply ? ' reply' : '')}>${it.text}</p>`;
     case 'divider': return html`<p class="divider"><span>${it.text}</span></p>`;
     case 'command': return html`<p class="command">${it.text}</p>`;
-    case 'delegation': return html`<p class="delegation"><b>${it.from}</b> asked <b>${it.to}</b>: ${String(it.task).slice(0, 400)}</p>`;
-    case 'out': return html`<div class="out">${it.title && html`<h3>${it.title}</h3>`}<pre>${it.text}</pre></div>`;
+    case 'turnend': return html`<${TurnEnd} it=${it} latest=${it.key === ctx?.ended}/>`;
+    case 'compact': return html`<${Compaction} it=${it}/>`;
+    case 'done': return html`<${Done} it=${it}/>`;
+    case 'roster': return html`<${Roster} it=${it}/>`;
+    case 'hint': return html`<${Hint} it=${it} session=${session}/>`;
+    case 'cleared': return html`<p class="cleared"><span>${it.why}</span>${it.stash.length > 0 && session && html`<button type="button" class="btn" onClick=${() => session.restore(it)}><${Icon} name="undo" size=${14}/> Undo</button>`}<kbd>Ctrl L</kbd></p>`;
+    case 'out': return html`<div class="out-card">${it.title && html`<h3>${it.title}</h3>`}<${CopyButton} text=${it.text}/><${Clamp} lines=${18} fold=${folds() && it.text.split('\n').length > 24} more="Show all"><pre>${it.text}</pre><//></div>`;
     case 'table': return html`<div class="prose"><div class="table-wrap"><table><thead><tr>${it.columns.map((c: any) => html`<th>${String(c)}</th>`)}</tr></thead><tbody>${it.rows.map((r: any) => html`<tr>${(Array.isArray(r) ? r : Object.values(r)).map((c: any) => html`<td>${String(c)}</td>`)}</tr>`)}</tbody></table></div></div>`;
     case 'history': {
       const parts = it.parts.value;
       if (!parts) return html`<p class="note info">Loading the saved conversation…</p>`;
-      return html`<div>${parts.map((p: any) => html`<div class="item" key=${p.key}><${View} it=${p}/></div>`)}<p class="divider"><span>Resumed here</span></p></div>`;
+      return html`<div>${arrange(parts).map((p: any) => html`<div class="item" key=${p.key}><${View} it=${p} ctx=${{ newest: 0, asked: Infinity, ended: 0 }}/></div>`)}<p class="divider"><span>Resumed here</span></p></div>`;
     }
   }
   return null;
 }
-const Row = ({ it, session, lead }: any) => html`<div class=${'item' + (it.fresh ? ' fresh' : '')}><${View} it=${it} session=${session} lead=${lead}/></div>`;
+const Row = ({ it, session, ctx }: any) => html`<div class=${'item' + (it.fresh ? ' fresh' : '')}><${View} it=${it} session=${session} ctx=${ctx}/></div>`;
 
 const STARTERS = [['What is in this workspace?', 'The agent reads the folder and tells you'],
   ['Write a small script, run it, and show me the output', 'Tool calls, a file, a result'], ['Summarize every file here in one table', 'Reading, then a formatted answer']];
 function Welcome({ session }: { session: Session }) {
+  const last = sessions.value[0], tip = health.value.tip?.text;
   return html`<div class="welcome" data-mux="splash"><h1 data-mux="splash-title">What are we working on?</h1>
     <p>${session.mode.value ? 'This session is ready.' : 'Type a message to start a session with the lead agent. Mode, agent and model are in the message box.'}</p>
-    <div class="starters">${STARTERS.map(([t, s]) => html`<button key=${t} onClick=${() => { session.draft.value = t; submit(session); }}><b>${t}</b><small>${s}</small></button>`)}</div></div>`;
+    <div class="starters">${STARTERS.map(([t, s]) => html`<button type="button" key=${t} onClick=${() => { session.draft.value = t; void submit(session); }}><b>${t}</b><small>${s}</small></button>`)}</div>
+    <div class="row wrap">${!session.mode.value && html`<button type="button" class="btn" onClick=${() => run(session, '/agent')}>New session</button>`}
+      ${last && html`<button type="button" class="btn" onClick=${() => resume(last.name)}>Resume last</button>`}</div>
+    ${tip && html`<p class="tip">${tip}</p>`}
+    <p class="keys"><span><kbd>/</kbd> commands</span><span><kbd>@</kbd> files</span><span><kbd>↑</kbd> history</span><span><kbd>Esc</kbd> stop</span><span><kbd>Ctrl L</kbd> clear the screen</span></p></div>`;
 }
 
 function Saved() {
   const v = viewing.value!;
   return html`<div class="chat"><div class="thead saved"><span class="nm">${v.title}</span><small>Saved session</small><span class="grow"></span>
-      <button class="btn main" onClick=${() => { viewing.value = null; resume(v.name); }}>Resume here</button>
-      ${threads.value.length < maxThreads.value && html`<button class="btn" onClick=${() => { viewing.value = null; resume(v.name, true); }}>In a new thread</button>`}
+      <button class="btn main" onClick=${() => { viewing.value = null; void resume(v.name); }}>Resume here</button>
+      ${threads.value.length < maxThreads.value && html`<button class="btn" onClick=${() => { viewing.value = null; void resume(v.name, true); }}>In a new thread</button>`}
       <button class="btn quiet" onClick=${() => { viewing.value = null; }}>Back</button></div>
-    <div class="transcript" role="log"><div class="column">${!v.parts ? html`<p class="note info">Loading…</p>` : v.parts.map((p: any) => html`<div class="item" key=${p.key}><${View} it=${p}/></div>`)}</div></div></div>`;
+    <div class="transcript" role="log"><div class="column">${!v.parts ? html`<p class="note info">Loading…</p>` : arrange(v.parts).map((p: any) => html`<div class="item" key=${p.key}><${View} it=${p} ctx=${{ newest: 0, asked: 0, ended: 0 }}/></div>`)}</div></div></div>`;
 }
 
 const PAGE = 150;
+const scrolls = new Map<string, number>();
 function Transcript() {
   const session = cur();
-  const box = useRef<any>(null), col = useRef<any>(null), stick = useRef(true), last = useRef(0), [away, setAway] = useState(false), [shown, setShown] = useState(PAGE), hold = useRef<any>(null);
+  const box = useRef<any>(null), col = useRef<any>(null), stick = useRef(!scrolls.has(session.id)), last = useRef(0), [away, setAway] = useState(!stick.current), [shown, setShown] = useState(PAGE), held = useRef<any>(null);
   // Earlier items are added above: what was being read stays where it is.
-  useLayoutEffect(() => { const h = hold.current; if (!h) return; hold.current = null;
+  useLayoutEffect(() => { const h = held.current; if (!h) return; held.current = null;
     // Rows above get their real height only when drawn, so the correction runs for a few frames.
     let n = 0; const fix = () => { if (!box.current) return; box.current.scrollTop += h.el.getBoundingClientRect().top - h.y; if (++n < 6) requestAnimationFrame(fix); }; fix(); }, [shown]);
   useLayoutEffect(() => {
     const b = box.current, ro = new ResizeObserver(() => { if (stick.current) b.scrollTop = b.scrollHeight; });
     ro.observe(col.current); ro.observe(b);
-    return () => ro.disconnect();
+    // Something was opened or folded by hand, or the wheel went up: stop following.
+    const hold = () => { stick.current = false; };
+    const wheel = (e: WheelEvent) => { if (e.deltaY < 0 && b.scrollHeight > b.clientHeight) hold(); };
+    b.addEventListener('mux:hold', hold);
+    b.addEventListener('wheel', wheel, { passive: true });
+    if (!stick.current) b.scrollTop = scrolls.get(session.id)!;
+    return () => { ro.disconnect(); b.removeEventListener('mux:hold', hold); b.removeEventListener('wheel', wheel); if (stick.current) scrolls.delete(session.id); else scrolls.set(session.id, last.current); };
   }, []);
   const scroll = () => {
-    const b = box.current, end = b.scrollHeight - b.scrollTop - b.clientHeight < 48;
-    if (end) stick.current = true; else if (b.scrollTop < last.current - 2) stick.current = false;
+    const b = box.current, gap = b.scrollHeight - b.scrollTop - b.clientHeight;
+    if (b.scrollTop < last.current - 2 && gap > 2) stick.current = false; else if (gap < 48) stick.current = true;
     last.current = b.scrollTop;
-    setAway(!stick.current);
+    setAway(gap >= 48);
   };
   const items = session.items.value, n = items.length;
-  useLayoutEffect(() => { if (items[n - 1]?.kind === 'user') { stick.current = true; box.current.scrollTop = box.current.scrollHeight; setAway(false); } }, [n]);
+  let asked = 0, newest = 0, ended = 0, lastUser = 0;
+  for (let i = n - 1; i >= 0 && !(asked && newest && ended); i--) {
+    const it = items[i];
+    if (it.kind === 'user') { if (!asked && !it.steer) asked = it.key; if (!lastUser) lastUser = it.key; }
+    else if (it.kind === 'text' && !newest && !asked) newest = it.key;
+    else if (it.kind === 'turnend' && !ended) ended = it.key;
+  }
+  // Sending a message goes to the end again.
+  const seen = useRef(lastUser);
+  useLayoutEffect(() => { if (lastUser > seen.current) { stick.current = true; box.current.scrollTop = box.current.scrollHeight; setAway(false); } seen.current = lastUser; }, [lastUser]);
   // The engine's start-up notices are not a conversation: until one starts, show the welcome.
-  const fresh = !items.some((i) => i.kind !== 'note' || (i.level !== 'info' && i.level !== 'success'));
-  const from = Math.max(0, n - shown), lead = session.info.value.agent || session.agent.value;
+  const fresh = !items.some((i) => !['note', 'hint', 'turnend'].includes(i.kind) || i.level === 'error');
+  const from = Math.max(0, n - shown), ctx = { newest, asked, ended };
   return html`<div class="transcript" ref=${box} onScroll=${scroll} role="log" aria-label="Conversation" data-mux="transcript"><div class="column" ref=${col}>
       ${fresh && html`<${Welcome} session=${session}/>`}
-      ${from > 0 && html`<button class="btn quiet" onClick=${() => { const el = col.current.querySelector('.item'); hold.current = { el, y: el.getBoundingClientRect().top }; stick.current = false; setShown(shown + PAGE); }}>Show ${Math.min(PAGE, from)} earlier items</button>`}
-      ${!fresh && items.slice(from).map((it) => html`<${Row} key=${it.key} it=${it} session=${session} lead=${lead}/>`)}
-      ${session.working.value && html`<p class="status" role="status"><span class="mark run"></span>${session.status.value || 'Working'}</p>`}
+      ${from > 0 && html`<button type="button" class="btn quiet" onClick=${() => { const el = col.current.querySelector('.item'); held.current = { el, y: el.getBoundingClientRect().top }; stick.current = false; setShown(shown + PAGE); }}>Show ${Math.min(PAGE, from)} earlier items</button>`}
+      ${arrange(items.slice(from)).filter((i) => !fresh || i.kind === 'note' || i.kind === 'hint').map((it) => html`<${Row} key=${it.key} it=${it} session=${session} ctx=${ctx}/>`)}
+      <${Status} session=${session}/>
     </div></div>
-    ${away && html`<div class="latest-at"><button class="btn latest" onClick=${() => { stick.current = true; box.current.scrollTo({ top: box.current.scrollHeight }); }}>Jump to latest</button></div>`}`;
+    ${away && html`<div class="latest-at"><button type="button" class="btn latest" onClick=${() => { stick.current = true; box.current.scrollTo({ top: box.current.scrollHeight }); setAway(false); }}><${Icon} name="down" size=${14}/> Jump to latest</button></div>`}`;
+}
+/** The line under the last item while the agent works. It has its own part so that each change redraws only it. */
+function Status({ session }: { session: Session }) {
+  if (!session.working.value || session.compacting.value) return null;
+  return html`<p class="status" role="status"><span class="mark run"></span>${session.status.value || 'Working'}</p>`;
 }
 const Body = register('transcript', Transcript);
 

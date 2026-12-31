@@ -38,7 +38,17 @@ export function Popover({ button, label, title, class: cls = '', boxClass = '', 
   useEffect(() => {
     const el = box.current;
     const before = (e: any) => { if (e.target !== el) return; if (e.newState === 'open') { set(true); onOpen?.(); } else if (el.contains(document.activeElement)) requestAnimationFrame(() => { const f = document.activeElement; if (!f || f === document.body || el.contains(f)) btn.current?.focus({ preventScroll: true }); }); };
-    const after = (e: any) => { if (e.target === el && e.newState === 'closed') set(false); };
+    // Focus goes in once the box is really shown: the content can be drawn before that.
+    const after = (e: any) => {
+      if (e.target !== el) return;
+      if (e.newState === 'closed') { set(false); return; }
+      requestAnimationFrame(() => {
+        if (!el.matches(':popover-open')) return;
+        place(el, btn.current);
+        const to = el.querySelector('[data-autofocus]') || el.querySelector('[role=option][aria-selected=true], button:not(:disabled), input') || el;
+        to.focus({ preventScroll: true });
+      });
+    };
     el.addEventListener('beforetoggle', before);
     el.addEventListener('toggle', after);
     return () => { el.removeEventListener('beforetoggle', before); el.removeEventListener('toggle', after); };
@@ -50,7 +60,6 @@ export function Popover({ button, label, title, class: cls = '', boxClass = '', 
     again();
     ro.observe(el);
     addEventListener('resize', again);
-    if (!el.contains(document.activeElement)) (el.querySelector('[data-autofocus]') || el.querySelector('[role=option][aria-selected=true], button:not(:disabled), input') || el).focus({ preventScroll: true });
     return () => { ro.disconnect(); removeEventListener('resize', again); };
   }, [open]);
   return html`<button type="button" ref=${btn} class=${cls} popovertarget=${id} aria-label=${label} aria-haspopup="dialog" aria-expanded=${open} title=${title}>${button}</button>

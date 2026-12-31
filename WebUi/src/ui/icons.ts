@@ -1,5 +1,6 @@
 import { html } from 'mux';
 const P: Record<string, string> = {
+  copy: 'M9 9h10v11H9zM5 15V4h10', undo: 'M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3', down: 'M6 9l6 6 6-6', more: 'M5 12h.01M12 12h.01M19 12h.01', lines: 'M5 5h14M5 9.5h14M5 14h9M5 18.5h11',
   menu: 'M4 7h16M4 12h16M4 17h16', paperclip: 'M20 11.5l-8 8a5 5 0 0 1-7-7l9-9a3.4 3.4 0 0 1 4.8 4.8l-9 9a1.8 1.8 0 0 1-2.6-2.6l8-8', dock: 'M4 5h16v14H4zM9 5v14', folder: 'M3 6h6l2 2h10v11H3z',
   chat: 'M4 5h16v11H9l-5 4z', layout: 'M4 5h16v14H4zM13 5v14M13 12h7', puzzle: 'M5 9h3a2 2 0 1 1 4 0h3v3a2 2 0 1 1 0 4v3H5z', code: 'M9 7l-5 5 5 5M15 7l5 5-5 5',
   gauge: 'M5 18a8 8 0 1 1 14 0M12 14l4-4', book: 'M12 7v12M12 7c-2-2-5-2-8-2v12c3 0 6 0 8 2 2-2 5-2 8-2V5c-3 0-6 0-8 2z', list: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',

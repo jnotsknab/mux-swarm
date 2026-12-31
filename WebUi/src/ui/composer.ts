@@ -1,77 +1,72 @@
-// The message box: send, steer, slash commands, file mentions and uploads, mode, model, effort and context use.
+// The message box: send and steer, slash commands, file mentions and uploads, history, actions and folding away.
 import { html, signal, useEffect, useLayoutEffect, useRef, useState } from 'mux';
 import { Icon } from './icons.js';
 import { register } from './parts.js';
 import { Slot } from './ext.js';
+import { Popover, Menu, ask, overlayOpen } from './pop.js';
+import { Pickers, ContextGauge, atMenu, leave, sure } from './pickers.js';
+import { copy } from './fold.js';
 import { api } from '../api.js';
-import { send, agents, commands, status, toast } from '../app.js';
-import type { Session } from '../session.js';
+import { send, agents, commands, toast, cur } from '../app.js';
+import { opt, onEvent, type Session } from '../session.js';
 
-const MODES: [string, string][] = [['agent', 'Single agent'], ['swarm', 'Swarm'], ['pswarm', 'Parallel swarm'], ['stateless', 'Stateless']];
-const TOGGLES: [string, string][] = [['plan', 'Plan'], ['ultra', 'Ultra'], ['giga', 'Giga'], ['sub', 'Sub-agents']];
-const IDLE_SAFE = new Set(['/setmodel', '/effort', '/plan', '/ultra', '/giga', '/sub', '/psub', '/compact', '/qc', '/exit', '/resume']);
+const stored = (key: string, fallback: any) => { try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; } catch { return fallback; } };
+const keep = (key: string, value: any) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage blocked */ } };
 
+// ---- history: the classic page's own list, oldest first
+const HISTORY = 'muxCmdHistory.v1';
+const history = (): string[] => stored(HISTORY, []);
+function remember(text: string) {
+  const h = history();
+  if (!text || h[h.length - 1] === text) return;
+  h.push(text);
+  keep(HISTORY, h.slice(-200));
+}
+
+// ---- folding the box away
+export const collapsed = signal<boolean>(!!stored('muxComposer.v1', {}).collapsed);
+export function setCollapsed(v: boolean, focus = false) {
+  collapsed.value = v;
+  keep('muxComposer.v1', { ...stored('muxComposer.v1', {}), collapsed: v });
+  if (!v && focus) requestAnimationFrame(() => (document.querySelector('[data-mux=composer-input]') as HTMLElement | null)?.focus());
+}
+
+// ---- commands
+/** Handled by the page or by the running session, so no session has to be ended for them. */
+const CLIENT = new Set(['/clear-screen', '/cls', '/clear-ui', '/clear', '/copy', '/yank', '/skill', '/qc', '/exit']);
+const FALLBACK_SAFE = new Set(['/compact', '/wipe', '/tokens', '/undo', '/retry']);
 /** Commands the engine takes that its catalog does not list: Enter sends them instead of completing. */
 const ALIASES = new Set(['/sub', '/psub', '/qc', '/exit']);
-const models = signal<string[]>([]);
-let asked = false;
-function loadModels(thread: string) {
-  if (asked) return;
-  asked = true;
-  api('/api/models', {}, thread).then((r) => { models.value = r.items || []; }, () => { asked = false; });
-}
 
-/** Wait until serve reports what was asked for (commands run one after another, at their own speed). */
-async function until(session: Session, ok: (s: any) => boolean): Promise<boolean> {
-  for (let i = 0; i < 40; i++) {
-    await new Promise((r) => setTimeout(r, 250));
-    try { const s = await api('/api/status', {}, session.id); if (ok(s)) { session.info.value = s; return true; } } catch { /* try again */ }
-  }
-  toast('The engine did not answer in time.');
-  return false;
-}
-/** End the open session, if any. True when serve is back at its main menu. */
-async function leave(session: Session): Promise<boolean> {
-  if (await atMenu(session)) return true;
-  send('/qc', session);
-  return until(session, (s) => s.mode === 'interactive');
-}
-async function setMode(session: Session, mode: string) {
-  if (await leave(session) && mode) send('/' + mode, session);
-}
-/** Plan, ultra, giga and sub-agents are set at serve's main menu: an open session is ended and started again. */
-async function toggleMode(session: Session, k: string) {
-  const menu = await atMenu(session);
-  if (!menu && !confirm('Changing this starts a new session. The current one is saved. Continue?')) return;
-  const before = session.info.peek(), mode = menu ? '' : String(before.mode || 'agent').toLowerCase(), was = !!before[k];
-  if (!await leave(session)) return;
-  send('/' + k, session);
-  if (await until(session, (s) => !!s[k] !== was) && mode) send('/' + mode, session);
-}
-
-/** Commands the page handles itself, and the ones that need the session ended first. */
-function local(session: Session, text: string): 'done' | 'wait' | null {
+function local(session: Session, text: string): boolean {
   const cmd = text.split(/\s+/)[0].toLowerCase();
   if (cmd === '/copy' || cmd === '/yank') {
     const last = [...session.items.peek()].reverse().find((i) => i.kind === 'text');
-    if (last) navigator.clipboard?.writeText(last.text.value).then(() => toast('Copied the last reply.'), () => toast('Copy failed.'));
-    else toast('Nothing to copy yet.');
-    return 'done';
+    if (last) void copy(last.text.value, 'Copied the last reply.'); else toast('Nothing to copy yet.');
+    return true;
   }
-  if (cmd === '/clear' || cmd === '/cls' || cmd === '/clear-screen') { toast('Not available here. Use /wipe to clear the context.'); return 'done'; }
-  const known = commands.peek().find((c) => c.cmd === cmd);
-  if (known && known.scope === 'repl' && !known.inSessionSafe && !IDLE_SAFE.has(cmd) && (session.info.peek().mode || 'interactive') !== 'interactive') {
-    if (!confirm(`${cmd} runs outside a session. End this session first? It is saved.`)) return 'wait';
-    leave(session).then((ok) => { if (ok) send(text, session); });
-    return 'done';
-  }
-  return null;
+  if (cmd === '/clear-screen' || cmd === '/cls' || cmd === '/clear-ui') { session.clear(); return true; }
+  if (cmd === '/clear') { toast('/clear is not available here. Ctrl+L clears the screen, /wipe clears the context.'); return true; }
+  return false;
 }
-
-/** True when serve is at its main menu, so a plain message needs a session started first. */
-async function atMenu(session: Session): Promise<boolean> {
-  if (session.ask.peek()) return false;
-  try { return (await api('/api/status', {}, session.id)).mode === 'interactive'; } catch { return false; }
+/** A command that does not run inside a session ends the session first (asking, unless that was turned off). */
+async function prepare(session: Session, text: string): Promise<boolean> {
+  const cmd = text.split(/\s+/)[0].toLowerCase(), mode = String(session.info.peek().mode || 'interactive').toLowerCase();
+  if (mode === 'interactive' || CLIENT.has(cmd)) return true;
+  const known = commands.peek().find((c) => c.cmd === cmd);
+  if (known ? known.inSessionSafe : FALLBACK_SAFE.has(cmd) || !commands.peek().length) return true;
+  // /resume switches sessions itself; a stateless session is not saved, so it keeps the question.
+  if (cmd === '/resume' && mode !== 'stateless') return true;
+  if (!known && !ALIASES.has(cmd)) return true;
+  if (!await sure('End the session?', `${cmd} runs outside a session. This one is ${mode === 'stateless' ? 'not saved' : 'saved and can be resumed with /resume'}.`)) return false;
+  return leave(session);
+}
+/** Send a command the way typing it would: used by buttons and menus. */
+export async function run(session: Session, text: string): Promise<boolean> {
+  if (local(session, text)) return true;
+  if (text === '/wipe' && !await ask({ title: 'Wipe the context?', text: 'The conversation so far is dropped from what the model sees.', ok: 'Wipe', danger: true })) return false;
+  if (!await prepare(session, text)) return false;
+  return send(text, session);
 }
 
 let sending = false;
@@ -80,25 +75,19 @@ export async function submit(session: Session): Promise<boolean> {
   const text = session.draft.peek().trim();
   const files = session.files.peek();
   if (!text && !files.length) return false;
-  if (text.startsWith('/') && !text.includes('\n') && !session.working.peek()) {
-    const handled = local(session, text);
-    if (handled === 'done') session.draft.value = '';
-    if (handled) return handled === 'done';
-  }
+  const command = text.startsWith('/') && !text.includes('\n') && !files.length;
+  const done = () => { remember(text); session.draft.value = ''; session.files.value = []; };
+  if (command && local(session, text)) { done(); return true; }
   const full = [...files.map((f) => `[file: ${f.path}]`), text].join('\n').trim();
-  let ok: boolean;
-  if (session.working.peek()) ok = send('__STEER__ ' + full, session);
-  else {
-    sending = true;
-    if (!text.startsWith('/') && await atMenu(session)) send('/agent', session);
-    sending = false;
-    ok = send(full, session);
-  }
-  if (ok) {
-    session.draft.value = ''; session.files.value = [];
-    try { const h = JSON.parse(localStorage.getItem('muxui.history') || '[]'); localStorage.setItem('muxui.history', JSON.stringify([text, ...h.filter((x: string) => x !== text)].slice(0, 50))); } catch { /* storage blocked */ }
-  }
-  return ok;
+  sending = true;
+  try {
+    if (session.working.peek()) { const ok = send('__STEER__ ' + full, session); if (ok) done(); return ok; }
+    if (command) { if (!await prepare(session, text)) return false; }
+    else if (await atMenu(session)) send('/agent', session);
+    const ok = send(full, session);
+    if (ok) done();
+    return ok;
+  } finally { sending = false; }
 }
 
 export async function upload(session: Session, list: FileList | File[]) {
@@ -109,108 +98,146 @@ export async function upload(session: Session, list: FileList | File[]) {
       const r = await api('/api/upload?dir=uploads', { method: 'POST', body: form }, session.id);
       if (!r.filename) throw new Error('Upload failed');
       session.files.value = [...session.files.peek(), { path: r.filename, name: r.name || file.name }];
+      toast('Attached ' + (r.name || file.name));
     } catch (e: any) { toast('Upload failed: ' + e.message); }
   }
 }
 
-function useSuggestions(session: Session, value: string) {
-  const [files, setFiles] = useState<any[]>([]);
+// ---- suggestions
+let skills: any[] | null = null;
+/** How well typed letters match a name: the start of the word counts most, then letters that follow each other. */
+export function score(query: string, target: string): number {
+  if (!query) return 1;
+  const q = query.toLowerCase(), t = target.toLowerCase();
+  if (t.startsWith(q)) return 1000 - t.length;
+  let at = 0, total = 0, streak = 0;
+  for (const c of q) {
+    const found = t.indexOf(c, at);
+    if (found === -1) return -1;
+    streak = found === at ? streak + 1 : 1;
+    total += streak;
+    at = found + 1;
+  }
+  return total;
+}
+interface Suggestion { key: string; label: string; text: string; from: string; value: string; file?: boolean }
+const ranked = (q: string, list: [string, Suggestion][]) => list.map(([name, s]) => [score(q, name), s] as [number, Suggestion]).filter((x) => x[0] >= 0).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
+
+function useSuggestions(session: Session, value: string): Suggestion[] {
+  const [files, setFiles] = useState<any[]>([]), [, redraw] = useState(0);
   const mention = /(^|\s)@([^\s@]*)$/.exec(value);
   const dir = mention ? mention[2].slice(0, mention[2].lastIndexOf('/') + 1) : null;
+  const skill = /^\/skill(?:\s+(\S*))?$/i.exec(value), agent = /^\/agent\s+(\S*)$/i.exec(value);
   useEffect(() => {
     if (dir === null) return;
     api('/api/list/sandbox' + (dir ? '/' + dir.split('/').filter(Boolean).map(encodeURIComponent).join('/') : ''), {}, session.id)
       .then((r) => setFiles(r.items || []), () => setFiles([]));
   }, [dir, session.id]);
+  useEffect(() => { if (skill && !skills) { skills = []; api('/api/skills', {}, session.id).then((r) => { skills = r.items || r || []; redraw((n) => n + 1); }, () => { skills = null; }); } }, [!!skill]);
   if (mention) {
     const q = mention[2].toLowerCase(), head = value.slice(0, value.length - mention[2].length - 1);
-    return files.filter((f) => f.path.toLowerCase().includes(q)).slice(0, 12)
-      .map((f) => ({ key: f.path, label: '@' + f.path + (f.isDir ? '/' : ''), text: f.isDir ? 'folder' : '', from: 'file', value: head + '@' + f.path + (f.isDir ? '/' : ' ') }));
+    return files.filter((f) => f.path.toLowerCase().includes(q)).slice(0, 30)
+      .map((f) => ({ key: f.path, label: '@' + f.path + (f.isDir ? '/' : ''), text: f.isDir ? 'folder' : '', from: 'file', value: head + '@' + f.path + (f.isDir ? '/' : ' '), file: true }));
   }
-  if (value.startsWith('/') && !value.includes('\n') && !value.includes(' ')) {
-    return commands.value.filter((c) => c.cmd.startsWith(value)).slice(0, 40).map((c) => ({ key: c.cmd, label: c.cmd, text: c.desc, from: c.scope === 'repl' ? 'menu' : 'session', value: c.cmd + ' ' }));
-  }
-  return [];
+  if (!opt('cmdPaletteEnabled', true) || !value.startsWith('/') || value.includes('\n')) return [];
+  if (agent) return ranked(agent[1], agents.value.map((a) => [a.name, { key: a.name, label: '/agent ' + a.name, text: a.role || '', from: 'agent', value: '/agent ' + a.name }]));
+  if (skill && value.includes(' ')) return ranked(skill[1] || '', (skills || []).map((s: any) => [s.name, { key: s.name, label: '/skill ' + s.name, text: s.description || s.desc || '', from: 'skill', value: '/skill ' + s.name + ' ' }]));
+  // A command of several words (an extension's subcommand) stays listed while its words are typed.
+  if (value.includes(' ') && !commands.value.some((c) => c.cmd.includes(' ') && c.cmd.startsWith(value))) return [];
+  return ranked(value.slice(1), commands.value.map((c) => [c.cmd.slice(1), { key: c.cmd, label: c.cmd, text: c.desc, from: c.scope === 'repl' ? 'menu' : 'session', value: c.cmd + ' ' }])).slice(0, 60);
 }
 
-/** Opens a menu above the button before it: the message box sits at the bottom of the window. */
-const above = (e: any) => {
-  if (e.newState !== 'open' || e.target !== e.currentTarget) return;
-  const b = document.querySelector(`[popovertarget="${e.target.id}"]`)!.getBoundingClientRect(), m = e.target;
-  m.style.top = Math.max(8, b.top - m.offsetHeight - 6) + 'px'; m.style.left = Math.max(8, Math.min(b.left, innerWidth - m.offsetWidth - 8)) + 'px';
-};
-function Toolbar({ session }: { session: Session }) {
-  const s = session.info.value.mode ? session.info.value : status.value;
-  const mode = s.mode && s.mode !== 'interactive' ? String(s.mode).toLowerCase() : '';
-  const single = !mode || mode === 'agent' || mode === 'stateless';
-  const pct = Math.min(100, s.tokenPct || 0);
-  const setAgent = async (name: string) => {
-    try {
-      await api('/api/agent', { json: { name } }, session.id);
-      session.agent.value = name;
-      if (mode) { setMode(session, mode); toast('Restarted the session with ' + name + '.'); } else toast('The next session uses ' + name + '.');
-    } catch (e: any) { toast(e.message); }
-  };
-  const setModel = async (model: string) => {
-    try { await api('/api/model', { json: { slot: s.agent, model } }, session.id); toast(`${s.agent} now uses ${model}.`); } catch (e: any) { toast(e.message); }
-  };
-  const effort = String(s.effort || '').toLowerCase(), on = TOGGLES.filter(([k]) => s[k]).map(([, t]) => t);
-  // In a narrow box the choices fold into one button that opens the same controls as a menu.
-  return html`<div class="toolbar">
-    <button type="button" class="chip fold-b" popovertarget="m-setup" title="Mode, agent, model and effort"><span>${[...on, (s.model || 'Setup').replace(/^claude-/, ''), effort].filter(Boolean).join(' · ')}</span><${Icon} name="chevron" size=${12}/></button>
-    <div id="m-setup" popover class="setup" onToggle=${above}>
-    <label><span>Mode</span><select aria-label="Mode" title="Mode" value=${mode} onChange=${(e: any) => setMode(session, e.target.value)}>
-      <option value="">${mode ? 'End session' : 'No session'}</option>${MODES.map(([v, t]) => html`<option key=${v} value=${v}>${t}</option>`)}
-      ${mode && !MODES.some(([v]) => v === mode) && html`<option value=${mode}>${mode}</option>`}</select></label>
-    ${single && html`<label><span>Agent</span><select aria-label="Agent" title="Agent" value=${s.agent || ''} onChange=${(e: any) => setAgent(e.target.value)}>
-      ${!agents.value.some((a) => a.name === s.agent) && html`<option value=${s.agent || ''}>${s.agent || 'Agent'}</option>`}
-      ${agents.value.map((a) => html`<option key=${a.name} value=${a.name}>${a.name}</option>`)}</select></label>`}
-    <label><span>Model</span><select aria-label="Model" title="Model" value=${s.model || ''} onPointerDown=${() => loadModels(session.id)} onFocus=${() => loadModels(session.id)} onChange=${(e: any) => setModel(e.target.value)}>
-      ${!models.value.includes(s.model) && html`<option value=${s.model || ''}>${s.model || 'model'}</option>`}
-      ${models.value.map((m) => html`<option key=${m} value=${m}>${m}</option>`)}</select></label>
-    <label><span>Effort</span><select aria-label="Reasoning effort" title="Reasoning effort" value=${effort} onChange=${(e: any) => send('/effort ' + e.target.value, session)}>
-      <option value="">Effort</option>${['low', 'medium', 'high', 'max'].map((v) => html`<option key=${v} value=${v}>${v}</option>`)}
-      ${s.effort && !['low', 'medium', 'high', 'max'].includes(String(s.effort).toLowerCase()) && html`<option value=${effort}>${s.effort}</option>`}</select></label>
-    <label><span>Extras</span><button type="button" class="chip modes" popovertarget="m-modes" data-on=${on.length > 0} title="Plan, ultra, giga and sub-agent modes">${on.join(' + ') || 'Modes'}<${Icon} name="chevron" size=${12}/></button></label>
-    <div id="m-modes" popover class="menu modes-menu" onToggle=${above}>
-      ${TOGGLES.map(([k, t]) => html`<label key=${k}><input type="checkbox" checked=${!!s[k]} onClick=${(e: any) => { e.preventDefault(); toggleMode(session, k); }}/> ${t}</label>`)}</div>
-    </div>
-    ${s.tokenThreshold > 0 && html`<span class=${'ctx' + (pct >= 75 ? ' full' : '')} title=${`${s.tokens} of ${s.tokenThreshold} tokens before compaction`}><i><b style=${`width:${pct}%`}></b></i>${Math.round(pct)}%</span>`}
-  </div>`;
+// ---- actions
+const ACTION_NAMES: Record<string, string> = { '/compact': 'Compact', '/prune': 'Prune context', '/undo': 'Undo last exchange', '/retry': 'Retry last message', '/copy': 'Copy last reply', '/wipe': 'Wipe context…' };
+export const DEFAULT_ACTIONS = ['/compact', '/prune', '/undo', '/retry', '/copy'];
+function Actions({ session }: { session: Session }) {
+  const inside = !!session.mode.value || (!!session.info.value.mode && session.info.value.mode !== 'interactive');
+  const chosen = stored('muxSettings.v1', {}).composerActions, list: string[] = Array.isArray(chosen) ? chosen : DEFAULT_ACTIONS;
+  return html`<${Popover} class="pick actions" label="Session actions" title="Session actions" button=${html`<${Icon} name="more" size=${16}/>`}>${(close: any) => html`<div class="pop-head">Actions</div>
+    <${Menu} label="Actions" empty="No actions. Choose some in Settings." items=${[...list.map((cmd) => {
+      const c = commands.value.find((x) => x.cmd === cmd), off = c?.scope === 'session' && !inside;
+      return { value: cmd, label: ACTION_NAMES[cmd] || String(c?.desc || cmd).split(/\s[([]|[;.:,]\s/)[0], note: cmd, disabled: off, title: off ? 'Needs a running session' : c?.desc };
+    }), { value: ':clear', label: 'Clear the screen', note: 'Ctrl L' }]} onPick=${(v: string) => { close(); if (v === ':clear') session.clear(); else void run(session, v); }}/>`}<//>`;
 }
 
 function StockComposer({ session }: { session: Session }) {
-  const el = useRef<any>(null), pick = useRef<any>(null), [sel, setSel] = useState(0), [dismissed, setDismissed] = useState(''), hist = useRef(-1);
-  const v = session.draft.value, working = session.working.value;
+  const el = useRef<any>(null), pick = useRef<any>(null), [sel, setSel] = useState(0), [dismissed, setDismissed] = useState(''), [over, setOver] = useState(false);
+  const hist = useRef<{ at: number; draft: string }>({ at: -1, draft: '' }), moved = useRef(false);
+  const v = session.draft.value, working = session.working.value, small = collapsed.value;
   const all = useSuggestions(session, v), list = dismissed === v ? [] : all;
-  useLayoutEffect(() => { const t = el.current; t.style.height = '0'; t.style.height = Math.min(t.scrollHeight, 220) + 'px'; }, [v]);
-  const take = (c: any) => { session.draft.value = c.value; setSel(0); el.current.focus(); };
-  const key = (e: any) => {
-    const open = list.length > 0;
-    if (open && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.altKey) { e.preventDefault(); setSel((s) => (s + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length); }
-    else if (open && (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !list.some((c) => c.value.trim() === v.trim()) && !ALIASES.has(v.trim())))) { e.preventDefault(); take(list[sel % list.length]); }
-    else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); hist.current = -1; submit(session); }
-    else if (e.key === 'Escape') { if (open) { e.stopPropagation(); setDismissed(v); } else if (working) session.stop(); }
-    else if ((e.key === 'ArrowUp' && (!v || hist.current >= 0)) || (e.key === 'ArrowDown' && hist.current >= 0)) {
-      try {
-        const h = JSON.parse(localStorage.getItem('muxui.history') || '[]');
-        hist.current = Math.max(-1, Math.min(h.length - 1, hist.current + (e.key === 'ArrowUp' ? 1 : -1)));
-        session.draft.value = hist.current < 0 ? '' : h[hist.current]; e.preventDefault();
-      } catch { /* storage blocked */ }
-    }
+  const at = list.length ? sel % list.length : 0;
+  const ctrl = opt('sendOnEnter', 'enter') === 'ctrl';
+  useLayoutEffect(() => { const t = el.current; if (!t || small) return; t.style.height = '0'; t.style.height = Math.min(t.scrollHeight, 220) + 'px'; }, [v, small]);
+  const take = (c: Suggestion) => { session.draft.value = c.value; setSel(0); moved.current = false; setDismissed(c.value.endsWith('/') ? '' : c.value); el.current.focus(); };
+  const recall = (e: any, step: number) => {
+    const h = history(), s = hist.current;
+    if (v.includes('\n') || !h.length || (step > 0 && s.at < 0)) return;
+    if (s.at < 0) s.draft = v;
+    const next = s.at < 0 ? h.length - 1 : s.at + step;
+    if (next < 0) return;
+    e.preventDefault();
+    s.at = next >= h.length ? -1 : next;
+    session.draft.value = s.at < 0 ? s.draft : h[s.at];
+    setDismissed(session.draft.peek());
   };
-  return html`<div class="composer" data-mux="composer" onDragOver=${(e: any) => e.preventDefault()} onDrop=${(e: any) => { e.preventDefault(); if (e.dataTransfer.files.length) upload(session, e.dataTransfer.files); }}>
-    ${list.length > 0 && html`<div class="suggest" role="listbox" aria-label="Suggestions">${list.map((c, i) => html`<button key=${c.key} role="option" aria-selected=${i === sel % list.length} ref=${(n: any) => i === sel % list.length && n?.scrollIntoView({ block: 'nearest' })} onClick=${() => take(c)}><b>${c.label}</b><span>${c.text}</span><small>${c.from}</small></button>`)}</div>`}
-    ${session.files.value.length > 0 && html`<div class="files-strip">${session.files.value.map((f, i) => html`<span key=${f.path}><${Icon} name="file" size=${14}/>${f.name}<button class="ib" aria-label=${'Remove ' + f.name} onClick=${() => { session.files.value = session.files.value.filter((_, j) => j !== i); }}><${Icon} name="x" size=${14}/></button></span>`)}</div>`}
-    <textarea ref=${el} data-autofocus data-mux="composer-input" rows="1" aria-label="Message" placeholder=${working ? 'Steer while it works. Esc stops.' : 'Ask anything. / for commands, @ for files'} value=${v}
-      onPaste=${(e: any) => { if (e.clipboardData.files.length) { e.preventDefault(); upload(session, e.clipboardData.files); } }}
-      onInput=${(e: any) => { session.draft.value = e.target.value; setSel(0); setDismissed(''); }} onKeyDown=${key}></textarea>
+  const key = (e: any) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    const open = list.length > 0, plain = !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+    const sends = e.key === 'Enter' && (ctrl ? e.ctrlKey || e.metaKey : !e.shiftKey && !e.altKey);
+    if (open && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.altKey) { e.preventDefault(); moved.current = true; setSel((at + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length); return; }
+    if (open && e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); take(list[at]); return; }
+    if (sends) {
+      e.preventDefault();
+      // A file suggestion is only taken when it was picked with the arrows: "cc @alice" must send.
+      if (open && !e.ctrlKey && !e.metaKey && (list[at].file ? moved.current : !list.some((c) => c.value.trim() === v.trim()) && !ALIASES.has(v.trim()))) { take(list[at]); return; }
+      hist.current.at = -1;
+      void submit(session);
+    } else if (e.key === 'Escape') {
+      if (open) { e.preventDefault(); e.stopPropagation(); setDismissed(v); }
+    } else if (!open && plain && e.key === 'ArrowUp') recall(e, -1);
+    else if (!open && plain && e.key === 'ArrowDown') recall(e, 1);
+  };
+  const empty = !v.trim() && !session.files.value.length;
+  const drop = (e: any) => { e.preventDefault(); setOver(false); if (e.dataTransfer.files.length) void upload(session, e.dataTransfer.files); };
+  const offline = session.conn.value !== 'open';
+  return html`<div class=${'composer' + (small ? ' small' : '') + (over ? ' over' : '')} data-mux="composer" onDragOver=${(e: any) => { e.preventDefault(); if (e.dataTransfer.types.includes('Files')) setOver(true); }} onDragLeave=${(e: any) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false); }} onDrop=${drop}>
+    ${small && html`<button type="button" class="cbar" aria-label="Open the message box" onClick=${() => setCollapsed(false, true)}><${Icon} name="chevron" size=${14}/><span>${working ? 'Working' : v.trim() ? v.split('\n')[0] : 'Message'}</span><kbd>/</kbd></button>
+      ${working && html`<button type="button" class="btn stop" onClick=${() => session.stop()}><${Icon} name="stop" size=${14}/> Stop</button>`}`}
+    ${list.length > 0 && html`<div class="suggest" role="listbox" aria-label="Suggestions">${list.map((c, i) => html`<button type="button" key=${c.key} role="option" tabindex="-1" aria-selected=${i === at} ref=${(n: any) => i === at && n?.scrollIntoView({ block: 'nearest' })} onMouseDown=${(e: any) => { e.preventDefault(); take(c); }} onClick=${() => take(c)}><b>${c.label}</b><span>${c.text}</span><small>${c.from}</small></button>`)}</div>`}
+    ${session.files.value.length > 0 && html`<div class="files-strip">${session.files.value.map((f, i) => html`<span key=${f.path + i} title=${f.path}><${Icon} name="file" size=${14}/>${f.name}<button type="button" class="ib" aria-label=${'Remove ' + f.name} onClick=${() => { session.files.value = session.files.value.filter((_, j) => j !== i); }}><${Icon} name="x" size=${14}/></button></span>`)}</div>`}
+    <div class="composer-body" inert=${small}>
+    <button type="button" class="fold-composer" title="Fold the message box away (Ctrl+Shift+Space)" aria-label="Fold the message box away" onClick=${() => setCollapsed(true)}><${Icon} name="down" size=${14}/></button>
+    <textarea ref=${el} data-autofocus data-mux="composer-input" rows="1" aria-label="Message" placeholder=${(working ? 'Steer while it works. Esc stops.' : 'Ask anything. / for commands, @ for files') + (ctrl ? ' Ctrl+Enter sends.' : '')} value=${v}
+      onPaste=${(e: any) => { if (e.clipboardData.files.length) { e.preventDefault(); void upload(session, e.clipboardData.files); } }}
+      onFocus=${() => { if (collapsed.peek()) setCollapsed(false); }}
+      onBlur=${() => { if (list.length) setDismissed(v); }}
+      onInput=${(e: any) => { hist.current.at = -1; moved.current = false; session.draft.value = e.target.value; setSel(0); setDismissed(''); }} onKeyDown=${key}></textarea>
     <div class="row extra"><${Slot} name="composer.actions"/></div>
-    <div class="row" data-mux="composer-actions">
-      <input ref=${pick} type="file" multiple hidden onChange=${(e: any) => { upload(session, e.target.files); e.target.value = ''; }}/>
-      <button class="ib" title="Attach files" aria-label="Attach files" onClick=${() => pick.current.click()}><${Icon} name="paperclip"/></button>
-      <${Toolbar} session=${session}/><span class="grow"></span>
-      ${working && html`<button class="btn" onClick=${() => session.stop()}><${Icon} name="stop" size=${14}/> Stop</button>`}
-      ${(!working || v.trim() || session.files.value.length > 0) && html`<button class="btn main" disabled=${(!v.trim() && !session.files.value.length) || session.conn.value !== 'open'} onClick=${() => submit(session)}><${Icon} name="send" size=${14}/> ${working ? 'Steer' : 'Send'}</button>`}</div></div>`;
+    <div class="row bar" data-mux="composer-actions">
+      <input ref=${pick} type="file" multiple hidden onChange=${(e: any) => { void upload(session, e.target.files); e.target.value = ''; }}/>
+      ${opt('showUpload', true) && html`<button type="button" class="ib" title="Attach files" aria-label="Attach files" onClick=${() => pick.current.click()}><${Icon} name="paperclip"/></button>`}
+      <${Pickers} session=${session}/><span class="grow"></span>
+      <${ContextGauge} session=${session} run=${(c: string) => void run(session, c)}/><${Actions} session=${session}/>
+      ${working && html`<button type="button" class="btn stop" title="Stop (Esc)" onClick=${() => session.stop()}><${Icon} name="stop" size=${14}/> <span>Stop</span></button>`}
+      ${(!working || !empty) && html`<button type="button" class="btn main send" disabled=${empty || offline} title=${offline ? 'Not connected' : ctrl ? 'Ctrl+Enter' : 'Enter'} onClick=${() => void submit(session)}><${Icon} name="send" size=${14}/> <span>${working ? 'Steer' : 'Send'}</span></button>`}</div></div></div>`;
 }
 export const Composer = register('composer', StockComposer);
+
+// ---- keys that work anywhere on the page. A key someone is typing into a field is never taken.
+const typing = (t: any) => !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+addEventListener('keydown', (e) => {
+  if (e.defaultPrevented) return;
+  const t = e.target as any;
+  if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === 'Space') { e.preventDefault(); setCollapsed(!collapsed.peek(), true); return; }
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l') {
+    if (t?.closest?.('.cm-editor, .monaco-editor, .xterm')) return;
+    e.preventDefault(); cur().clear(); return;
+  }
+  if (e.key === '/' && collapsed.peek() && !e.ctrlKey && !e.metaKey && !e.altKey && !typing(t)) {
+    e.preventDefault(); if (!cur().draft.peek()) cur().draft.value = '/'; setCollapsed(false, true); return;
+  }
+  // Esc stops the turn, unless something on top of the page, a list or another field has the key.
+  if (e.key === 'Escape' && !overlayOpen() && !(typing(t) && t.dataset?.mux !== 'composer-input') && cur().working.peek()) { e.preventDefault(); cur().stop(); }
+});
+// A question from the agent brings the box back.
+onEvent((s, e) => { if (s.id === cur().id && /^(confirm|select|multiselect|input)_request$/.test(e.type) && collapsed.peek()) setCollapsed(false); });

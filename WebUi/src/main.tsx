@@ -9,6 +9,8 @@ import { Workspace, lay, ws, act, verb, openPanel, closePanel, catalog, toggleSi
 import { restartServe, checkUpdate } from './ui/panels.js';
 import { RowMenu, needs, sidebarHooks } from './ui/sidebar.js';
 import { viewing } from './ui/chat.js';
+import { LogButton } from './ui/logpanel.js';
+import { copyText } from './ui/pop.js';
 import { applyLook, startThemes, scheme, LookSettings } from './ui/look.js';
 import { Slot, startExts } from './ui/ext.js';
 import { rects, panelsOf, leaves, clone } from './core/layout.js';
@@ -75,7 +77,7 @@ const paletteOpen = signal(false);
 const copyLast = () => {
   const last = [...cur().items.peek()].reverse().find((i) => i.kind === 'text');
   if (!last) return toast('Nothing to copy yet.');
-  navigator.clipboard?.writeText(last.text.value).then(() => toast('Copied the last reply.'), () => toast('Copy failed.'));
+  void copyText(last.text.value).then((ok) => toast(ok ? 'Copied the last reply.' : 'Copy failed.'));
 };
 const toChat = () => openPanel('chat');
 function entries() {
@@ -163,7 +165,7 @@ const Header = register('header', StockHeader);
 function StockFooter() {
   const s = cur(), ok = state() === 'connected';
   return html`<footer data-mux="footer"><span class=${'mark ' + (ok ? (s.ask.value ? 'wait' : s.working.value ? 'run' : 'ok') : 'bad')}></span>${ok ? (s.ask.value ? 'Needs your answer' : s.working.value ? 'Working' : 'Ready') : 'Reconnecting'}
-    ${Object.entries(s.chips.value).map(([k, v]) => html`<span key=${k} class="fchip" title=${k}>${v}</span>`)}<span class="grow"></span><a class="link" href="/">Classic UI</a>${health.value.version && html`<span class="fchip">${health.value.version}</span>`}<span class="keys fchip"><kbd>Ctrl K</kbd> search <kbd>Alt</kbd> + arrows to move around</span></footer>`;
+    ${Object.entries(s.chips.value).map(([k, v]) => html`<span key=${k} class="fchip" title=${k}>${v}</span>`)}<span class="grow"></span><${LogButton}/><a class="link" href="/">Classic UI</a>${health.value.version && html`<span class="fchip">${health.value.version}</span>`}<span class="keys fchip"><kbd>Ctrl K</kbd> search <kbd>Alt</kbd> + arrows to move around</span></footer>`;
 }
 const Footer = register('footer', StockFooter);
 const Toasts = register('toast', () => html`<div class="toasts" role="status">${toasts.value.map((t) => html`<div key=${t.id} class=${'toast' + (t.leaving ? ' leaving' : '')}>${t.from && html`<b>${t.from}</b>`} ${t.text}</div>`)}</div>`);
