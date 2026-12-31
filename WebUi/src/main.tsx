@@ -11,6 +11,7 @@ import { Workspace, lay, ws, act, verb, openPanel, closePanel, catalog, toggleSi
 import { restartServe, checkUpdate } from './ui/panels.js';
 import { RowMenu, needs, stateOf, sidebarHooks } from './ui/sidebar.js';
 import { viewing } from './ui/chat.js';
+import './ui/open-session.js';
 import { LogButton } from './ui/logpanel.js';
 import { copyText } from './ui/pop.js';
 import { applyLook, startThemes, scheme, LookSettings } from './ui/look.js';

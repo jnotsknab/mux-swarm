@@ -1,5 +1,11 @@
 [
  {
+  "name": "jobs",
+  "title": "Jobs",
+  "description": "Give the agent tasks for the background: each runs in its own session beside your conversation and asks you when it needs you.",
+  "needs": "Python"
+ },
+ {
   "name": "model-studio",
   "title": "3D studio",
   "description": "Shape a twisted pot with sliders or by asking, turn it in 3D and save it for printing.",

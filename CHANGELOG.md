@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`/apps on`** gives an agent of an existing setup these tools. New setups have them, with extensions turned on.
 - **A guide for loose wishes** in the `mux-guide` skill, and tested recipes in `mini-apps`: a video beside the chat, processor load, a theme.
 
+- **Jobs**, a ready-made app: give the agent tasks for the background. Each runs in its own session beside the conversation, shows its output and result, asks you
+  when it needs you, and can be stopped. In the web page, in the terminal (`/jobs`) and as tools for the agent.
+
 ### Changed
 - **The new web UI is the default page of `--serve`.** The previous page is at `/?ui=classic`, and is also shown when the
   new page's files are missing.
