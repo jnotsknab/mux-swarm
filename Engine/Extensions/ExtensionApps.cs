@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace MuxSwarm.Engine.Extensions;
 
@@ -10,7 +11,7 @@ internal static partial class ExtensionHub
 {
     /// <summary>Test seams: the apps folder, the opened-apps file, the keep target and config saving.</summary>
     internal static string? AppsOverride, StateOverride, KeepOverride;
-    internal static Action<AppConfig> SaveConfig = c => Common.SaveConfig(c);
+    internal static Action<Action<JsonObject>> SaveConfig = ConfigFile.Update;
 
     /// <summary><c>&lt;sandbox&gt;/apps</c> (agents write there with their normal file tools), else <c>&lt;install&gt;/Apps</c>.</summary>
     internal static string AppsDirectory => AppsOverride ?? Path.GetFullPath(
@@ -242,9 +243,15 @@ internal static partial class ExtensionHub
             // A folder with a running process cannot be moved on every system: stop it first.
             ExtensionHost.RestartOne(name, null, []);
             if (Move(row.Dir, target) is { } why) { Reload(name); return Fail(why); }
+            try { SaveConfig(root => root.Section("extensions").SetListed("trusted", name, true)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                Move(target, row.Dir);
+                Reload(name);
+                return Fail($"not kept, Config.json was not changed: {ex.Message}");
+            }
             ExtensionGallery.Forget(name);
             if (!config.Extensions.Trusted.Contains(name)) config.Extensions.Trusted.Add(name);
-            SaveConfig(config);
             UpdateState(s => { s.Opened.Remove(name); s.Approved.Remove(name); });
         }
         Reload(name);

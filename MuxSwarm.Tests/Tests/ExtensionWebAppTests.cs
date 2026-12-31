@@ -16,7 +16,7 @@ public sealed class ExtensionWebAppTests : IDisposable
     private readonly Func<AppConfig> _oldConfig = ExtensionHub.Config;
     private readonly Action<object> _oldEmit = ExtensionHub.Emit;
     private readonly Func<int> _oldPages = ExtensionHub.Pages;
-    private readonly Action<AppConfig> _oldSave = ExtensionHub.SaveConfig;
+    private readonly Action<Action<System.Text.Json.Nodes.JsonObject>> _oldSave = ExtensionHub.SaveConfig;
     private int _saves;
 
     private string Installed => Path.Combine(_root, "installed");

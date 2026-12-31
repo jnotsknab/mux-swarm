@@ -455,10 +455,11 @@ public sealed class WebNextMediaTests : IAsyncLifetime
     public async Task EngineVoice_IsReadAndSaved_AndOnlyFromJson()
     {
         var speech = App.Config.Speech;
-        var save = SpeechCommand.SaveSpeech;
-        var saved = new List<string>();
+        var path = PlatformContext.ConfigPath;
+        var before = File.Exists(path) ? File.ReadAllBytes(path) : null;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "{}");
         App.Config.Speech = new SpeechConfig();
-        SpeechCommand.SaveSpeech = s => saved.Add(s.Voice + "|" + s.Local.TtsVoice);
         try
         {
             await using var serve = await MediaServe.StartAsync();
@@ -473,16 +474,17 @@ public sealed class WebNextMediaTests : IAsyncLifetime
             Assert.Equal(400, (await Post("""{"voice":5}""")).Item1);
             Assert.Equal(400, (await Post("{}")).Item1);
             Assert.Equal(400, (await Post($$"""{"voice":"{{new string('a', 101)}}"}""")).Item1);
-            Assert.Empty(saved);
+            Assert.Equal("{}", File.ReadAllText(path));
             Assert.Equal((200, """{"voice":"marin","backend":"realtime"}"""), await Post("""{"voice":" marin "}"""));
             App.Config.Speech!.Backend = "local";
             Assert.Equal((200, """{"voice":"af_sky","backend":"local"}"""), await Post("""{"voice":"af_sky"}"""));
-            Assert.Equal(["marin|", "marin|af_sky"], saved);
+            var saved = JsonDocument.Parse(File.ReadAllText(path)).RootElement.GetProperty("speech");
+            Assert.Equal(("marin", "af_sky"), (saved.GetProperty("voice").GetString(), saved.GetProperty("local").GetProperty("ttsVoice").GetString()));
         }
         finally
         {
             App.Config.Speech = speech;
-            SpeechCommand.SaveSpeech = save;
+            if (before is null) File.Delete(path); else File.WriteAllBytes(path, before);
         }
     }
 }

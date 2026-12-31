@@ -15,7 +15,7 @@ public sealed class ExtensionGalleryUpdateTests : IDisposable
     private readonly Func<AppConfig> _oldConfig = ExtensionHub.Config;
     private readonly Action<object> _oldEmit = ExtensionHub.Emit;
     private readonly Func<int> _oldPages = ExtensionHub.Pages;
-    private readonly Action<AppConfig> _oldSave = ExtensionHub.SaveConfig;
+    private readonly Action<Action<System.Text.Json.Nodes.JsonObject>> _oldSave = ExtensionHub.SaveConfig;
 
     private string Gallery => Path.Combine(_root, "gallery");
     private string Apps => Path.Combine(_root, "apps");

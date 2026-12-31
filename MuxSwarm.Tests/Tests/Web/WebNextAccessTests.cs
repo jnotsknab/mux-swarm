@@ -73,6 +73,20 @@ public class WebNextAccessTests(BrowserFixture browser) : IClassFixture<BrowserF
         Assert.Equal(1, saved.RootElement.GetProperty("mine").GetInt32());
     });
 
+    // Config.json is read without regard to case, so a second block in another spelling would replace the user's.
+    [Fact]
+    public Task ASwitch_KeepsTheSignInOfABlockSpelledDifferently() => Endpoint(Token, "http://127.0.0.1:6723", async (http, path) =>
+    {
+        File.WriteAllText(path, "{\"Serve\":{\"Editable\":false,\"auth\":{\"enabled\":true,\"token\":\"kept\"}}}");
+
+        Assert.Equal(HttpStatusCode.OK, (await Post(http, "{\"editable\":true}", Token)).StatusCode);
+
+        var next = JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(path), MuxSwarm.Setup.Setup.CfgSerialOpts)!;
+        Assert.True(next.Serve.Editable);
+        Assert.True(next.Serve.Auth?.Enabled);
+        Assert.Equal("kept", next.Serve.Auth?.Token);
+    });
+
     [Theory]
     [InlineData(Token, null, "http://127.0.0.1:6723", HttpStatusCode.Unauthorized)]
     [InlineData(Token, "wrong", "http://127.0.0.1:6723", HttpStatusCode.Unauthorized)]
