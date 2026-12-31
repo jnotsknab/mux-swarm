@@ -61,20 +61,40 @@ internal static partial class ExtensionHub
 
     private static AppState ReadState()
     {
-        try { return File.Exists(StatePath) ? JsonSerializer.Deserialize<AppState>(File.ReadAllText(StatePath)) ?? new() : new(); }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { return new(); }
+        for (int attempt = 0; ; attempt++)
+            try { return File.Exists(StatePath) ? JsonSerializer.Deserialize<AppState>(File.ReadAllText(StatePath)) ?? new() : new(); }
+            catch (JsonException) { return new(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt == 20) return new();
+                Thread.Sleep(25);                                      // another process is putting a new one in place
+            }
     }
 
     private static void UpdateState(Action<AppState> change)
     {
         lock (Gate)
         {
+            // Several Mux processes share this file: read, change and write it as one step, and never leave half of it behind.
+            Directory.CreateDirectory(Path.GetDirectoryName(StatePath)!);
+            using var alone = Patiently(() => new FileStream(StatePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None));
             var state = ReadState();
             change(state);
-            Directory.CreateDirectory(Path.GetDirectoryName(StatePath)!);
-            File.WriteAllText(StatePath, JsonSerializer.Serialize(state));
+            var next = StatePath + ".tmp";
+            File.WriteAllText(next, JsonSerializer.Serialize(state));
+            Patiently(() => { File.Move(next, StatePath, overwrite: true); return true; });
         }
     }
+
+    private static T Patiently<T>(Func<T> act)
+    {
+        for (int attempt = 0; ; attempt++)
+            try { return act(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 200) { Thread.Sleep(25); }
+    }
+
+    /// <summary>The user opened this app at some time.</summary>
+    internal static bool WasOpened(string name) => ReadState() is var s && (s.Opened.Contains(name) || s.Approved.Contains(name));
 
     internal static bool IsOpened(string name) => ReadState().Opened.Contains(name);
 
