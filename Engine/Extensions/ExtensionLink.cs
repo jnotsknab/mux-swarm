@@ -59,6 +59,13 @@ internal static class ExtensionLink
         return reply.ValueKind == JsonValueKind.Object ? reply.Deserialize<ExtensionHub.AppResult>(Json)! : new(false, "the main process did not answer");
     }
 
+    /// <summary>Update a ready-made app in the main serve, which runs it.</summary>
+    internal static async Task<ExtensionHub.AppResult> UpdateAsync(string name, CancellationToken ct)
+    {
+        var reply = await SendAsync(new { name, method = "update" }, TimeSpan.FromSeconds(60), ct);
+        return reply.ValueKind == JsonValueKind.Object ? reply.Deserialize<ExtensionHub.AppResult>(Json)! : new(false, "the main process did not answer");
+    }
+
     /// <summary>Run a tool of an app that lives in the main serve.</summary>
     internal static async Task<string> UseAsync(string app, string? tool, JsonElement args, CancellationToken ct)
     {
@@ -150,6 +157,7 @@ internal static class ExtensionLink
     {
         string name = request.GetProperty("name").GetString() ?? "", method = request.GetProperty("method").GetString() ?? "";
         if (method == "open") return await ExtensionHub.OpenAsync(name, byUser: false);
+        if (method == "update") return await ExtensionGallery.UpdateAsync(name, ct);
         if (method == "use")
             return await AppTools.UseHere(name, request.TryGetProperty("tool", out var t) ? t.GetString() : null,
                 request.TryGetProperty("params", out var a) ? a : default, ct);

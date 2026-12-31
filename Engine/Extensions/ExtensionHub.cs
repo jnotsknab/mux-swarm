@@ -58,7 +58,11 @@ internal static partial class ExtensionHub
     internal static ExtensionRegistry.Result Load(AppConfig config)
     {
         lock (Gate)
-            return ExtensionRegistry.Load(config.Extensions, config.Console.Tui, AppsDirectory, ClosedAppDirectories(config));
+        {
+            var result = ExtensionRegistry.Load(config.Extensions, config.Console.Tui, AppsDirectory, ClosedAppDirectories(config));
+            ExtensionGallery.Hold(result.Extensions.Where(e => IsAppDirectory(e.Dir)).Select(e => e.Name));
+            return result;
+        }
     }
 
     // Reload the registry and restart (or stop) one extension's process.
@@ -363,6 +367,6 @@ internal static partial class ExtensionHub
     /// <summary>Test seam: forget revisions, reports and watch state.</summary>
     internal static void ResetForTests()
     {
-        Revs.Clear(); Reports.Clear(); Waiters.Clear(); Watch.Clear(); StartProblems.Clear();
+        Revs.Clear(); Reports.Clear(); Waiters.Clear(); Watch.Clear(); StartProblems.Clear(); ExtensionGallery.Release();
     }
 }

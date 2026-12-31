@@ -2400,6 +2400,7 @@ internal class App
         List<string> problems;
         lock (Engine.Extensions.ExtensionHub.Gate)   // the web UI's file watcher restarts single processes
         {
+            if (Config.Extensions.Enabled) Engine.Extensions.ExtensionGallery.RefreshAll();
             result = Engine.Extensions.ExtensionHub.Load(Config);
             var trusted = Engine.Extensions.ExtensionHub.Trusted(Config);
             var unsandboxed = new HashSet<string>(Config.Extensions.Unsandboxed ?? [], StringComparer.Ordinal);

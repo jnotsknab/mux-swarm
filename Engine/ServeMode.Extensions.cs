@@ -74,6 +74,7 @@ public static partial class ServeMode
         if (ServeThreads.IsChild) app.Map("/api/ext-link", ExtensionLink.HandleAsync);
         app.MapGet("/api/gallery", (HttpContext c) => WriteJson(c, 200, ExtensionGallery.List()));
         app.MapPost("/api/gallery/{name}/open", async (HttpContext c, string name) => await WriteResult(c, await ExtensionGallery.OpenAsync(name, c.RequestAborted)));
+        app.MapPost("/api/gallery/{name}/update", async (HttpContext c, string name) => await WriteResult(c, await ExtensionGallery.UpdateAsync(name)));
 
         app.MapGet("/api/apps", (HttpContext c) => WriteJson(c, 200, ExtensionHub.List().Where(e => e.Kind == "app")));
         app.MapPost("/api/apps", async (HttpContext c) =>

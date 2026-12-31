@@ -2159,7 +2159,11 @@ after the session began.
 
 **Ready-made apps** ship in `Runtime/gallery` and are only files until opened, from the Extensions panel, with `/apps open <name>`, or
 `POST /api/gallery/<name>/open` (`GET /api/gallery` lists them). Opening copies the app into `<sandbox>/apps/<name>`; from then on it is an
-ordinary mini app. A copy that exists is never overwritten. `/apps` lists what is there, `/apps close <name>` closes one. A kept app stays listed and opens by its name.
+ordinary mini app. When a newer app ships with Mux, a copy nobody changed follows it silently: at the next start or when
+it is opened, never while it runs. A changed copy, or an old one without a record of what was copied, opens as it is and gets
+"Update available" in the Extensions panel and in `/apps`; `/apps update <name>` or `POST /api/gallery/<name>/update` stops it, moves the
+old folder to `<sandbox>/apps/.backup/<name>-<date>`, keeps files that were added to it and starts the new one. What the app saved is not
+touched, and a kept app is never offered an update. `/apps` lists what is there, `/apps close <name>` closes one. A kept app stays listed and opens by its name.
 The Kanban board (`/board`) is one file shared by the web page, the terminal and the agent. The Live window builds its
 container image only when you press Prepare, and never starts Docker.
 

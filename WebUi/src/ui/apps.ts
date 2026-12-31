@@ -18,15 +18,24 @@ const failing = (x: Ext) => x.state === 'error' || stopped(x) || Object.values(x
 export function edit(name: string, path?: string) { editing.value = { name, path }; openPanel('source'); }
 
 // ---- the apps that ship with Mux: only files until one is opened
-interface Ready { name: string; title: string; description: string; needs?: string; state: string }
+interface Ready { name: string; title: string; description: string; needs?: string; state: string; update: boolean }
 const ready = signal<Ready[]>([]);
+const loadReady = () => api('/api/gallery').then((l) => { if (Array.isArray(l)) ready.value = l; }, () => {});
+/** A newer version ships than this copy, and the copy was changed or is in use: the user decides. */
+const outdated = (name: string) => ready.value.some((a) => a.name === name && a.update);
+async function update(name: string) {
+  if (!await ask({ title: `Update ${name}?`, text: 'It closes and starts again as the version that came with Mux. The present folder moves to apps/.backup, with every change made to it. What you saved in the app stays.', ok: 'Update' })) return;
+  const r = await tell(post(`/api/gallery/${name}/update`));
+  if (r) toast(r.message);
+  void loadReady();
+}
 function Gallery() {
-  const [busy, setBusy] = useState(''), states = exts.value.map((x) => x.name + x.state).join();
-  useEffect(() => { api('/api/gallery').then((l) => { if (Array.isArray(l)) ready.value = l; }, () => {}); }, [states]);
+  const [busy, setBusy] = useState(''), states = exts.value.map((x) => x.name + x.state + x.rev).join();
+  useEffect(() => { void loadReady(); }, [states]);
   const open = async (a: Ready) => { setBusy(a.name); chosen.value = a.name; await tell(post(`/api/gallery/${a.name}/open`)); setBusy(''); };
   const list = ready.value.filter((a) => a.state !== 'on');
   if (!list.length) return null;
-  return html`<h3>Ready-made apps</h3><ul class="gallery">${list.map((a) => html`<li key=${a.name}><b>${a.title}</b><button class="btn" disabled=${!!busy} onClick=${() => open(a)}>${busy === a.name ? 'Opening' : 'Open'}</button><p>${a.description}${a.needs ? ` Needs ${a.needs}.` : ''}</p></li>`)}</ul>`;
+  return html`<h3>Ready-made apps</h3><ul class="gallery">${list.map((a) => html`<li key=${a.name}><b>${a.title}</b><button class="btn" disabled=${!!busy} onClick=${() => open(a)}>${busy === a.name ? 'Opening' : 'Open'}</button><p>${a.description}${a.needs ? ` Needs ${a.needs}.` : ''}${a.update && html` <button class="link" onClick=${() => update(a.name)}>Update available</button>`}</p></li>`)}</ul>`;
 }
 
 function NewApp() {
@@ -60,9 +69,11 @@ function Detail({ x }: { x: Ext }) {
       ${x.state === 'untrusted' && html`<button class="btn main" onClick=${() => enable(true, true)}>Trust and turn on</button>`}
       ${x.state === 'disabled' && html`<button class="btn main" onClick=${() => enable(true)}>Turn on</button>`}
       ${stopped(x) && html`<button class="btn main" onClick=${() => tell(post(`/api/ext/${n}/reload`))}><${Icon} name="refresh" size=${14}/> Start again</button>`}
+      ${app && outdated(n) && html`<button class="btn" onClick=${() => update(n)}><${Icon} name="download" size=${14}/> Update</button>`}
       <button class="btn" onClick=${() => edit(n)}><${Icon} name="edit" size=${14}/> Source</button>
       ${on && html`<button class="btn" onClick=${async () => { if (app ? await tell(post(`/api/apps/${n}/close`)) : await enable(false)) layoutHook.apply(x.components.filter((c) => c.slot === 'panel').map((c) => ({ op: 'close', panel: `${n}/${c.id}` }))); }}>${app ? 'Close' : 'Turn off'}</button>`}
       ${app && html`<button class="btn quiet" onClick=${async () => { if (await ask({ title: `Delete ${n}?`, text: 'Its folder moves to apps/.trash. What it saved stays.', ok: 'Delete', danger: true }) && await tell(api(`/api/apps/${n}`, { method: 'DELETE' }))) toast(`${n} moved to apps/.trash.`); }}><${Icon} name="trash" size=${14}/> Delete</button>`}</div>
+    ${app && outdated(n) && html`<p class="muted">Update available: a newer version came with Mux. This copy stays until you update it.</p>`}
     ${x.state === 'untrusted' && html`<p class="muted">It runs code on this computer. Trust it only if you know where it comes from.</p><${Access} kind="configExposed"/>`}
     ${x.css.length > 0 && x.api !== 1 && html`<p class="muted">Its stylesheet was written for the classic page and is not used here.</p>`}
     ${facts.length > 0 && html`<dl>${facts.map(([k, v], i) => html`<dt key=${'t' + i}>${k}</dt><dd key=${'d' + i}>${v}</dd>`)}</dl>`}
@@ -78,7 +89,7 @@ export function Extensions() {
   }
   const group = (kind: string, title: string, none: string) => {
     const l = list.filter((e) => e.kind === kind);
-    return html`<h3>${title}</h3>${l.length ? html`<ul class="ext-list">${l.map((e) => html`<li key=${e.name}><button aria-current=${e === x} onClick=${(ev: any) => { chosen.value = e.name; const main = ev.currentTarget.closest('.ext').querySelector('.ext-main'); if (main.offsetLeft < 40) requestAnimationFrame(() => main.scrollIntoView({ block: 'start', behavior: 'smooth' })); }}><span class=${'mark ' + (failing(e) ? 'bad' : e.state === 'on' ? 'ok' : e.state === 'waiting' ? 'wait' : '')}></span><b>${e.name}</b><small>${stopped(e) ? 'Stopped' : STATE[e.state] || e.state}</small></button></li>`)}</ul>` : html`<p class="muted">${none}</p>`}`;
+    return html`<h3>${title}</h3>${l.length ? html`<ul class="ext-list">${l.map((e) => html`<li key=${e.name}><button aria-current=${e === x} onClick=${(ev: any) => { chosen.value = e.name; const main = ev.currentTarget.closest('.ext').querySelector('.ext-main'); if (main.offsetLeft < 40) requestAnimationFrame(() => main.scrollIntoView({ block: 'start', behavior: 'smooth' })); }}><span class=${'mark ' + (failing(e) ? 'bad' : e.state === 'on' ? 'ok' : e.state === 'waiting' ? 'wait' : '')}></span><b>${e.name}</b><small>${stopped(e) ? 'Stopped' : outdated(e.name) ? 'Update available' : STATE[e.state] || e.state}</small></button></li>`)}</ul>` : html`<p class="muted">${none}</p>`}`;
   };
   return html`<div class="ext scroll"><div class="ext-side">${group('extension', 'Extensions', 'None installed.')}${group('app', 'Mini apps', 'None open yet.')}<${Gallery}/><${NewApp}/></div>
     ${x ? html`<${Detail} key=${x.name} x=${x}/>` : html`<div class="ext-main"><h2>Nothing here yet</h2><p>Ask the agent for the view you are missing. It writes a mini app and opens it as a panel.</p><p class="muted">An extension can also replace these parts: ${partNames().join(', ')}.</p></div>`}</div>`;

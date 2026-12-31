@@ -19,6 +19,7 @@ internal static partial class ExtensionHub
             : Path.Combine(Config().Filesystem.SandboxPath, "apps"));
 
     // Kept outside the sandbox, so writing files alone never turns an app on.
+    internal static string StateDirectory => Path.GetDirectoryName(StatePath)!;
     private static string StatePath => StateOverride ?? Path.Combine(ExtensionRegistry.DefaultDirectory, "apps.state.json");
 
     /// <summary>Where an app or an extension with a web view keeps its files. Outside its own folder: saving never reloads
@@ -74,7 +75,7 @@ internal static partial class ExtensionHub
         }
     }
 
-    private static bool IsOpened(string name) => ReadState().Opened.Contains(name);
+    internal static bool IsOpened(string name) => ReadState().Opened.Contains(name);
 
     /// <summary>True when a sandbox or a gating extension is configured: each new app then needs the user's yes.</summary>
     internal static bool Gated(AppConfig config)
@@ -139,6 +140,7 @@ internal static partial class ExtensionHub
         if (!config.Extensions.Enabled) return Fail("extensions are off: /set extensions.enabled on, then /refresh");
         if (!ExtensionRegistry.IsValidName(name)) return Fail("invalid app name");
         var dir = Path.Combine(AppsDirectory, name);
+        ExtensionGallery.Refresh(name);
         if (!Directory.Exists(dir))
             return Find(name) is { Kind: "extension" } kept ? await OpenInstalledAsync(kept, ct)
                 : Fail($"{dir} does not exist.{Known()}");
@@ -240,6 +242,7 @@ internal static partial class ExtensionHub
             // A folder with a running process cannot be moved on every system: stop it first.
             ExtensionHost.RestartOne(name, null, []);
             if (Move(row.Dir, target) is { } why) { Reload(name); return Fail(why); }
+            ExtensionGallery.Forget(name);
             if (!config.Extensions.Trusted.Contains(name)) config.Extensions.Trusted.Add(name);
             SaveConfig(config);
             UpdateState(s => { s.Opened.Remove(name); s.Approved.Remove(name); });
@@ -257,6 +260,7 @@ internal static partial class ExtensionHub
         {
             ExtensionHost.RestartOne(name, null, []);
             if (Move(row.Dir, target) is { } why) { Reload(name); return Fail(why); }
+            ExtensionGallery.Forget(name);
             UpdateState(s => { s.Opened.Remove(name); s.Approved.Remove(name); });
         }
         Reload(name);
@@ -264,7 +268,7 @@ internal static partial class ExtensionHub
     }
 
     // Retries while a just-stopped process releases its files; copies when the target is on another volume.
-    private static string? Move(string from, string to)
+    internal static string? Move(string from, string to)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(to)!);
         bool otherDrive = PlatformContext.IsWindows && !string.Equals(Path.GetPathRoot(from), Path.GetPathRoot(to), PathComparison);
