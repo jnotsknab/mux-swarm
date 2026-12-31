@@ -15,7 +15,7 @@ import { FlowsPanel } from './graph/flows.js';
 import { BrowserPanel } from './browser.js';
 import { VoicePanel } from './voice.js';
 import { api } from '../api.js';
-import { cur, commands, toast } from '../app.js';
+import { cur, commands, toast, session, send } from '../app.js';
 
 export interface Panel { id: string; title: string; icon: string; from?: string; C: any; hidden?: boolean }
 
@@ -49,6 +49,20 @@ export const panels: Panel[] = [
 
 export async function restartServe() {
   if (!await ask({ title: 'Restart the server?', text: 'Running turns stop. The page reconnects by itself.', ok: 'Restart', danger: true })) return;
-  try { await api('/api/restart', { method: 'POST' }); toast('Restarting. The page reconnects by itself.'); } catch (e: any) { toast(e.message); }
+  try {
+    // The new server starts with an empty history: note the conversation that is live, and resume it there.
+    const main = session(''), live: string | undefined = (await api('/api/status', {}, ''))?.session;
+    await api('/api/restart', { method: 'POST' });
+    toast('Restarting. The page reconnects by itself.');
+    if (!live) return;
+    let down = false;
+    const stop = main.conn.subscribe((state) => {
+      if (state !== 'open') { down = true; return; }
+      if (!down) return;
+      stop();
+      // Nothing was saved if no turn ran: then there is nothing to resume.
+      api('/api/sessions/' + encodeURIComponent(live), {}, '').then(() => send('/resume ' + live, main), () => {});
+    });
+  } catch (e: any) { toast(e.message); }
 }
 export const checkUpdate = updateCheck;

@@ -1674,6 +1674,12 @@ public static partial class ServeMode
     // flaky "__CANCEL__ -> /qc -> /exit over the WS" dance the web app used for a server restart.
     private static async Task HandleRestart(HttpContext context)
     {
+        // Refuse while still up: after the 202 this process is gone.
+        if (State.Relauncher.Preflight() is { } problem)
+        {
+            await WriteJson(context, 409, new { error = $"Not restarted, the server stays up: {problem}" });
+            return;
+        }
         await WriteJson(context, 202, new { status = "restarting" });
         _ = Task.Run(async () =>
         {
