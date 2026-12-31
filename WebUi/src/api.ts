@@ -15,6 +15,7 @@ export async function api(path: string, opts: any = {}, thread = ''): Promise<an
   if (r.status === 401) expired();
   const type = r.headers.get('content-type') || '';
   const data = type.includes('json') ? await r.json() : await r.text();
+  if (r.ok && type.includes('text/html')) throw new Error('This server has no ' + path.split('?')[0]);
   if (!r.ok) throw new Error((data && data.error) || (typeof data === 'string' && data) || r.statusText);
   return data;
 }

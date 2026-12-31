@@ -194,7 +194,7 @@ function Sidebar({ rail }: { rail?: boolean }) {
   };
   return html`<div class="dock-in" onKeyDown=${nav} data-mux="sidebar">
     <div class="dock-top"><${NewThread}/><button class="ib" aria-label="Collapse the sidebar" title="Ctrl+B" onClick=${() => sidebarHooks.toggle()}><span class="flip"><${Icon} name="chevron"/></span></button></div>
-    <label class="dock-search"><${Icon} name="search" size=${14}/><input type="search" aria-label="Search threads and sessions" placeholder="Search threads and sessions" value=${query.value} onInput=${(e: any) => { query.value = e.target.value; }} onKeyDown=${(e: any) => { if (e.key === 'Escape' && query.value) { e.stopPropagation(); query.value = ''; } }}/></label>
+    <label class="dock-search"><${Icon} name="search" size=${14}/><input type="search" aria-label="Search threads and sessions" placeholder="Search" value=${query.value} onInput=${(e: any) => { query.value = e.target.value; }} onKeyDown=${(e: any) => { if (e.key === 'Escape' && query.value) { e.stopPropagation(); query.value = ''; } }}/></label>
     <div class="dock-scroll scroll"><${Threads}/><${Sessions}/></div>
     <nav class="dock-foot" aria-label="Mux">${[['extensions', 'Extensions', 'puzzle'], ['panels', 'Panels', 'plus'], ['settings', 'Settings', 'sun'], ['commands', 'Commands', 'terminal']].map(([k, label, icon]) => html`<button key=${k} title=${label} onClick=${() => sidebarHooks.foot(k)}><${Icon} name=${icon}/><span>${label}</span></button>`)}</nav>
   </div>`;

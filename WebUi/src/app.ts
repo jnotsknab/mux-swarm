@@ -51,6 +51,7 @@ export function send(line: string, s: Session = cur()): boolean {
 
 export async function refreshThreads() {
   const r = await api('/api/threads');
+  if (!Array.isArray(r?.items)) return;
   maxThreads.value = r.max;
   threads.value = r.items;
   r.items.forEach((t: any) => session(t.id));
@@ -109,7 +110,7 @@ export async function resume(name: string, inNewThread = false) {
 let timer: any;
 export function start() {
   const load = () => {
-    api('/api/agents').then((a) => { agents.value = a; }).catch(() => {});
+    api('/api/agents').then((a) => { if (Array.isArray(a)) agents.value = a; }).catch(() => {});
     api('/api/commands').then((c) => { commands.value = c.items || []; }).catch(() => {});
     api('/api/config').then((c) => { config.value = c; }).catch(() => {});
     api('/api/health').then((c) => { health.value = c; }).catch(() => {});

@@ -36,8 +36,8 @@ public sealed class WebNextPageTests(BrowserFixture browser) : IClassFixture<Bro
             await Open(async (page, status) =>
             {
                 await Expect(status).ToHaveTextAsync("connected");
-                await Expect(page.Locator("header h1")).ToHaveTextAsync("Mux-Swarm");
-                await Expect(page.Locator("[data-mux=panel]")).ToHaveCountAsync(1);
+                await Expect(page.Locator("header h1")).ToHaveTextAsync("MUX");
+                await Expect(page.Locator("[data-mux=composer-input]")).ToHaveCountAsync(1);
                 backgrounds.Add(await page.EvaluateAsync<string>("getComputedStyle(document.body).backgroundColor"));
                 Assert.Empty(await Csp(page));
             }, serve, problems, scheme);

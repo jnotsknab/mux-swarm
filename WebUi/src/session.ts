@@ -61,6 +61,8 @@ export class Session {
   connect() {
     clearTimeout(this.retry);
     if (this.closed) return;
+    // No socket before serve has accepted this page (sign-in, or serve is down).
+    if (connection.peek() !== 'connected') { this.retry = setTimeout(() => this.connect(), 150); return; }
     if (this.ws) { this.ws.onclose = null; this.ws.close(); }
     this.conn.value = 'connecting';
     const url = new URL(withThread('/ws?replay=all', this.id), location.href);
@@ -80,7 +82,7 @@ export class Session {
     ws.onclose = () => {
       this.conn.value = 'closed';
       this.working.value = false;
-      this.retry = setTimeout(() => { if (connection.peek() !== 'signin') this.connect(); else this.retry = setTimeout(() => this.connect(), 2000); }, 1500);
+      this.retry = setTimeout(() => this.connect(), 1500);
     };
   }
   close() {
@@ -164,7 +166,7 @@ export class Session {
         this.touched.add(this.cur);
         this.working.value = true;
         this.status.value = ev.reasoning ? 'Thinking' : 'Writing';
-        this.line(ev.reasoning ? 'Thinking' : (this.cur.buf.trim().split('\n').pop() || 'Writing').slice(-120));
+        this.line(ev.reasoning ? 'Thinking' : (this.cur.buf.trim().split('\n').pop() || 'Writing').replace(/\*\*|`|^#+\s*/g, '').slice(-120));
         return;
       }
       case 'stream_end': this.endText(); return;
