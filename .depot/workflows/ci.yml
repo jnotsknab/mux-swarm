@@ -49,7 +49,20 @@ jobs:
           dotnet-version: ${{ env.DOTNET_VERSION }}
       - name: Restore dependencies
         run: dotnet restore
+      # Web UI browser tests run on the Linux leg only (every sandbox is Linux x86_64, so once is enough). The
+      # browser comes from the driver packaged with the test build, and there a missing browser fails the run.
+      - name: Install Chromium (web UI tests)
+        if: matrix.rid == 'linux-x64'
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          dotnet build MuxSwarm.Tests -c Release --no-restore
+          driver=MuxSwarm.Tests/bin/Release/net10.0/.playwright
+          "$driver/node/linux-x64/node" "$driver/package/cli.js" install --with-deps chromium
       - name: Run tests
+        env:
+          MUX_TEST_BROWSER: ${{ matrix.rid != 'linux-x64' && 'off' || '' }}
+          MUX_TEST_REQUIRE_BROWSER: ${{ matrix.rid == 'linux-x64' && '1' || '0' }}
         run: dotnet test MuxSwarm.Tests --configuration Release --no-restore --verbosity normal
 
       # Messaging bridges (Runtime/*_bridge.py) against a fake /ws. Python, so it only needs to run once:
