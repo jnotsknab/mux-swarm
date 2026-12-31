@@ -834,6 +834,7 @@ public static partial class MuxConsole
     /// </summary>
     public static void UpdateDockedFooter(uint tokens, uint threshold, bool plan, bool ultra, bool parallelSub, uint cached = 0, bool sub = false, bool giga = false)
     {
+        if (BackgroundRun) return;
         _fTokens = tokens; _fThreshold = threshold; _fPlan = plan; _fUltra = ultra; _fPsub = parallelSub; _fSub = sub; _fCached = cached; _fGiga = giga;
         if (!TuiActive) return;
         lock (ConsoleLock) { _driver!.SetFooter(tokens, threshold, plan, ultra, parallelSub, sub, cached, giga); }
@@ -876,6 +877,7 @@ public static partial class MuxConsole
     /// <summary>Push the session tool-call count into the docked footer "calls N" chip.</summary>
     public static void SetTuiToolCalls(uint calls)
     {
+        if (BackgroundRun) return;
         if (!TuiActive) return;
         lock (ConsoleLock) { _driver!.SetToolCalls(calls); }
     }
@@ -883,6 +885,7 @@ public static partial class MuxConsole
     /// <summary>Set (or clear, with null) the resolved model id shown in the docked footer.</summary>
     public static void SetTuiModel(string? model)
     {
+        if (BackgroundRun) return;
         if (!TuiActive) return;
         lock (ConsoleLock) { _driver!.SetModel(model); }
     }
@@ -890,6 +893,7 @@ public static partial class MuxConsole
     /// <summary>Set/clear the active-session id badge shown in the docked footer.</summary>
     public static void SetTuiSessionId(string? sessionId)
     {
+        if (BackgroundRun) return;
         CurrentSessionId = sessionId;
         if (!TuiActive) return;
         lock (ConsoleLock) { _driver!.SetSessionId(sessionId); }
@@ -1388,6 +1392,7 @@ internal static void TuiForceRedraw() { if (ViaDriver) lock (ConsoleLock) { _dri
     /// <summary>Set/clear the reasoning-effort chip shown in the docked footer.</summary>
     public static void SetTuiEffort(string? effort)
     {
+        if (BackgroundRun) return;
         CurrentEffort = effort;
         if (ViaDriver) lock (ConsoleLock) { _driver!.SetEffort(effort); }
     }
@@ -1401,6 +1406,7 @@ internal static void TuiForceRedraw() { if (ViaDriver) lock (ConsoleLock) { _dri
     /// Pass null to clear. No-op when the driver is not active.</summary>
     public static void SetTuiModeCycle(Func<string?>? onCycle)
     {
+        if (BackgroundRun) return;
         if (_driver is not null) _driver.OnModeCycle = onCycle;
     }
 

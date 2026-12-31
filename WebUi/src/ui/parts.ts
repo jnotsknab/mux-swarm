@@ -18,6 +18,17 @@ class Guard extends Component<{ fallback: any; children?: any; name: string }, {
   componentDidCatch(e: any) { console.warn(`part ${this.props.name} failed`, e); this.setState({ failed: true }); }
   render() { return this.state.failed ? this.props.fallback : (this.props.children as any); }
 }
+/** What fails to draw shows its plain text: one broken reply or row never takes the rest of the page with it. */
+export class Safe extends Component<{ raw: string | (() => string); children?: any }, { failed: boolean }> {
+  state = { failed: false };
+  componentDidCatch(e: any) { console.warn('could not draw this part; showing its text', e); this.setState({ failed: true }); }
+  componentDidUpdate(p: { raw: string | (() => string) }) { if (this.state.failed && typeof p.raw === 'string' && p.raw !== this.props.raw) this.setState({ failed: false }); }
+  render() {
+    if (!this.state.failed) return this.props.children as any;
+    const raw = this.props.raw;
+    return html`<pre class="raw" data-mux="undrawn">${typeof raw === 'function' ? raw() : raw}</pre>`;
+  }
+}
 export function Part({ name, props }: { name: string; props?: any }) {
   const Stock = stock[name], c = claims.value[name];
   if (!c) return html`<${Stock} ...${props}/>`;

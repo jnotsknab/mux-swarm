@@ -63,6 +63,42 @@ public sealed class WebNextChatTests(BrowserFixture browser) : IClassFixture<Bro
     }
 
     [BrowserFact]
+    public Task AReplyWithWindowsLineEndsAndAList_IsDrawn_AndSoIsWhatFollows() => Run(async c =>
+    {
+        c.Emit(new { type = "agent_turn_start", agent = "MuxAgent" },
+            new { type = "stream", agent = "MuxAgent", text = "# Title\r\n\r\n- first item\r\n- second item\r\n\r\ntail text" },
+            new { type = "stream_end", agent = "MuxAgent" },
+            new { type = "error", message = "after the list" });
+        await Expect(c.Transcript.Locator(".prose h2")).ToHaveTextAsync("Title");
+        await Expect(c.Transcript.Locator(".prose li")).ToHaveTextAsync(["first item", "second item"]);
+        await Expect(c.Transcript).ToContainTextAsync("tail text");
+        await Expect(c.Transcript).ToContainTextAsync("after the list");
+    });
+
+    [BrowserFact]
+    public Task ACodeBlockInsideAListItem_IsACodeBlock() => Run(async c =>
+    {
+        c.Emit(new { type = "agent_turn_start", agent = "MuxAgent" },
+            new { type = "stream", agent = "MuxAgent", text = "1. run this:\n\n   ```js\n   const a = 1;\n\n     indented();\n   ```\n2. then stop" },
+            new { type = "stream_end", agent = "MuxAgent" });
+        var items = c.Transcript.Locator(".prose ol > li");
+        await Expect(items).ToHaveCountAsync(2);
+        Assert.Equal("const a = 1;\n\n  indented();", (await items.First.Locator("pre").TextContentAsync())!.TrimEnd());
+        await Expect(c.Transcript.Locator(".prose")).Not.ToContainTextAsync("```");
+    });
+
+    [BrowserFact]
+    public Task ARowThatCannotBeDrawn_ShowsAsText_AndTheRestStays() => Run(async c =>
+    {
+        c.Emit(new { type = "error", message = "before" },
+            new { type = "table", columns = new[] { "a" }, rows = new object?[] { null } },
+            new { type = "error", message = "after" });
+        await Expect(c.Transcript.Locator("[data-mux=undrawn]")).ToHaveCountAsync(1);
+        await Expect(c.Transcript).ToContainTextAsync("before");
+        await Expect(c.Transcript).ToContainTextAsync("after");
+    });
+
+    [BrowserFact]
     public Task Enter_Sends_ShiftEnterBreaksTheLine_AndAnAtWordStillSends() => Run(async c =>
     {
         await c.Box.FillAsync("one");

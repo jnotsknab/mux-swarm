@@ -184,7 +184,8 @@ export class Session {
     const live: any[] = [];
     batch(() => {
       for (const ev of q) {
-        this.reduce(ev);
+        // One event the page cannot read must not take the ones after it along.
+        try { this.reduce(ev); } catch (e) { console.warn('could not read an event', ev.type, e); continue; }
         if (!this.replaying && ev.origin !== 'daemon') live.push(ev);
       }
       this.flushViews();
