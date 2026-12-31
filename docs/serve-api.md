@@ -38,7 +38,9 @@ Features:
 - **Native config editor** (Monaco): edit `Config.json` / `Swarm.json` in-browser with
   server-side JSON validation, gated by `serve.configExposed` (default off)
 - **One-click self-update** and native server restart from the Settings panel
-- Zero dependencies: single static HTML file, no build step, no npm
+- Zero dependencies: no npm, nothing to install in the browser
+- `/` is the web UI, `/?ui=classic` the previous page. When the built files (`Runtime/web-ui`) are missing, `/` shows the
+  previous page too. `/?ui=next` still works
 
 The terminal continues to show the splash screen and MCP initialization progress while the
 browser receives only agent interaction events. Combine with `--watchdog` for process-level
@@ -156,8 +158,8 @@ Opt-in bearer auth for `/api` and `/ws`, configured in `config.json`:
   bearer token.
 - `editable` (default off): gates all write operations through the editor and `/api/save` /
   `/api/fs` writes.
-- `configExposed` (default off): gates config visibility and the in-browser config editor
-  (`/api/config`, `/api/config-files/{which}`).
+- `configExposed` (default off): the in-browser config editor (`/api/config-files/{which}`), reading the config
+  folder and trusting extensions from the page. It only takes effect while `serve.auth` is on.
 - `threads.max` (default 4, `0` = off): most threads running at once (see Threads above).
 
 **Exception:** `/api/hook/{id}` is excluded from the bearer middleware. Inbound webhooks
@@ -176,6 +178,9 @@ JSON line. User input is sent back over the same socket and is fed into the agen
 
 Practical notes:
 
+- A line that starts with `!` is never run or sent to the agent: it is answered with an `error` event. Shell commands
+  of that kind work in the terminal only. This holds for prompts, steering, threads and bridges; an answer to a
+  question may start with `!`.
 - The stream is shared: multiple consumers (browser tabs, bridges) see the same events.
 - Bridges (Telegram, Discord, Signal) are just WebSocket clients: any script that reads
   `MUX_WS_URL` and connects to `/ws` can serve as a bridge.
@@ -298,7 +303,7 @@ session, and emits `{ "type": "model_changed", "agent", "model" }`. Response `{ 
 
 ## Changing access from the page
 
-- `POST /api/serve-access` with `{"editable": true|false, "configExposed": true|false}` (either or both) sets `serve.editable` / `serve.configExposed` at once and in Config.json. It answers 403 unless `serve.auth` is on (the request is then signed in) or the server listens on loopback only. A reverse proxy in front of a loopback server counts as loopback: turn on `serve.auth` there.
+- `POST /api/serve-access` with `{"editable": true|false, "configExposed": true|false}` (either or both) sets `serve.editable` / `serve.configExposed` at once and in Config.json. It answers 403 unless `serve.auth` is on (the request is then signed in) or the server listens on loopback only. A reverse proxy in front of a loopback server counts as loopback: turn on `serve.auth` there. Turning `configExposed` on always needs `serve.auth`, also on a loopback server; turning it off does not.
 
 ## Searching saved sessions
 

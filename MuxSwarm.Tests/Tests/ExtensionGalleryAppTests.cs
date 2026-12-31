@@ -70,6 +70,30 @@ public sealed class ExtensionGalleryAppTests : IDisposable
         return value;
     }
 
+    /// <summary>A file that is there but cannot be read (half-written, damaged, held by another program) is the user's work:
+    /// nothing is saved over it, the app says so, and it goes on once the file can be read again.</summary>
+    [Theory]
+    [InlineData("kanban", "board.json", "add", """{"text":"new"}""", """{"cards":[{"id":"x","col":"todo","text":"my own card"}]}""", "my own card")]
+    [InlineData("model-studio", "pot.json", "set", """{"height":95}""", """{"params":{"width":44,"depth":44,"height":80},"rev":7}""", "44")]
+    public async Task AFileThatCannotBeReadIsNeverReplaced(string name, string file, string tool, string args, string mine, string marker)
+    {
+        var path = Path.Combine(ExtensionHub.DataDirectory(name), file);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var damaged = mine[..^3];
+        File.WriteAllText(path, damaged);
+        var app = await Open(name);
+        async Task<string> Change() => (await app.RequestAsync("tool/call", new { name = tool, arguments = JsonDocument.Parse(args).RootElement }, TimeSpan.FromSeconds(30))).ToString();
+
+        var refused = await Change();
+        Assert.Contains("cannot be read, so nothing was changed", refused);
+        Assert.Equal(damaged, File.ReadAllText(path));
+
+        File.WriteAllText(path, mine);
+        Assert.DoesNotContain("cannot be read", await Change());
+        Assert.Contains(marker, File.ReadAllText(path));
+        Assert.DoesNotContain("Try moving this card", File.ReadAllText(path));
+    }
+
     private static string Panel(string app) => ExtensionPanels.Get(app, "view")?.View.ToString() ?? "";
 
     [Fact]

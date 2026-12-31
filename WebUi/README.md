@@ -1,7 +1,7 @@
 # Web UI sources
 
-The new web UI (opened with `/?ui=next` on a `--serve` instance). The default page is still
-`Runtime/mux-web-app/index.html`, which is edited directly and is not built from this folder.
+The web UI that `--serve` shows at `/`. The previous page, `Runtime/mux-web-app/index.html`, is still there at
+`/?ui=classic` and when these files are missing; it is edited directly and is not built from this folder.
 
 ## Layout
 

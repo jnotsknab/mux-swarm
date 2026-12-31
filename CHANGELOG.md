@@ -13,6 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **The new web UI is the default page of `--serve`.** The previous page is at `/?ui=classic`, and is also shown when the
+  new page's files are missing.
+- **`!commands` work in the terminal only.** Lines from the web page, its threads, the chat bridges and workflow steps
+  started under `--serve` are refused with a message instead of being run.
+- **Editing the config files from the browser needs sign-in.** `serve.configExposed` has no effect while `serve.auth` is off.
+- **`serve.browser.engine: "auto"` no longer picks Edge**, which signs a new profile in to the Windows account by itself.
+  Without Chrome, Brave or Chromium the managed browser is downloaded; `"edge"` still works when it is named.
+
 ## [v0.15.6-alpha]
 
 ### Fixed

@@ -18,6 +18,7 @@ import { applyPrefs } from './ui/apply.js';
 import { pref, setPref } from './prefs.js';
 import { Slot, startExts } from './ui/ext.js';
 import { graph } from './ui/graph/store.js';
+import { attachHost } from './ui/host.js';
 import { rects, panelsOf, leaves, clone } from './core/layout.js';
 
 const LABELS = { connecting: 'connecting', connected: 'connected', offline: 'disconnected', signin: 'sign in' };
@@ -206,6 +207,7 @@ applyPrefs();
 startThemes(onEvent);
 startExts();
 render(h(App, null), document.getElementById('app')!);
+attachHost();
 start();
 onEvent((s, e) => { if (s.id !== current.peek() && (e.type === 'select_request' || e.type === 'confirm_request' || e.type === 'multiselect_request' || e.type === 'input_request')) toast('A thread needs your answer. See the sidebar.'); });
 effect(() => { const n = needs(); document.title = (n ? `(${n}) ` : '') + 'Mux-Swarm'; });

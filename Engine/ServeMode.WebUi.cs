@@ -12,9 +12,11 @@ public static partial class ServeMode
     private sealed record WebUiBuild(string Rev, string Page, IReadOnlyDictionary<string, byte[]> Assets);
 
     /// <summary>
-    /// Serve the new web UI: <c>/?ui=next</c> is the page (with its Content-Security-Policy) and <c>/ui/&lt;rev&gt;/*</c>
-    /// its files. Every other request passes through, so the default page is served as before. Like the classic page's
-    /// files these are static and need no token; /api and /ws stay behind the auth gate.
+    /// Serve the web UI: <c>/</c> is the page (with its Content-Security-Policy) and <c>/ui/&lt;rev&gt;/*</c> its files.
+    /// <c>/?ui=classic</c> passes through to the classic page, and so does <c>/</c> when the built files are missing.
+    /// The classic page opens its threads as <c>/?thread=&lt;id&gt;</c> in frames of its own, so that stays the classic
+    /// page too. <c>/?ui=next</c> always means this page and says so when it is not built. Like the classic page's files
+    /// these are static and need no token; /api and /ws stay behind the auth gate.
     /// </summary>
     internal static void UseWebUi(WebApplication app, string? root = null)
     {
@@ -35,14 +37,14 @@ public static partial class ServeMode
                 else
                     await SendWebUi(context, 404, "text/plain; charset=utf-8", "Not found"u8.ToArray(), "no-store");
             }
-            else if ((request.Path == "/" || request.Path == "/index.html") && request.Query["ui"] == "next")
+            // Read again on each page load, so a rebuild shows without restarting serve.
+            else if ((request.Path == "/" || request.Path == "/index.html") && WantsWebUi(request.Query) is var wanted and not WebUiChoice.Classic
+                     && ((build = LoadWebUi(root)) is not null || wanted == WebUiChoice.Next))
             {
-                // Read again on each page load, so a rebuild shows without restarting serve.
-                build = LoadWebUi(root);
                 var page = build?.Page ??
                     "<!doctype html><meta charset=\"utf-8\"><title>Mux-Swarm</title><h1>The new web UI is not built</h1>" +
                     "<p>Its files are missing from Runtime/web-ui next to the program. Build or reinstall Mux-Swarm, " +
-                    "or <a href=\"/\">use the current web UI</a>.</p>";
+                    "or <a href=\"/?ui=classic\">use the classic web UI</a>.</p>";
                 context.Response.Headers.ContentSecurityPolicy = WebUiPolicy(page);
                 await SendWebUi(context, build is null ? 503 : 200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(page), "no-store");
             }
@@ -52,6 +54,14 @@ public static partial class ServeMode
             }
         });
     }
+
+    private enum WebUiChoice { Default, Next, Classic }
+
+    /// <summary>Which page the address asks for.</summary>
+    private static WebUiChoice WantsWebUi(IQueryCollection query) =>
+        query["ui"] == "next" ? WebUiChoice.Next
+        : query["ui"] == "classic" || !string.IsNullOrEmpty(query["thread"]) ? WebUiChoice.Classic
+        : WebUiChoice.Default;
 
     /// <summary>
     /// Scripts come only from this server; the one inline script (the import map) is allowed by its hash. Styles may be

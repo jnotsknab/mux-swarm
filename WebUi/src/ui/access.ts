@@ -1,12 +1,12 @@
 // Where the user meets a limit of serve: a button that lifts it, with what that allows. Serve decides whether the
-// page may do so (signed in, or reachable from this computer only).
+// page may do so (signed in, or reachable from this computer only; for the config files only signed in).
 import { html, useState } from 'mux';
 import { api } from '../api.js';
 import { config, toast } from '../app.js';
 
 const KINDS = {
   editable: { on: 'Turn on editing', off: 'Turn off editing', allows: 'Lets anyone who can open this page create and change files in the sandbox folder.' },
-  configExposed: { on: 'Turn on config editing', off: 'Turn off config editing', allows: 'Lets anyone who can open this page read and change Config.json and Swarm.json, keys written in them included, and trust extensions, which runs their code.' },
+  configExposed: { on: 'Turn on config editing', off: 'Turn off config editing', allows: 'Lets anyone who signs in here read and change Config.json and Swarm.json, keys written in them included, and trust extensions, which runs their code.' },
 };
 
 export function Access({ kind, off, onDone }: { kind: keyof typeof KINDS; off?: boolean; onDone?: () => void }) {
@@ -15,6 +15,8 @@ export function Access({ kind, off, onDone }: { kind: keyof typeof KINDS; off?: 
   if (on && !off) return null;
   if (!serve.accessFromPage) return html`<p class="set-hint access">This server is reachable from other devices without sign-in, so the page may not change this. Turn on sign-in
     (<code>serve.auth</code>) or set <code>"serveAddress": "127.0.0.1"</code>, or set <code>"${kind}": true</code> under <code>serve</code> in Config.json on the computer that runs Mux, then restart serve.</p>`;
+  if (kind === 'configExposed' && !on && !serve.configFromPage) return html`<p class="set-hint access" data-access=${kind}>This needs sign-in. In Config.json on the computer that runs Mux, set
+    <code>serve.auth.enabled</code> to <code>true</code> and <code>serve.auth.token</code> to a secret of your own, restart serve, and sign in here with it. Then this can be turned on from the page.</p>`;
   const set = async (value: boolean) => {
     setBusy(true); setError('');
     try {

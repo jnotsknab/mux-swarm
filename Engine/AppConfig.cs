@@ -604,10 +604,10 @@ public class ServeBrowserConfig
     public bool Playwright { get; set; } = true;
 
     /// <summary>
-    /// Which browser runs: <c>auto</c> (default) = the first installed Chrome, Edge, Brave or Chromium,
+    /// Which browser runs: <c>auto</c> (default) = the first installed Chrome, Brave or Chromium,
     /// else managed; <c>managed</c> = a pinned Chrome for Testing build Mux downloads on first use;
     /// <c>chrome</c> | <c>edge</c> | <c>brave</c> | <c>chromium</c> = that installed browser (error if
-    /// missing). Each browser gets its own profile (<c>BrowserProfiles/&lt;engine&gt;</c>, managed = <c>BrowserProfiles/managed</c>).
+    /// missing; Edge signs in to the Windows account by itself, so <c>auto</c> never picks it). Each browser gets its own profile (<c>BrowserProfiles/&lt;engine&gt;</c>, managed = <c>BrowserProfiles/managed</c>).
     /// </summary>
     [JsonPropertyName("engine")]
     public string Engine { get; set; } = Browser.BrowserHost.DefaultEngine;
