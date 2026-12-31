@@ -111,7 +111,7 @@ progress { appearance: none; width: 100%; height: 5px; border: 0; border-radius:
 .d-table th { color: var(--muted); } .d-table td { font-variant-numeric: lining-nums tabular-nums; } .d-row > .d-spark { flex: 1 1 140px; } .d-row > .d-canvas { flex: 1 1 240px; } .d-row > *, .d-col > * { min-width: 0; max-width: 100%; } .d-col > .btn { align-self: flex-start; }
 /* A grid of cells: it shrinks to the panel's width down to a readable size, then scrolls. */
 .d-canvas { container-type: inline-size; }
-.d-grid { position: relative; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; font: 400 clamp(8px, calc(100cqw / var(--cols) / .605), 13px)/1.25 var(--mono); font-variant-ligatures: none; -webkit-user-select: none; user-select: none; cursor: default; touch-action: manipulation; }
+.d-grid { position: relative; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; font: 400 clamp(10px, calc(100cqw / var(--cols) / .605), 13px)/1.25 var(--mono); font-variant-ligatures: none; -webkit-user-select: none; user-select: none; cursor: default; touch-action: manipulation; }
 .d-grid:focus { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 1px; }
 .d-line { --row: round(1.25em, 1px); display: flex; height: var(--row); line-height: var(--row); white-space: pre; } .d-line > span { flex: none; } .d-line .b { font-weight: 700; }
 .d-line i { display: inline-block; height: var(--row); vertical-align: top; font-style: normal; text-align: center; overflow: hidden; } .d-line .fill { -webkit-text-fill-color: transparent; }

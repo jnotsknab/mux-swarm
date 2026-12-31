@@ -88,9 +88,7 @@ function Body({ d }: { d: docs.Doc }) {
   if (d.kind === 'url') {
     const url = d.id.slice(4);
     return html`<div class="ws-note"><span>A site that refuses to be framed stays blank.</span><a class="link" href=${url} target="_blank" rel="noopener noreferrer">Open in a new tab</a>
-        <button class="link" onClick=${() => {
-          // For the browser panel: kept for when it opens, and announced in case it is open already.
-          (window as any).MuxBrowser.open(url); }}>Open in the browser panel</button></div>
+        <button class="link" onClick=${() => (window as any).MuxBrowser.open(url)}>Open in the browser panel</button></div>
       <${UrlView} url=${url} version=${d.version}/>`;
   }
   if (d.error) return html`<p class="pad note error">${d.error}</p>`;

@@ -5,7 +5,7 @@ import { toast, cur } from '../app.js';
 import { Icon } from './icons.js';
 import { partNames } from './parts.js';
 import { submit } from './composer.js';
-import { exts, extInfo, openPanel, post, tell, compose, type Ext } from './ext.js';
+import { exts, extInfo, openPanel, layoutHook, post, tell, compose, type Ext } from './ext.js';
 
 const STATE: Record<string, string> = { on: 'On', disabled: 'Off', untrusted: 'Not trusted', closed: 'Not opened', waiting: 'Waits for you', error: 'Error' };
 const TEMPLATE: Record<string, string> = { blank: 'Blank', checklist: 'Checklist (browser and terminal)', timer: 'Focus timer' };
@@ -59,7 +59,7 @@ function Detail({ x }: { x: Ext }) {
       ${x.state === 'disabled' && html`<button class="btn main" onClick=${() => enable(true)}>Turn on</button>`}
       ${stopped(x) && html`<button class="btn main" onClick=${() => tell(post(`/api/ext/${n}/reload`))}><${Icon} name="refresh" size=${14}/> Start again</button>`}
       <button class="btn" onClick=${() => edit(n)}><${Icon} name="edit" size=${14}/> Source</button>
-      ${on && html`<button class="btn" onClick=${() => (app ? tell(post(`/api/apps/${n}/close`)) : enable(false))}>${app ? 'Close' : 'Turn off'}</button>`}
+      ${on && html`<button class="btn" onClick=${async () => { if (app ? await tell(post(`/api/apps/${n}/close`)) : await enable(false)) layoutHook.apply(x.components.filter((c) => c.slot === 'panel').map((c) => ({ op: 'close', panel: `${n}/${c.id}` }))); }}>${app ? 'Close' : 'Turn off'}</button>`}
       ${app && html`<button class="btn quiet" onClick=${async () => { if (confirm(`Delete ${n}? Its folder moves to apps/.trash.`) && await tell(api(`/api/apps/${n}`, { method: 'DELETE' }))) toast(`${n} moved to apps/.trash.`); }}><${Icon} name="trash" size=${14}/> Delete</button>`}</div>
     ${x.state === 'untrusted' && html`<p class="muted">It runs code on this computer. Trust it only if you know where it comes from.</p>`}
     ${x.css.length > 0 && x.api !== 1 && html`<p class="muted">Its stylesheet was written for the classic page and is not used here.</p>`}
