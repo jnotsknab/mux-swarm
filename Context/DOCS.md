@@ -2150,6 +2150,16 @@ page's full authority, so it loads only for an extension in `extensions.trusted`
 - Layout: process requests `layout/get` and `layout/apply` `{ ops }` (also `POST /api/layout` and the `ui_layout` tool). Ops: `open`,
   `close`, `focus`, `float`, `max`, `move`, `swap`, `resize`, `dock`, `toggleDock`, `dockSize`, `workspace`, `send`, `arrange`, `apply`.
 
+**Selection in web UI themes and components.** The page marks what is selected with a rule broken by a lozenge under the words, never with a
+coloured bar at an edge. A component gets the same mark with class `marked` around the words and `aria-current="true"` on the row; a theme
+changes its colour with `--mark` (default `--accent`) and its weight with `--rule`. New themes and components should not add left bars.
+
+**Thread faces.** Every thread has a small figure made from its id that shows its state (`idle`, `working`, `waiting`, `unread`, `failed`, `done`).
+A component that replaces `sidebar.thread` gets the row as `t` (`t.id`, `t.name`, `t.state`, `t.now`, `t.agent`, `t.model`, `t.ctx`) and can draw it:
+`import { ThreadFace, FACE_WORDS } from 'mux'`, then `` html`<${ThreadFace} id=${t.id} state=${t.state} size=${26}/>` ``. It is an image named by the
+state word; `label=""` hides it from screen readers where the word is already there. The id `''` is the main conversation. CSS: `.face`, `--face`
+(size), `--ink` (figure), `--cut` (eyes and badge, the colour behind it).
+
 **Mini apps** are extensions in `<sandbox>/apps/<name>/`. A folder on disk does nothing until it is opened (`app_open` tool, or
 `POST /api/apps/<name>/open`). No approval is asked unless a sandbox backend or an intercepting extension is configured; then the user
 turns each new app on in the web UI. `POST /api/apps` creates one from a template (`blank`, `checklist`, `timer`), `.../keep` moves it

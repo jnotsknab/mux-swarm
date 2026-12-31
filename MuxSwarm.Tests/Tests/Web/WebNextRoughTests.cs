@@ -195,6 +195,7 @@ public class WebNextRoughTests(BrowserFixture browser) : IClassFixture<BrowserFi
     {
         await using var serve = await WebNextServe.StartAsync();
         await using var context = await browser.Browser.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true, IsMobile = true });
+        await context.AddInitScriptAsync("localStorage.setItem('muxSettings.v1', '{\"showSavedBanner\":true}')");
         var page = await context.NewPageAsync();
         IWebSocketRoute? live = null;
         await page.RouteWebSocketAsync(url => url.Contains("replay=all"), socket =>

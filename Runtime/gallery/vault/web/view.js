@@ -48,7 +48,7 @@ function View({ host }) {
       <input class="field" type="search" placeholder="Search notes" aria-label="Search notes" value=${q} onInput=${(e) => search(e.target.value)}/>
       ${!info.exists && html`<p class="vt-unsaved">The folder is not there any more.</p>`}
       <ul>${hits ? (hits.length ? hits.map((h) => html`<li key=${h.note}><button onClick=${() => go(h.note)}><b>${h.note.slice(0, -3)}</b><small>${h.text}</small></button></li>`) : html`<li class="muted">No match.</li>`)
-        : info.notes.map((n) => html`<li key=${n}><button class=${doc?.note === n ? 'on' : ''} onClick=${() => go(n)}>${n.slice(0, -3)}${mark(n)}</button></li>`)}</ul>
+        : info.notes.map((n) => html`<li key=${n}><button class=${doc?.note === n ? 'on' : ''} aria-current=${doc?.note === n} onClick=${() => go(n)}><span class="marked">${n.slice(0, -3)}</span>${mark(n)}</button></li>`)}</ul>
       ${name === null ? html`<button class="btn" onClick=${() => setName('')}><${Icon} name="plus"/> New note</button>`
         : html`<form onSubmit=${create}><input class="field" autofocus aria-label="Name of the new note" placeholder="Name" value=${name} onInput=${(e) => setName(e.target.value)} onKeyDown=${(e) => e.key === 'Escape' && setName(null)}/><button class="btn">Create</button></form>`}
       <details><summary class="muted">Folder</summary><small>${info.sample ? 'These are sample notes.' : info.folder}</small>

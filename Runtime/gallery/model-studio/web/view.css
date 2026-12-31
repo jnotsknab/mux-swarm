@@ -15,7 +15,7 @@
   .ms-size small { display: block; font-weight: 400; color: var(--muted); }
   .ms-controls { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; padding: 10px 12px; border-left: 1px solid var(--border); }
   .ms-row { display: grid; grid-template-columns: minmax(0, 1fr) 68px 24px; align-items: center; column-gap: 6px; padding: 5px 4px 7px; border-radius: var(--radius); transition: background var(--t2) var(--out); }
-  .ms-row.flash { background: var(--tint); box-shadow: inset 2px 0 var(--accent); }
+  .ms-row.flash { background: var(--tint); box-shadow: 0 0 0 1px var(--accent); }
   .ms-row label small { color: var(--muted); }
   .ms-row input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); margin: 1px 0 0; }
   .ms-num { width: 68px; text-align: right; padding: 2px 4px; }
