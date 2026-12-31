@@ -106,7 +106,7 @@ const family = (m: string) => {
   const slash = m.indexOf('/');
   if (slash > 0) return m.slice(0, slash);
   const f = /^[a-z]+/i.exec(m)?.[0] || 'Other';
-  return f.length <= 3 ? f.toUpperCase() : f[0].toUpperCase() + f.slice(1);
+  return f.length < 2 ? 'Other' : f.length <= 3 ? f.toUpperCase() : f[0].toUpperCase() + f.slice(1);
 };
 export function ModelList({ session, close }: any) {
   const { s } = stateOf(session);
@@ -134,7 +134,7 @@ export function Pickers({ session }: { session: Session }) {
   const [tab, setTab] = useState('model');
   const tabs: [string, string, any][] = [['session', 'Session', SessionMenu], ...(single ? [['agent', 'Agent', AgentMenu] as [string, string, any]] : []), ['model', 'Model', ModelList], ...(effort ? [['effort', 'Effort', EffortMenu] as [string, string, any]] : [])];
   return html`<div class="pickers">
-    <${Popover} class="pick p-session" label="Session mode" title=${[modeName, ...extras].join(' + ')} button=${chip('Mode', (mode ? MODE_SHORT[mode] || modeName : 'None') + (extras.length ? ' +' + extras.length : ''))}>${(close: any) => html`<${SessionMenu} session=${session} close=${close}/>`}<//>
+    <${Popover} class="pick p-session" label="Session mode" title=${[modeName, ...extras].join(' + ')} button=${chip('Mode', (mode ? MODE_SHORT[mode] || modeName : 'None') + (extras.length === 1 ? ' + ' + extras[0].toLowerCase() : extras.length ? ` + ${extras.length} extras` : ''))}>${(close: any) => html`<${SessionMenu} session=${session} close=${close}/>`}<//>
     ${single && html`<${Popover} class="pick p-agent" label="Agent" title="Which agent answers" button=${chip('Agent', s.agent || 'Agent')}>${(close: any) => html`<${AgentMenu} session=${session} close=${close}/>`}<//>`}
     <${Popover} class="pick p-model" label="Model" title=${s.model || 'Model'} boxClass="wide" button=${chip('Model', model)}>${(close: any) => html`<${ModelList} session=${session} close=${close}/>`}<//>
     ${effort && html`<${Popover} class="pick p-effort" label="Reasoning effort" title="How long the model thinks before it answers" button=${chip('Effort', effortName(effort))}>${(close: any) => html`<${EffortMenu} session=${session} close=${close}/>`}<//>`}

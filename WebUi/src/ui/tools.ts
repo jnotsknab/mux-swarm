@@ -124,7 +124,7 @@ export function ToolCard(props: any) {
 export function Single({ it, sub }: { it: any; sub?: string }) {
   const r = it.result.value, d = info(it.tool, it.args, r);
   return html`<${ToolCard} tool=${it.tool} args=${it.args} result=${r} sub=${sub || ''}/>
-    ${d.diff && !toolCard(it.tool) && html`<div class="change">${d.file && html`<div class="code-head"><span title=${d.file}>${d.file.split(/[\\/]/).pop()}</span><${Counts} add=${d.add} del=${d.del}/><${CopyButton} text=${d.diff} label="Copy diff"/></div>`}
+    ${d.diff && !toolCard(it.tool) && html`<div class="change">${d.file && html`<div class="code-head"><span title=${d.file}>${d.file.split(/[\\/]/).pop()}</span><${CopyButton} text=${d.diff} label="Copy diff"/></div>`}
       <${Clamp} lines=${previewLines(4, 6)} fold=${folds() && over(d.diff.length)} more=${`Show the whole change`}><${Diff} text=${d.diff}/><//></div>`}`;
 }
 

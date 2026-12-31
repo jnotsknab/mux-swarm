@@ -165,15 +165,16 @@ function useSuggestions(session: Session, value: string): Suggestion[] {
 const ACTION_NAMES: Record<string, string> = { '/compact': 'Compact', '/prune': 'Prune context', '/undo': 'Undo last exchange', '/retry': 'Retry last message', '/copy': 'Copy last reply', '/wipe': 'Wipe context…' };
 export const DEFAULT_ACTIONS = ['/compact', '/prune', '/undo', '/retry', '/copy'];
 function Actions({ session }: { session: Session }) {
+  const unread = session.logUnread.value;
   const inside = !!session.mode.value || (!!session.info.value.mode && session.info.value.mode !== 'interactive');
   const chosen = prefs.value.composerActions, list: string[] = Array.isArray(chosen) ? chosen : DEFAULT_ACTIONS;
-  return html`<${Popover} class="pick actions" label="Session actions" title="Session actions" button=${html`<${Icon} name="more" size=${16}/>`}>${(close: any) => html`<div class="pop-head">Actions</div>
+  return html`<${Popover} class=${'pick actions' + (unread ? ' unread' : '')} label="Session actions" title="Session actions" button=${html`<${Icon} name="more" size=${16}/>`}>${(close: any) => html`<div class="pop-head">Actions</div>
     <${Menu} label="Actions" empty="No actions. Choose some in Settings." items=${[...list.map((cmd) => {
       const c = commands.value.find((x) => x.cmd === cmd), off = c?.scope === 'session' && !inside;
       return { value: cmd, label: ACTION_NAMES[cmd] || String(c?.desc || cmd).split(/\s[([]|[;.:,]\s/)[0], note: cmd, disabled: off, title: off ? 'Needs a running session' : c?.desc };
-    }), { value: ':clear', label: 'Clear the screen', note: 'Ctrl L' }, { value: ':choose', label: 'Choose actions', hint: 'In Settings' }]} onPick=${(v: string) => {
+    }),  { value: ':log', label: 'Log', hint: unread ? `${unread} new warnings or errors` : 'What the engine reported' }, { value: ':clear', label: 'Clear the screen', note: 'Ctrl L' }, { value: ':choose', label: 'Choose actions', hint: 'In Settings' }]} onPick=${(v: string) => {
       close();
-      if (v === ':clear') session.clear(); else if (v === ':choose') dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'settings' })); else void run(session, v);
+      if (v === ':log') dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'log' })); else if (v === ':clear') session.clear(); else if (v === ':choose') dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'settings' })); else void run(session, v);
     }}/>`}<//>`;
 }
 

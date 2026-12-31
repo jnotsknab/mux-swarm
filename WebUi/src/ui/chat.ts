@@ -91,7 +91,7 @@ const AgentMessage = register('message.agent', function StockAgent({ it, session
   const done = it.done.value, text: string = it.text.value;
   const body = html`<${Markdown} text=${text}/>`;
   return html`<div class=${'agent' + (done ? '' : ' streaming') + (it.undone ? ' undone' : '')} data-mux="msg-agent">
-    <${Clamp} lines=${previewLines()} fold=${!!fold} off=${!(done && folds() && over(text.length))} more="Show the whole reply">${body}<//>
+    <${Clamp} lines=${previewLines()} fold=${!!fold} off=${!(done && folds() && over(text.length))} more=${`Show the whole reply (${text.split('\n').length} lines)`}>${body}<//>
     ${done && text && html`<div class=${'meta' + (newest ? ' on' : '')}><span class="acts"><${CopyButton} text=${text} label="Copy reply" what="Reply copied."/>
       ${newest && inSession(session) && !session!.working.value && html`<button type="button" class="act" title="Retry: send your last message again" aria-label="Retry" onClick=${() => run(session!, '/retry')}><${Icon} name="refresh" size=${14}/></button>
         <button type="button" class="act" title="Undo this exchange" aria-label="Undo" onClick=${() => run(session!, '/undo')}><${Icon} name="undo" size=${14}/></button>`}</span></div>`}</div>`;

@@ -457,7 +457,7 @@ header .hb .sign { margin-left: 3px; }
 .pickers { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .pick, .gauge, .logbtn { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 7px; border-radius: var(--radius); font-size: var(--small); color: var(--text); white-space: nowrap; min-width: 0; }
 .pick small, .gauge small { font-size: 11px; color: var(--muted); font-style: italic; }
-.pick > span { overflow: hidden; text-overflow: ellipsis; max-width: 17ch; } .pick .icon { transform: rotate(90deg); opacity: .6; }
+.pick > span { overflow: hidden; text-overflow: ellipsis; max-width: 21ch; } .pick .icon { transform: rotate(90deg); opacity: .6; }
 .pick:hover, .gauge:hover, .logbtn:hover, .pick[aria-expanded="true"], .gauge[aria-expanded="true"] { background: var(--tint); }
 .p-setup { display: none; }
 @container (max-width: 700px) { .pick small { display: none; } }
@@ -468,6 +468,9 @@ header .hb .sign { margin-left: 3px; }
 }
 @container (max-width: 380px) { .p-setup > span { max-width: 9ch; } }
 .pick.actions .icon { transform: none; opacity: 1; }
+/* Where the footer with the Log button is not shown (phones), the mark sits on the actions button. */
+@media (max-width: 720px) { .pick.actions.unread { position: relative; } .pick.actions.unread::after { content: ""; position: absolute; top: 6px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); } }
+@media (hover: hover) { .fold-box { opacity: 0; } .composer:hover .fold-box, .fold-box:focus-visible { opacity: .8; } }
 .pop.wide { width: min(380px, calc(100vw - 16px)); }
 .pop-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
 .pseg { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 4px; }

@@ -32,7 +32,7 @@ export function blocks(src: string) {
     } else if (!fence && !line.trim()) { if (cur.length) { out.push(cur.join('\n')); cur = []; } }
     else {
       // A list or heading may follow a line of text with no blank line between them.
-      if (!fence && cur.length && (LIST.test(line) && !LIST.test(cur[0]) || /^#{1,4}\s/.test(line))) { out.push(cur.join('\n')); cur = []; }
+      if (!fence && cur.length && (LIST.test(line) && !LIST.test(cur[0]) || /^#{1,6}\s/.test(line))) { out.push(cur.join('\n')); cur = []; }
       cur.push(line);
     }
   }
@@ -54,7 +54,7 @@ function block(t: string): any {
     const lines = t.split('\n'), lang = lines[0].slice(3).trim();
     return html`<${Code} lang=${lang} text=${lines.slice(1, lines.length > 1 && lines[lines.length - 1].startsWith('```') ? -1 : undefined).join('\n')}/>`;
   }
-  const lines = t.split('\n'), head = /^(#{1,4})\s+(.*)$/.exec(lines[0]);
+  const lines = t.split('\n'), head = /^(#{1,6})\s+(.*)$/.exec(lines[0]);
   if (head) {
     const rest = lines.slice(1).join('\n'), H = 'h' + Math.min(4, head[1].length + 1);
     return html`<${H}>${inline(head[2])}</${H}>${rest && block(rest)}`;
