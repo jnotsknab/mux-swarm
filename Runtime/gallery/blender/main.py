@@ -198,6 +198,7 @@ def tool(p):
     if name == "set_scene":
         return {"content": f"The scene is now {change(a.get('changes') or a)}"}
     begin("the agent")
+    m.on_cancel(stop)
     r = render()
     return {"content": f"Rendered {m.DATA / r['image']} in {r['seconds']} s. The panel shows it."}
 

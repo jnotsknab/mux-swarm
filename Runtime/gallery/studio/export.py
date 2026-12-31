@@ -23,7 +23,7 @@ def themes():
 
 
 def browser():
-    path, why = muxapp.find("STUDIO_BROWSER", ("msedge", "google-chrome", "chromium", "chromium-browser", "microsoft-edge"), ("msedge.exe", "chrome.exe"),
+    path, why = muxapp.find("STUDIO_BROWSER", ("google-chrome", "chromium", "chromium-browser", "msedge", "microsoft-edge"), ("chrome.exe", "msedge.exe"),
                             globs=(("/Applications", "Google Chrome.app/Contents/MacOS/Google Chrome"), ("/Applications", "Microsoft Edge.app/Contents/MacOS/Microsoft Edge")))
     if not path:
         raise RuntimeError(f"PNG and PDF need Edge, Chrome or Chromium on this computer ({why}).")
@@ -66,7 +66,15 @@ def run_browser(html, args, out):
         cmd = [exe, "--headless=new", "--disable-gpu", "--no-first-run", "--hide-scrollbars", "--disable-extensions", "--allow-file-access-from-files",
                f"--user-data-dir={Path(tmp) / 'profile'}", "--virtual-time-budget=6000", "--run-all-compositor-stages-before-draw"]
         cmd += [a.replace("OUT", str(dst)) for a in args] + [src.as_uri()]
-        subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=90, creationflags=muxapp.NOWINDOW)
+        p = muxapp.popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        muxapp.on_cancel(lambda: muxapp.end_tree(p.pid))
+        try:
+            p.wait(timeout=90)
+        except subprocess.TimeoutExpired:
+            muxapp.end_tree(p.pid)
+            raise RuntimeError("the browser took longer than 90 seconds and was stopped") from None
+        if muxapp.cancelled():
+            raise RuntimeError("Stopped.")
         if not dst.is_file():
             raise RuntimeError("the browser did not produce a file")
         OUT.mkdir(parents=True, exist_ok=True)

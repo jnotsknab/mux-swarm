@@ -104,6 +104,7 @@ public static class DaemonCommand
                 return;
             case "cron":  AddCron(rest); return;
             case "watch": AddWatch(rest); return;
+            case "fire": case "run": Fire(rest); return;
             case "cancel": case "kill":
                 if (rest.Length == 0) { MuxConsole.WriteWarning("Usage: /daemon cancel <id>"); return; }
                 if (App.DaemonRunner?.CancelTrigger(rest) == true) MuxConsole.WriteSuccess($"Daemon trigger {rest} cancelled.");
@@ -115,6 +116,21 @@ public static class DaemonCommand
             default:
                 MuxConsole.WriteWarning($"Unknown /daemon action '{verb}'. Try /daemon help.");
                 return;
+        }
+    }
+
+    // /daemon fire <id>: run one trigger's goal now, outside its schedule.
+    private static void Fire(string id)
+    {
+        if (id.Length == 0) { MuxConsole.WriteWarning("Usage: /daemon fire <id> (ids: /daemon jobs)"); return; }
+        if (App.DaemonRunner is not { IsStarted: true } runner) { MuxConsole.WriteWarning("Start the daemon first: /daemon on"); return; }
+        if (runner.FindTrigger(id) is not { } trigger) { MuxConsole.WriteWarning($"No daemon trigger '{id}' (ids: /daemon jobs)."); return; }
+        switch (runner.FireNow(trigger))
+        {
+            case DaemonRunner.ManualFire.Started: MuxConsole.WriteSuccess($"[daemon] Running {trigger.Id} now."); break;
+            case DaemonRunner.ManualFire.NoGoal: MuxConsole.WriteWarning($"Trigger {trigger.Id} has no goal to run."); break;
+            case DaemonRunner.ManualFire.Busy: MuxConsole.WriteWarning($"Trigger {trigger.Id} is already running."); break;
+            default: MuxConsole.WriteWarning("Start the daemon first: /daemon on"); break;
         }
     }
 
@@ -379,6 +395,7 @@ public static class DaemonCommand
         "  /daemon jobs                           list triggers + detached jobs",
         "  /daemon cron [\"<expr|phrase>\"] [mode] [goal]   add a cron trigger (bare = interactive builder)",
         "  /daemon watch [<glob>] [mode] [goal]   add a file-watch trigger (bare = interactive builder)",
+        "  /daemon fire <id>                      run a trigger's goal now",
         "  /daemon cancel <id>                    cancel a runtime trigger",
         "    mode: agent | swarm | pswarm | agent:<Name>  (agent:<Name> pins a specific agent)",
         "    cron schedule accepts plain English (\"every weekday at 9am\") or a raw 5-field cron.",

@@ -311,7 +311,7 @@ function Slides({ host }) {
         <${Canvas} doc=${doc} page=${page} urls=${store.urls} sel=${sel} setSel=${setSel} editing=${editing} setEditing=${setEditing} apply=${apply} view=${view} setView=${setView} onFiles=${addFiles} readOnly=${phone} api=${api} store=${store}/>
         ${!phone && html`<div class="st-zoom"><button class="chip" aria-label="Zoom out" onClick=${() => api.current.zoomBy(1 / 1.2)}>−</button><button class="chip" title="Fit (Ctrl+0)" onClick=${() => setView({ z: 0, x: 0, y: 0 })}>${view.z ? Math.round(view.z * 100) + '%' : 'Fit'}</button><button class="chip" aria-label="Zoom in" onClick=${() => api.current.zoomBy(1.2)}>+</button></div>`}
         ${phone && html`<div class="st-mobile">
-          <p class="muted">Slide ${index + 1} of ${doc.pages.length}. On a phone you can view, present and change text. Open it on a computer to arrange things.</p>
+          <p class="muted">Slide ${index + 1} of ${doc.pages.length}. This panel is narrow, so you can view, present and change text. Make it wider (or maximise it) to arrange things.</p>
           ${page.els.filter((e) => e.type === 'text').sort((a, b) => a.y - b.y || a.x - b.x).map((e, i) => html`<label key=${e.id}><small>${i ? 'Text ' + (i + 1) : 'Title'}</small><${Area} name=${'phone:' + e.id} store=${store} class="field" rows=${Math.min(4, e.text.split('\n').length + (e.text.length > 36 ? 1 : 0))} aria-label="Slide text" value=${e.text}
             onText=${(text) => apply([{ t: 'set', id: e.id, set: { text } }], 'text:' + e.id)}/></label>`)}
         </div>`}

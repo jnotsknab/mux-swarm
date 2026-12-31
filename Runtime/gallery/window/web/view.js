@@ -62,11 +62,13 @@ function View({ host }) {
     <h2>A desktop program in this panel</h2>
     <p>Sketch, a small drawing program, runs on a virtual screen in a container and is shown here. It never touches the desktop of this computer.</p>
     ${s.where.found ? html`<p class="muted">Runs with ${s.where.how}.</p>` : html`<div class="lw-bad" role="alert"><p><b>It cannot run yet.</b> ${s.where.how}.</p></div>`}
-    <div class="row wrap"><button class="btn main" disabled=${s.starting || !s.where.found} onClick=${() => call('start')}>${s.starting ? 'Starting…' : 'Start Sketch'}</button>
+    <div class="row wrap">${s.where.canPrepare && html`<button class=${s.where.found ? 'btn' : 'btn main'} disabled=${s.preparing} onClick=${() => call('prepare')}>${s.preparing ? 'Preparing…' : 'Prepare'}</button>`}
+      <button class="btn main" disabled=${s.starting || s.preparing || !s.where.found} onClick=${() => call('start')}>${s.starting ? 'Starting…' : 'Start Sketch'}</button>
       ${!s.where.found && html`<button class="btn" onClick=${() => call('state')}>Check again</button>`}</div>
+    ${s.preparing && html`<pre role="status">${s.log.slice(-4).join('\n')}</pre>`}
     ${(err || s.error) && html`<pre class="bad">${err || s.error}</pre>`}
     <details open=${!s.where.found}><summary>Set it up</summary>
-      <p>Build the image once, where Docker runs:</p><pre>${s.build}</pre><p>On another computer, copy that folder there first and use its path.</p>
+      <p>Prepare builds the image once, where Docker runs. By hand it is:</p><pre>${s.build}</pre><p>On another computer, copy that folder there first and use its path.</p>
       <p>To use Docker on another computer, enter its ssh host here; this computer needs the ssh program. Signing in must work without a password prompt.</p>
       <form class="row" onSubmit=${(e) => { e.preventDefault(); call('host', { ssh: ssh ?? s.ssh }).then(() => setSsh(null)); }}>
         <input class="field" aria-label="ssh host" placeholder="Empty: this computer" autocapitalize="off" spellcheck=${false} value=${ssh ?? s.ssh} onInput=${(e) => setSsh(e.target.value)}/><button class="btn">Use</button></form></details>

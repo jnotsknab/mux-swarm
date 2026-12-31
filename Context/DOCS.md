@@ -1229,7 +1229,7 @@ Flags can be combined. Common stacks:
 /taskgraph      Auto-decompose a goal into a blockedBy task graph (/taskgraph on|off|status)
 /createhook     Guided wizard to scaffold a hook, outbound webhook, or inbound webhook trigger
 /hooks          Manage event hooks (/hooks on|off|create)
-/daemon         Runtime daemon control (/daemon on|off|jobs|cron|watch|cancel; cron/watch bare = interactive builder)
+/daemon         Runtime daemon control (/daemon on|off|jobs|cron|watch|fire <id>|cancel; cron/watch bare = interactive builder)
 /update         Self-update from the latest GitHub release (hash-verified; restarts if the binary changed)
 /status         System status overview (provider, models, tools, skills, sessions)
 /setup          Run initial setup / reconfigure
@@ -1589,6 +1589,11 @@ Opt-in. With nothing opened the screen is the normal one; closing the last extra
 frame renderer (`console.renderEngine = "frame"`, the default).
 
 - `/tiles open <panel> [left|right|top|bottom|tab|float]` with panel `chat`, `sessions`, `log`, `file <path>` or `<extension>/<id>`.
+  A path may be relative to the working folder or the sandbox.
+- **Changing a file by hand**: `/tiles edit <path>` (or Enter on a focused file tile). Ctrl+S or F2 saves, Ctrl+R reads the file
+  again, Esc leaves. Only sandbox files can be saved, never the config folder, as with the web file API. A file that changed on
+  disk is not overwritten without a second save. Unsaved text is also kept in `Drafts/` next to `Configs/`, so closing the tile
+  or ending Mux does not lose it.
 - `close`, `focus`, `move`, `resize`, `float`, `max`, `dock <panel> <left|right|bottom>`, `dock <side>` (show or hide),
   `arrange <dwindle|master|columns|grid>`, `workspace <1-4>`, `workspace send <1-4> [panel]`, `save|load <name>`
   (`Layouts/<name>.json` next to `Configs/`), `reset`, `help`.
@@ -2154,7 +2159,9 @@ after the session began.
 
 **Ready-made apps** ship in `Runtime/gallery` and are only files until opened, from the Extensions panel, with `/apps open <name>`, or
 `POST /api/gallery/<name>/open` (`GET /api/gallery` lists them). Opening copies the app into `<sandbox>/apps/<name>`; from then on it is an
-ordinary mini app. A copy that exists is never overwritten. `/apps` lists what is there, `/apps close <name>` closes one.
+ordinary mini app. A copy that exists is never overwritten. `/apps` lists what is there, `/apps close <name>` closes one. A kept app stays listed and opens by its name.
+The Kanban board (`/board`) is one file shared by the web page, the terminal and the agent. The Live window builds its
+container image only when you press Prepare, and never starts Docker.
 
 ### Extension processes
 
@@ -2203,6 +2210,11 @@ Mux and the process exchange newline-delimited JSON-RPC 2.0 over stdin/stdout:
   or a JSON-RPC `error` object (`{ "code": 1, "message": "..." }`). Errors, a missed timeout
   (`timeoutSeconds`, default 60, max 600) or an exited process are returned to the model as
   `[extension <name>] tool failed: <reason>`; they never stop the turn.
+- **Stopping a tool**: when the user presses Esc or stops the turn while a `tool/call` (or `app_tool`) is
+  running, Mux stops waiting and sends the notification `$/cancelRequest` with `{ id }`, the id of that request.
+  End the work (kill the program you started for it) and reply or not: the answer is discarded. An extension
+  that ignores it keeps working in the background, and its changes still happen. A timeout sends nothing. The
+  ready-made apps do this with `muxapp.on_cancel(stop)`.
 - Events are queued and dropped (never blocking Mux) if the process falls behind. On `/refresh` or
   exit, Mux closes stdin, waits up to 2s, then stops the process. A process that exits is not restarted
   until the next `/refresh`.

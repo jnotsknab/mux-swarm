@@ -1,4 +1,4 @@
-import { html, useState, useStored, useEffect } from 'mux';
+import { html, useState, useStored, useEffect, useEvent } from 'mux';
 
 const COLS = [['todo', 'To do'], ['doing', 'In progress'], ['done', 'Done']];
 const INITIAL = [
@@ -39,19 +39,27 @@ function Column({ id, title, cards, next, onMove, onDrop, onAdd, onDel, onLabel,
 }
 
 function View({ host }) {
-  const [cards, setCards] = useStored(host, 'cards', INITIAL);
+  // The board is the app's file, shared with the terminal view and the agent. Without its program (no Python) the
+  // cards stay in this browser.
+  const [local, setLocal] = useStored(host, 'cards', INITIAL);
+  const [shared, setShared] = useState(null), [alone, setAlone] = useState(false);
+  const cards = alone ? local : shared || [];
   const [drag, setDrag] = useState(null);
-  useEffect(() => {                                    // the same board in another tab
-    const seen = (e) => { if (e.key?.endsWith(`.${host.name}.${host.component}.cards`) && e.newValue) setCards(JSON.parse(e.newValue)); };
-    addEventListener('storage', seen);
-    return () => removeEventListener('storage', seen);
+  useEffect(() => {
+    host.call('board').then((b) => (b.new && JSON.stringify(local) !== JSON.stringify(INITIAL) ? host.call('apply', { op: 'import', cards: local }) : b))
+      .then((b) => setShared(b.cards), () => setAlone(true));
   }, []);
+  useEvent(host, 'ext:kanban/changed', (e) => setShared(e.data.cards));
 
-  const add = (col, text) => setCards((cs) => [...cs, { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), col, text }]);
-  const del = (id) => setCards((cs) => cs.filter((c) => c.id !== id));
-  const label = (id) => setCards((cs) => cs.map((c) => c.id === id
+  const change = (op, here) => (alone ? setLocal(here) : host.call('apply', op).then((b) => setShared(b.cards), (e) => host.toast(e.message)));
+  const add = (col, text) => {
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    change({ op: 'add', id, col, text }, (cs) => [...cs, { id, col, text }]);
+  };
+  const del = (id) => change({ op: 'delete', id }, (cs) => cs.filter((c) => c.id !== id));
+  const label = (id) => change({ op: 'label', id }, (cs) => cs.map((c) => c.id === id
     ? { ...c, label: LABELS[(LABELS.indexOf(c.label || 'none') + 1) % LABELS.length] } : c));
-  const drop = (id, col, beforeId) => setCards((cs) => {
+  const drop = (id, col, beforeId) => id !== beforeId && change({ op: 'move', id, col, before: beforeId }, (cs) => {
     const card = cs.find((c) => c.id === id);
     if (!card || id === beforeId) return cs;
     const rest = cs.filter((c) => c.id !== id);
@@ -67,8 +75,8 @@ function View({ host }) {
   });
 
   return html`<div class="pad scroll">
-    <div class="row kanban-top"><span class="muted grow">${cards.length} cards. Drag to move. Kept in this browser.</span>
-      <button class="btn quiet" disabled=${!cards.some((c) => c.col === 'done')} onClick=${() => setCards((cs) => cs.filter((c) => c.col !== 'done'))}>Clear done</button></div>
+    <div class="row kanban-top"><span class="muted grow">${cards.length} cards. Drag to move.${alone ? ' Kept in this browser only.' : ''}</span>
+      <button class="btn quiet" disabled=${!cards.some((c) => c.col === 'done')} onClick=${() => change({ op: 'clear' }, (cs) => cs.filter((c) => c.col !== 'done'))}>Clear done</button></div>
     <div class="kanban-cols">
       ${COLS.map(([id, title], i) => html`<${Column} key=${id} id=${id} title=${title} next=${COLS[i + 1]} onMove=${(card, col) => drop(card, col, null)}
         cards=${cards.filter((c) => c.col === id)} drag=${drag} setDrag=${setDrag}

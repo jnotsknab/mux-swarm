@@ -35,6 +35,103 @@ internal sealed partial class TuiDriver
     // Drag of a tile title, border or corner: everything is computed from the state at the press.
     private (string Panel, int Part, int Row, int Col, TileLayout Start, TileRect Rect)? _tileDrag;
 
+    // Files being changed by hand. A buffer stays while it has unsaved text, also after its tile was closed.
+    private readonly Dictionary<string, FileEdit> _edits = new();
+    private string? _editing;                                // the file tile whose text the keys change
+
+    /// <summary>The buffer of a file tile (test hook).</summary>
+    internal FileEdit? EditOf(string path) => _edits.GetValueOrDefault(FileTilePrefix + Path.GetFullPath(path));
+
+    private bool Editing => _editing is not null && _editing == _tileKeys && _edits.ContainsKey(_editing) && TilesActive;
+
+    private bool StartEdit(string panel, out string? why)
+    {
+        why = null;
+        if (Share.RemoteInput.TypistCount > 0) why = "A guest can type: take that back (Ctrl+]) before editing a file.";
+        else if (!_edits.ContainsKey(panel))
+        {
+            if (FileEdit.Open(panel[FileTilePrefix.Length..], out why) is { } edit) _edits[panel] = edit;
+        }
+        if (why is not null) return false;
+        FocusTile(panel);
+        _editing = panel;
+        return true;
+    }
+
+    // A paste belongs to the file being edited, never to the prompt behind it.
+    private bool PasteIntoTile(string text)
+    {
+        if (!Editing) return false;
+        _edits[_editing!].Insert(text);
+        _frame.Invalidate();
+        return true;
+    }
+
+    // Keys while a file is edited. False leaves the key to the prompt (the tile keeps the keyboard).
+    private bool HandleEditKey(ConsoleKeyInfo key)
+    {
+        var edit = _edits[_editing!];
+        if (key.Key == ConsoleKey.V && key.Modifiers.HasFlag(ConsoleModifiers.Control))
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            try { if (ClipboardReader(limit.Token).GetAwaiter().GetResult().Text is { Length: > 0 } text) edit.Insert(text); }
+            catch (Exception ex) { ShowToast("Paste failed: " + ex.Message); }
+        }
+        else if (!edit.Handle(key, Math.Max(1, (_tileRects.FirstOrDefault(r => r.Panel == _editing)?.H ?? 12) - 4))) return false;
+        _frame.Invalidate();
+        return true;
+    }
+
+    // A path as the user or the agent wrote it: as given, in the workspace, or in the sandbox.
+    private static string? FindFile(string path)
+    {
+        if (path.Length == 0) return null;
+        try
+        {
+            if (Path.IsPathRooted(path)) return File.Exists(path) ? Path.GetFullPath(path) : null;
+            return new[] { PlatformContext.WorkspaceRoot, App.Config?.Filesystem?.SandboxPath, Directory.GetCurrentDirectory() }
+                .Where(root => !string.IsNullOrWhiteSpace(root))
+                .Select(root => Path.GetFullPath(Path.Combine(root!, path)))
+                .FirstOrDefault(File.Exists);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException) { return null; }
+    }
+
+    private string? EditCommand(List<string> rest)
+    {
+        string path = string.Join(' ', rest).Trim('"');
+        if (path.Length == 0)
+        {
+            var focused = _tileKeys ?? _tiles?.Ws[_tiles.Cur].Focus;
+            if (focused?.StartsWith(FileTilePrefix, StringComparison.Ordinal) != true) return "Usage: /tiles edit <path>";
+            path = focused[FileTilePrefix.Length..];
+        }
+        var sandbox = App.Config?.Filesystem?.SandboxPath;
+        // A name that does not exist yet is a new file in the sandbox.
+        var full = FindFile(path) ?? (string.IsNullOrWhiteSpace(sandbox) ? null : Path.GetFullPath(Path.Combine(sandbox, path)));
+        if (full is null) return $"No such file: {path}";
+        string panel = FileTilePrefix + full;
+        if (!_edits.ContainsKey(panel))
+        {
+            if (FileEdit.Open(full, out var why) is not { } edit) return why;
+            _edits[panel] = edit;
+        }
+        TileCommand(["open", "file", full]);
+        if (!TilesActive) return "The tile could not be opened.";
+        if (!StartEdit(panel, out var refused)) return refused;
+        Repaint();
+        return null;
+    }
+
+    // Closing a tile never drops typed text; say where it is.
+    private string? CloseEdit(string panel)
+    {
+        if (_editing == panel) _editing = null;
+        if (!_edits.TryGetValue(panel, out var edit)) return null;
+        if (!edit.Dirty) { _edits.Remove(panel); return null; }
+        return $"Unsaved text of {Path.GetFileName(edit.FilePath)} is kept: /tiles edit {edit.FilePath}";
+    }
+
     /// <summary>The layout in effect (test hook).</summary>
     internal TileLayout? Tiles => _tiles;
 
@@ -244,7 +341,7 @@ internal sealed partial class TuiDriver
             int room = r.W - 3 - (buttons ? 7 : r.Dock is not null ? 3 : 0), col = 2;
             foreach (var tab in r.Tabs)
             {
-                string text = TuiMarkup.TruncatePlain(TileTitleText(tab), Math.Max(1, room - 2));
+                string text = TuiMarkup.TruncatePlain((_edits.TryGetValue(tab, out var changed) && changed.Dirty ? "* " : "") + TileTitleText(tab), Math.Max(1, room - 2));
                 int w = TuiMarkup.Width(text) + 2;
                 if (w > room) break;
                 string style = tab != r.Panel ? TuiComponents.Muted : _tileKeys == tab ? $"black on {TuiComponents.Accent}" : $"{TuiComponents.Text} bold";
@@ -366,6 +463,12 @@ internal sealed partial class TuiDriver
             }
             return Clip(lines);
         }
+        bool isFile = panel.StartsWith(FileTilePrefix, StringComparison.Ordinal);
+        if (isFile && !_edits.ContainsKey(panel) && FileEdit.HasDraft(panel[FileTilePrefix.Length..])
+            && FileEdit.Open(panel[FileTilePrefix.Length..], out _) is { } restored)
+            _edits[panel] = restored;
+        if (isFile && _edits.TryGetValue(panel, out var edit) && (edit.Dirty || _editing == panel))
+            return Clip(edit.Render(width, height, Editing && _editing == panel));
         if (!_tileText.TryGetValue(panel, out var cached) || Environment.TickCount64 - cached.At > 2000)
             _tileText[panel] = cached = (Environment.TickCount64,
                 panel == LogTile ? LogsCommand.Rows()
@@ -374,6 +477,8 @@ internal sealed partial class TuiDriver
         var text = cached.Lines;
         int scroll = Math.Clamp(_tileScroll.GetValueOrDefault(panel), 0, Math.Max(0, text.Count - height));
         _tileScroll[panel] = scroll;
+        if (isFile && _tileKeys == panel && height > 1)
+            return Clip(new[] { $"[{muted}]Enter edits this file[/]" }.Concat(text.Skip(scroll).Take(height - 1)));
         return Clip(text.Skip(scroll).Take(height));
     }
 
@@ -467,6 +572,7 @@ internal sealed partial class TuiDriver
     {
         if (_tiles is null) return;
         _tiles = Tiling.Focus(_tiles, panel);
+        if (_editing != panel) _editing = null;
         _tileKeys = panel == ChatTile ? null : panel;
         _dockFocus = null;
         if (ExtPanel(panel) is { } p)
@@ -501,7 +607,8 @@ internal sealed partial class TuiDriver
         if (!TilesActive) return false;
         if (key.Key == ConsoleKey.F6) { CycleTiles(key.Modifiers.HasFlag(ConsoleModifiers.Shift)); _frame.Invalidate(); return true; }
         if (_tileKeys is not { } panel) return false;
-        if (key.Key == ConsoleKey.Escape) { _tileKeys = null; _dockFocus = null; return true; }
+        if (key.Key == ConsoleKey.Escape) { _tileKeys = null; _dockFocus = null; _editing = null; _frame.Invalidate(); return true; }
+        if (Editing) return HandleEditKey(key);
         if (ExtKey(panel) is not null) return HandleDockKey(key);
         int step = key.Key switch
         {
@@ -509,6 +616,12 @@ internal sealed partial class TuiDriver
         };
         if (step != 0) { ScrollTile(panel, step); return true; }
         if (key.Key == ConsoleKey.Enter && panel == SessionsTile) { ResumeSession(_sessionSel); return true; }
+        if (key.Key == ConsoleKey.Enter && panel.StartsWith(FileTilePrefix, StringComparison.Ordinal))
+        {
+            if (!StartEdit(panel, out var why)) ShowToast(why!);
+            _frame.Invalidate();
+            return true;
+        }
         _tileKeys = null;   // anything else is typing: back to the prompt
         return false;
     }
@@ -595,7 +708,7 @@ internal sealed partial class TuiDriver
         {
             switch (d.Part)
             {
-                case TileClose: TileCommand(["close", d.Panel]); break;
+                case TileClose: if (TileCommand(["close", d.Panel]) is { } said) ShowToast(said); break;
                 case TileMax: ApplyTiles(Tiling.Max(_tiles, d.Panel)); break;
                 case TileFloat: ApplyTiles(Tiling.Float(_tiles, d.Panel)); break;
             }
@@ -622,6 +735,8 @@ internal sealed partial class TuiDriver
     [
         "/tiles                                  list what is open",
         "/tiles open <panel> [left|right|top|bottom|tab|float]   panel: chat, sessions, log, file <path>, <extension>/<id>",
+        "/tiles edit [path]                      change a sandbox file by hand: Ctrl+S or F2 saves, Ctrl+R reads again, Esc leaves",
+        "                                        (or Enter on a focused file tile; unsaved text is kept, also after closing)",
         "/tiles close [panel]                    closing the last extra tile returns to the normal screen",
         "/tiles focus <panel|left|right|up|down> (F6 cycles; Esc returns to the input box)",
         "/tiles move [panel] <left|right|up|down>",
@@ -656,13 +771,18 @@ internal sealed partial class TuiDriver
         switch (verb)
         {
             case "" or "list":
-                if (!TilesActive) return "No tiles open. /tiles open sessions | log | file <path> | <extension>/<id>   (/tiles help)";
+                if (!TilesActive) return "No tiles open. /tiles open sessions | log | file <path> | <extension>/<id>   (/tiles help)"
+                    + string.Concat(_edits.Values.Where(e => e.Dirty).Select(e => $"\nUnsaved: {e.FilePath} (/tiles edit <path>)"));
                 return "Workspace " + (layout.Cur + 1) + ": " + string.Join(", ", Tiling.PanelsOf(layout.Ws[layout.Cur]))
+                    + string.Concat(_edits.Values.Where(e => e.Dirty).Select(e => $" | unsaved: {e.FilePath}"))
                     + string.Concat(Tiling.DockSides.Where(k => layout.Docks[k]!.Open).Select(k => $" | {k} dock: {string.Join(", ", layout.Docks[k]!.Tabs)}"));
             case "help":
                 return string.Join("\n", TileHelp);
+            case "edit":
+                return EditCommand(rest);
             case "reset":
                 _tiles = layout;
+                _editing = null;
                 _autoTiles.Clear(); _hiddenAuto.Clear(); _tileScroll.Clear(); _tileKeys = null; _dockFocus = null;
                 bool was = TilesActive;
                 _tiles = null;
@@ -683,8 +803,10 @@ internal sealed partial class TuiDriver
                 if (rest[0].Equals("file", StringComparison.OrdinalIgnoreCase))
                 {
                     string path = string.Join(' ', rest.Skip(1)).Trim('"');
-                    if (path.Length == 0 || !File.Exists(path)) return $"No such file: {path}";
-                    panel = FileTilePrefix + Path.GetFullPath(path);
+                    var found = FindFile(path);
+                    if (found is null && path.Length > 0 && _edits.ContainsKey(FileTilePrefix + path)) found = path;   // a new file
+                    if (found is null) return $"No such file: {path}";
+                    panel = FileTilePrefix + found;
                 }
                 else if (rest[0].ToLowerInvariant() is ChatTile or "conversation") panel = ChatTile;
                 else if (rest[0].ToLowerInvariant() is SessionsTile or LogTile) panel = rest[0].ToLowerInvariant();
@@ -743,6 +865,7 @@ internal sealed partial class TuiDriver
                     if (target == ChatTile) return "The conversation stays open. Close the other tiles to get the normal screen back.";
                     if (_autoTiles.Remove(target) || ExtPanel(target) is { } ep && DockedPlacement(ep) != "screen") _hiddenAuto.Add(target);
                     layout = Tiling.Close(layout, target);
+                    result = CloseEdit(target);
                     if (_tileKeys == target) { _tileKeys = null; _dockFocus = null; }
                 }
                 else if (verb == "float") layout = Tiling.Float(layout, target);
