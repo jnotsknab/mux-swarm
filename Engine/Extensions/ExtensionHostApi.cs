@@ -11,7 +11,7 @@ namespace MuxSwarm.Engine.Extensions;
 internal static class ExtensionHostApi
 {
     /// <summary>Methods a process may call (documented under <c>### Extension host API</c> in DOCS.md).</summary>
-    internal static readonly string[] Methods = ["session/info", "ui/toast", "ui/log", "ui/open", "ui/update", "ui/close", "prompt/submit", "command/run", "status/set"];
+    internal static readonly string[] Methods = ["session/info", "ui/toast", "ui/log", "ui/open", "ui/update", "ui/close", "prompt/submit", "command/run", "status/set", "app/emit", "layout/get", "layout/apply"];
 
     /// <summary>Longest text accepted by <c>prompt/submit</c>.</summary>
     internal const int MaxPromptChars = 64_000;
@@ -96,6 +96,12 @@ internal static class ExtensionHostApi
                     if (CheckCommand(line) is { } bad) return Reply.Fail(bad);
                     return Inject(ext, line!) is { } why ? Reply.Fail(why) : new(new { queued = true });
                 }
+                case "app/emit":
+                    return ExtensionBus.Emit(ext, p) is { } emitError ? Reply.Fail(emitError, -32602) : new(new { });
+                case "layout/get":
+                    return new(ExtensionLayout.Read());
+                case "layout/apply":
+                    return ExtensionLayout.Apply(ext, p) is { } layoutError ? Reply.Fail(layoutError, -32602) : new(new { });
                 default:
                     return Reply.Fail($"unknown method '{method}'", -32601);
             }

@@ -48,6 +48,12 @@ internal static partial class ExtensionRegistry
 
         /// <summary>Validated web UI contributions (themes, CSS, fonts), or null.</summary>
         internal ExtensionWeb.Contribution? Web { get; init; }
+
+        /// <summary>Validated <c>web.components</c>.</summary>
+        internal IReadOnlyList<WebComponentManifest> Components { get; init; } = [];
+
+        /// <summary>The manifest as read (web block, commands, tools) for the web UI listing.</summary>
+        internal ExtensionManifest? Manifest { get; init; }
     }
 
     /// <summary>Merged cosmetic overrides. Null members leave the built-ins in place.</summary>
@@ -131,6 +137,9 @@ internal static partial class ExtensionRegistry
 
     private static readonly Result Empty = new([], [], []);
 
+    /// <summary>Folder -> the last manifest that parsed, used while a later edit is broken.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, ExtensionManifest> LastGood = new();
+
     /// <summary>The last load result. Empty when extensions are off.</summary>
     internal static Result Loaded { get; private set; } = Empty;
 
@@ -145,9 +154,13 @@ internal static partial class ExtensionRegistry
     /// repeatedly (startup and <c>/refresh</c>); when disabled it clears everything it published.
     /// Never throws: per-extension failures become <see cref="Result.Problems"/>.
     /// </summary>
-    internal static Result Load(ExtensionsConfig? cfg, TuiManifest? userStyle = null)
+    internal static Result Load(ExtensionsConfig? cfg, TuiManifest? userStyle = null,
+        string? appsDir = null, IReadOnlyCollection<string>? closedApps = null)
     {
-        Loaded = cfg is { Enabled: true } ? Scan(SearchDirectories(cfg), cfg.Disabled) : Empty;
+        // Opened mini apps are extensions too: the apps folder is one more search root, minus the closed ones.
+        Loaded = cfg is { Enabled: true }
+            ? Scan(appsDir is null ? SearchDirectories(cfg) : [.. SearchDirectories(cfg), appsDir], cfg.Disabled, closedApps)
+            : Empty;
         if (userStyle is not null) Loaded = WithUserStyle(Loaded, userStyle);
         Theme.SetExtensionThemes(Loaded.Themes);
         var c = Loaded.Cosmetics;
@@ -195,7 +208,8 @@ internal static partial class ExtensionRegistry
     /// Extensions named in <paramref name="disabled"/> are listed but contribute nothing.
     /// Missing directories are ignored. Pure apart from file reads (no global state), for tests.
     /// </summary>
-    internal static Result Scan(IEnumerable<string> searchDirs, IEnumerable<string>? disabled = null)
+    internal static Result Scan(IEnumerable<string> searchDirs, IEnumerable<string>? disabled = null,
+        IReadOnlyCollection<string>? skipDirs = null)
     {
         var problems = new List<string>();
         var found = new List<(string Name, string Dir, ExtensionManifest Manifest)>();
@@ -213,7 +227,7 @@ internal static partial class ExtensionRegistry
             foreach (var dir in dirs.Order(StringComparer.Ordinal))
             {
                 var manifestPath = Path.Combine(dir, ManifestFileName);
-                if (!File.Exists(manifestPath)) continue;
+                if (!File.Exists(manifestPath) || skipDirs?.Contains(dir) == true) continue;
                 var folder = Path.GetFileName(dir);
                 try
                 {
@@ -224,6 +238,7 @@ internal static partial class ExtensionRegistry
                     }
                     var manifest = JsonSerializer.Deserialize<ExtensionManifest>(
                         File.ReadAllText(manifestPath), Setup.Setup.CfgSerialOpts) ?? new ExtensionManifest();
+                    LastGood[dir] = manifest;
                     var name = (manifest.Name ?? folder).Trim();
                     if (!IdPattern().IsMatch(name))
                     {
@@ -240,6 +255,9 @@ internal static partial class ExtensionRegistry
                 catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
                 {
                     problems.Add($"{folder}: could not read {ManifestFileName}: {ex.Message}");
+                    // A half-written or broken edit keeps the last version that loaded.
+                    if (LastGood.TryGetValue(dir, out var good) && !found.Any(f => f.Name == (good.Name ?? folder).Trim()))
+                        found.Add(((good.Name ?? folder).Trim(), dir, good));
                 }
             }
         }
@@ -378,6 +396,8 @@ internal static partial class ExtensionRegistry
             extensions.Add(new Extension(name, manifest.Version, manifest.Description, dir, mine)
             {
                 Web = web,
+                Manifest = manifest,
+                Components = WebComponents.Build(name, dir, manifest.Web, problems),
                 TuiRegions = tuiRegions,
                 Footer = hasFooter,
                 Markdown = hasMarkdown,

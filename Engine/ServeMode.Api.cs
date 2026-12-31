@@ -91,6 +91,7 @@ public static partial class ServeMode
         app.MapGet("/ext/{name}/{**path}", Extensions.ExtensionWeb.HandleAsset);
         app.MapGet("/api/ext/panels", HandleExtPanels);
         app.MapPost("/api/ext/panels/event", HandleExtPanelEvent);
+        MapExtensionRoutes(app);
         app.MapPost("/api/save/{type}/{**path}", HandleSave);
         app.MapPost("/api/fs", HandleFs);
         app.MapPost("/api/hook/{id}", HandleWebhook);

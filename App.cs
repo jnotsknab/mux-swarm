@@ -2388,16 +2388,22 @@ internal class App
     /// </summary>
     internal static void LoadExtensions(bool announce, bool quiet = false)
     {
-        var result = Engine.Extensions.ExtensionRegistry.Load(Config.Extensions, Config.Console.Tui);
-        var trusted = new HashSet<string>(Config.Extensions.Trusted ?? [], StringComparer.Ordinal);
-        var unsandboxed = new HashSet<string>(Config.Extensions.Unsandboxed ?? [], StringComparer.Ordinal);
-        var problems = result.Problems.Concat(Engine.Extensions.ExtensionHost.Restart(result.Extensions, trusted, unsandboxed, Config.Sandbox,
-            Config.Extensions.Agents)).ToList();
+        Engine.Extensions.ExtensionRegistry.Result result;
+        List<string> problems;
+        lock (Engine.Extensions.ExtensionHub.Gate)   // the web UI's file watcher restarts single processes
+        {
+            result = Engine.Extensions.ExtensionHub.Load(Config);
+            var trusted = Engine.Extensions.ExtensionHub.Trusted(Config);
+            var unsandboxed = new HashSet<string>(Config.Extensions.Unsandboxed ?? [], StringComparer.Ordinal);
+            problems = result.Problems.Concat(Engine.Extensions.ExtensionHost.Restart(result.Extensions, trusted, unsandboxed, Config.Sandbox,
+                Config.Extensions.Agents)).ToList();
+        }
         ExtensionProblems = problems;
         if (!quiet) foreach (var problem in problems) MuxConsole.WriteWarning($"Extension: {problem}");
         Theme.Set(Theme.Find(Config.Console.Theme) ?? Theme.Default);
         // Open web UIs re-fetch /api/themes and swap extension CSS live.
         Engine.ServeMode.EmitEvent(new { type = "ui_themes_changed" });
+        Engine.ServeMode.EmitTransient(new { type = "ui_apps_changed" });
         if (announce && Config.Extensions.Enabled)
             MuxConsole.WriteMuted($"Extensions: {result.Extensions.Count} loaded, {result.Themes.Count} theme(s), " +
                                   $"{Engine.Extensions.ExtensionHost.Running.Count} process(es).");

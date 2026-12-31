@@ -49,6 +49,8 @@ public static class NativeToolRegistry
             return ShellServer;
         if (string.Equals(toolName, Lsp.LspTool.Name, StringComparison.OrdinalIgnoreCase))
             return LspServer;
+        if (toolName is Extensions.AppTools.OpenName or Extensions.AppTools.LayoutName)
+            return Extensions.AppTools.Server;
         return null;
     }
 
@@ -130,6 +132,8 @@ public static class NativeToolRegistry
         // Tools served by running (trusted) extension processes, named "{extension}_{tool}" so the
         // per-agent filter gates them by extension name exactly like an MCP server.
         pool.AddRange(Extensions.ExtensionTool.ForRunning());
+        // app_open / ui_layout, while extensions are on; agents get them by listing "Apps" in mcpServers.
+        pool.AddRange(Extensions.AppTools.Build());
         return pool;
     }
 }
