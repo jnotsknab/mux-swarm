@@ -18,7 +18,7 @@ internal static class AppTools
                 $"Turn on (or reload) the mini app in {ExtensionHub.AppsDirectory}/<name> and report whether the web page really drew it. " +
                 "Write the app's files with your file tools first; read the mini-apps skill. Errors are also in the folder's errors.log. An app the user kept is opened by its name too, and so are the ready-made ones: "
                 + string.Join(", ", ExtensionGallery.List().Select(i => $"{i.Name} ({i.Title})")) + ". An app's own tools are used with app_tool. " +
-                (ExtensionGallery.List().Any(i => i.Name == "jobs") ? "\"Do this in the background\" means jobs: open it and add each task. " : "") + "An app may show other sites, play video, bring a theme, or watch something on this computer. For a loose wish about Mux (\"spice it up\", \"I want to see X while you work\") read the mux-guide skill first."),
+                (ExtensionGallery.List().Any(i => i.Name == "jobs") ? "\"Do this in the background\" means jobs: open it and add each task; it tells the user when each one is done. " : "") + "An app may show other sites, play video, bring a theme, or watch something on this computer. For a loose wish about Mux (\"spice it up\", \"I want to see X while you work\") read the mux-guide skill first."),
             AIFunctionFactory.Create(Use, UseName,
                 "Use a tool of an open app or extension by name, also one opened after this session began. Omit tool to list its tools and their arguments."),
             AIFunctionFactory.Create(Layout, LayoutName,
@@ -31,7 +31,7 @@ internal static class AppTools
                 "Read or change how the whole web UI looks, live in the user's page. changes is a JSON object, e.g. {\"theme\":\"nord\",\"fontSize\":16}; omit it to read what is on and the list of themes. " +
                 "Keys: theme (an id or name from the list), scheme (light|dark|system), background, text, accent (#rrggbb, over the theme), readingFont, interfaceFont, codeFont (a font name), " +
                 "fontSize (11-22, standard 14), lineHeight, spacing, readingWidth (narrow|comfortable|wide), flat, menuOpacity, messageBoxOpacity, messageTimes, agentNames, topBar (true|false), motion (full|less|system). " +
-                "null puts a key back to the standard. {\"undo\":true} takes back what your last turn that changed the page did, look and panels. The user sees a notice with Undo. " +
+                "null puts a key back to the standard. {\"undo\":true} takes back what your last turn that changed the page did, look and panels. The user sees a notice with Undo in the bottom line. " +
                 "For a look of its own (message style, sidebar, background, effects) write a theme: skill mini-apps, then app_open, then theme here. For a loose wish (\"make it mine\", \"too bright\") read the mux-guide skill first."),
         ];
     }
@@ -40,10 +40,10 @@ internal static class AppTools
     {
         var r = ServeThreads.IsChild ? await ExtensionLink.OpenAsync(name, cancellationToken) : await ExtensionGallery.OpenForAgentAsync(name, cancellationToken);
         if (!r.Ok) return "FAILED: " + r.Message;
-        var note = "";
         if (r.State == "on" && AppsInTerminal.Active && ExtensionRegistry.Loaded.Extensions.FirstOrDefault(e => e.Name == name)?.Process is not null)
-            note = await AppsInTerminal.ShowAsync(name, "right", cancellationToken) is { } why ? ". " + why : ". It is next to the conversation";
-        return "OK: " + r.Message + note;
+            return await AppsInTerminal.ShowAsync(name, "right", cancellationToken) is { } why ? "OK: it runs, but " + why
+                : "OK: it is on the user's screen, in a tile next to the conversation" + ExtensionHub.Tools(name);
+        return "OK: " + r.Message;
     }
 
     private static async Task<string> Look([Description("JSON object of changes; omit to read")] string? changes = null, CancellationToken cancellationToken = default)

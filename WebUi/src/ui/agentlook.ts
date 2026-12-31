@@ -2,7 +2,7 @@
 // turn, the look and the panels, can be taken back in one step: by the notice, in Settings, or by asking the agent.
 import { html } from 'mux';
 import { api } from '../api.js';
-import { notice, stored, toast, mapVersion, threads, session } from '../app.js';
+import { notice, stored, toast, toasts, mapVersion, threads, session } from '../app.js';
 import { onEvent } from '../session.js';
 import { addSettings, defaults, pref, prefs, sections, writePrefs, type Row } from '../prefs.js';
 import { theme, overrides, scheme, motion, themes, fixedScheme, chooseTheme, themeSettled, loadThemes, ownerOf, problem, SCHEMES, MOTIONS } from './look.js';
@@ -128,16 +128,23 @@ async function change(want: any, from: string): Promise<{ ok: boolean; message: 
   if (textContrast() < 2) { back(); return { ok: false, message: 'nothing was changed: text and background would be almost the same colour' }; }
   if (set.scheme && fixedScheme.peek()) said.push(`this theme has one palette, so scheme changes nothing now`);
   const hard = faint(homemade());
-  if (hard.length) said.push(`hard to read (contrast, 4.5 is the aim): ${hard.join(', ')}. Correct it`);
+  if (hard.length) said.push(`hard to read (contrast, 4.5 is the aim): ${hard.join(', ')}. Correct it`); else if (homemade()) said.push('contrast checked: the text can be read');
   notice('The agent changed the look.', 'Undo', () => { undoAgent(); });
   return { ok: true, message: ['changed ' + Object.keys(set).join(', '), ...said].join('. '), look: current(false) };
+}
+
+/** The turn is over: note how it left the panels. If it only moved or opened some, the way back is offered now. */
+function closeTurn(l: Before) {
+  const after = plain(layoutHook.read());
+  history.value = [...history.peek().slice(0, -1), { ...l, after }];
+  if (after !== plain(l.layout) && !toasts.peek().some((t) => t.act)) notice('The agent changed the panels.', 'Undo', () => { undoAgent(); });
 }
 
 export function startAgentLook() {
   let queue = Promise.resolve();
   onEvent((s, e) => {
     if (e.type === 'agent_turn_start' && e.origin !== 'subagent') turns.set(s.id, Date.now());
-    else if (e.type === 'agent_turn_end') { const h = history.peek(), l = h[h.length - 1]; if (l && !l.after && l.turn.startsWith(s.id + ':')) history.value = [...h.slice(0, -1), { ...l, after: plain(layoutHook.read()) }]; }
+    else if (e.type === 'agent_turn_end') { const h = history.peek(), l = h[h.length - 1]; if (l && !l.after && l.turn.startsWith(s.id + ':')) closeTurn(l); }
     else if (e.type === 'ext_layout' && e.source === 'agent') remember(s.id);
     else if (e.type === 'app_open') {
       // Opened by an agent at work, not by a click. An app of a thread is announced by the main process.

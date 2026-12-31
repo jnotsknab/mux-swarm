@@ -13,7 +13,7 @@ internal static class AppsSetup
     /// file stays. Returns the changed text and the agent's name; the text is null when it already had them.</summary>
     internal static (string? Text, string? Agent) Grant(string swarmJson, string? agent = null)
     {
-        if (JsonNode.Parse(swarmJson) is not JsonObject swarm) return (null, null);
+        if (JsonNode.Parse(swarmJson, new JsonNodeOptions { PropertyNameCaseInsensitive = true }) is not JsonObject swarm) return (null, null);
         var single = swarm["singleAgent"] as JsonObject;
         var target = agent is null ? single
             : (swarm["agents"] as JsonArray ?? []).OfType<JsonObject>().Prepend(single)
@@ -28,17 +28,20 @@ internal static class AppsSetup
 
     internal static void Run(string? agent)
     {
+        if (ServeThreads.IsChild) { MuxConsole.WriteWarning("Type this in the main conversation: the web page and its apps belong to it."); return; }
+        agent ??= SingleAgentOrchestrator.AgentDef?.Name;             // the agent the user talks to; before one was chosen, the default one
         try
         {
             var (text, name) = Grant(File.ReadAllText(PlatformContext.SwarmPath), agent);
             if (name is null) { MuxConsole.WriteWarning(agent is null ? "Swarm.json has no default agent." : $"No agent is named {agent}."); return; }
             if (text is not null)
             {
-                var beside = PlatformContext.SwarmPath + ".tmp";
-                File.WriteAllText(beside, text);
-                File.Move(beside, PlatformContext.SwarmPath, overwrite: true);
+                ConfigFile.Write(PlatformContext.SwarmPath, text);
                 App.SwarmConfig = Setup.Setup.LoadSwarm();
             }
+            // The lead's definition is read once and kept: the next session must see the new one.
+            if (SingleAgentOrchestrator.AgentDef is { } lead && CliCmdUtils.LeadAgentChoices().FirstOrDefault(d => d.Name == lead.Name) is { } fresh)
+                SingleAgentOrchestrator.AgentDef = fresh;
             bool was = App.Config.Extensions.Enabled;
             if (!was)
             {

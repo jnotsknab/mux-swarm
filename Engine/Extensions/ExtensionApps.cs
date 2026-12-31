@@ -208,7 +208,7 @@ internal static partial class ExtensionHub
             if (report is { Ok: false }) return new(false, report.Message, "on");
             row = Find(name)!;
             if (row.Errors.Count > 0) return new(false, string.Join("; ", row.Errors), row.State);
-            if (report is { Ok: true }) return new(true, "rendered" + Themes(manifest) + Tools(manifest), "on", Rendered: true);
+            if (report is { Ok: true }) return new(true, "rendered" + Place(manifest, name) + Themes(manifest) + Tools(manifest), "on", Rendered: true);
             return new(true, manifest.Web?.Components is not { Count: > 0 } ? "opened" + Themes(manifest) + Tools(manifest)
                 : Pages() == 0 ? "opened, not confirmed: no web page is connected"
                 : "opened, not confirmed: no page reported drawing it", "on");
@@ -219,7 +219,13 @@ internal static partial class ExtensionHub
     private static string Themes(ExtensionManifest manifest) => manifest.Web?.Themes is { Count: > 0 } themes
         ? $". It brings a theme, which is not on yet: {AppTools.LookName} {{\"theme\":\"{themes[0].Id}\"}}" : manifest.Web?.Components is { Count: > 0 } ? "" : " (no web view)";
 
+    // Where it is, so that the agent moves this panel instead of opening a second one.
+    private static string Place(ExtensionManifest manifest, string name) =>
+        manifest.Web?.Components?.FirstOrDefault(c => c.Slot == "panel") is { } panel ? $"; it is on the page as panel {name}/{panel.Id}" : "";
+
     // An app that starts with samples or empty says in its tools how to change that; the agent sees them at once.
+    internal static string Tools(string name) => ExtensionRegistry.Loaded.Extensions.FirstOrDefault(e => e.Name == name)?.Manifest is { } manifest ? Tools(manifest) : "";
+
     private static string Tools(ExtensionManifest manifest) => manifest.Tools is { Count: > 0 } tools
         ? $". Its tools, for {AppTools.UseName}: " + string.Join(" ", tools.Select(t => $"{t.Name}: {t.Description}")) : "";
 

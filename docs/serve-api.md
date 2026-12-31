@@ -62,7 +62,7 @@ All routes are served from the same Kestrel host as the web UI (`ServeMode.cs`).
 | `/api/sessions` | List session metadata | `serve.auth` |
 | `/api/sessions/{id}` | Single session metadata | `serve.auth` |
 | `/api/commands` | Available slash commands | `serve.auth` |
-| `/api/themes` | Extension themes for the web picker: `id, name, dot, isLight, vars` plus, for extension `web` themes, `variants`, `defaultVariant`, `css`, `fonts`, `source`; top-level `globalCss` | `serve.auth` |
+| `/api/themes` | Extension themes for the web picker: `id, name, dot, isLight, vars` plus, for extension `web` themes, `variants`, `defaultVariant`, `css`, `fonts`, `source`; top-level `globalCss`. Themes of opened mini apps are included, with files under `/ext/<name>/@<rev>/` | `serve.auth` |
 | `/ext/{name}/{path}` | Static CSS/font/image assets of an enabled extension's `web` folder (never JS). `nosniff`, `no-cache` + ETag | Open (like the web UI shell) |
 | `/api/config` | Runtime config view | `serve.auth` + `serve.configExposed` |
 | `/api/config-files/{which}` | Read/edit `Config.json` / `Swarm.json` (Monaco editor backend) | `serve.auth` + `serve.configExposed` |
@@ -187,6 +187,8 @@ Practical notes:
 - When `serve.auth` is enabled the WebSocket upgrade requires the same bearer token as `/api`.
 - `{"type":"ui_themes_changed"}` is sent after `/refresh` or `/extensions reload`; web clients
   re-fetch `/api/themes` and swap extension CSS live.
+- `{"type":"ui_look","id","changes"}` asks the page for its look, or to change it (`changes` as in the agent tool
+  `ui_look`; absent = only read). The page answers with `POST /api/look` `{ id, ok, message, look }`; the first answer counts.
 
 ---
 

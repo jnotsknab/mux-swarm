@@ -18,7 +18,8 @@ The user lives in Mux: in the web page or in the terminal. What they wish for sh
 5. **Never send them elsewhere** (another program, a browser tab, a settings file) for something an app or a tool here can do.
 6. **Check before you say done:** `app_open` says whether the page drew it, `ui_look` without arguments measures what is hard to
    read, `ui_layout` without arguments says where everything is. Say only what you checked, without a remark that you cannot see the page.
-7. **Answer short:** what changed, how to use it, how to undo it. No list of features, no file names, no folders.
+7. **Answer short:** what changed, how to use it, how to undo it ("say undo, or press Undo in the bottom line"). No list of features, no file names, no folders, no
+   names of your tools or skills: the user cannot type those.
 
 ## What they say, what they mean, what to do
 | They say | Do |
@@ -27,10 +28,10 @@ The user lives in Mux: in the web page or in the terminal. What they wish for sh
 | "too bright", "too dark", "too small", "hard to read", "too cramped" | `ui_look` at once: scheme or a darker theme, `fontSize` +2 to +3, `lineHeight`, `spacing`, `readingWidth`. All parts of the wish in one call. |
 | "I want to watch / listen to X while you work" | An app with the player, docked at the right: recipe "Video beside the chat" in `mini-apps/references/recipes.md`. |
 | "I want to see my CPU / the build / the log", "keep an eye on" | An app with a small process that pushes values: recipe "Something on this computer". |
-| "show me X", "put X next to the chat" | What exists first: `files`, `workspace` (editor), `log`, `browser`, `graph`, `sessions` panels with `ui_layout`; a ready-made app with `app_open` (its description lists them: notes `vault`, `kanban`, slides, 3D, office); else a small app. "My notes": find their folder with your file tools, `app_open` vault, then `app_tool` vault `folder` with its full path. Without that it shows sample notes. |
+| "show me X", "put X next to the chat" | What exists first: `files`, `workspace` (editor), `log`, `browser`, `graph`, `sessions` panels with `ui_layout`; a ready-made app with `app_open` (its description lists them: notes `vault`, `kanban`, slides, 3D, office); else a small app. "My notes": `app_open` vault, then at once `app_tool` vault `folder`, which finds their folder; without that it shows samples. |
 | "do these in the background and tell me" | See Background work below. |
 | "remind me in 20 minutes" / "every morning" | Minutes: an app with a timer that calls `host.toast` and `host.compose`. Regular: a cron trigger of the daemon (`docs/Daemon Triggers`). |
-| "undo that", "I liked it before" | `ui_look {"undo":true}`: look and panels of your last turn that changed the page. They can also press Undo in the notice, or Settings, Theme and colours. |
+| "undo that", "I liked it before" | `ui_look {"undo":true}`: look and panels of your last turn that changed the page. They can also press Undo in the bottom line, or Settings, Theme and colours. |
 | "this is annoying", "hide that" | Find the setting: Settings has a search (sidebar, bottom). Looks you change yourself; for other settings name the exact row. If none exists, an extension can replace that part. |
 | "where did X go" | `ui_layout` without arguments: other workspace (Alt+1 to 4), a closed dock, a closed panel. Bring it back with `open` or `focus`. |
 | "can Mux do Y" | Look it up below, then show it instead of describing it. If Mux has no such thing: can an app or extension do it? Then offer to build it, or build it when it is small. |
@@ -53,13 +54,14 @@ tiles, `ui_look {"theme":...}` sets the colour theme. "Show me the board next to
 
 ## Background work
 1. A ready-made app **jobs** (see the description of `app_open`): open it, add each task with `app_tool`. Jobs run beside the
-   conversation, one after another or up to three at once; the panel shows state and result. Questions inside a job are theirs to answer.
+   conversation, one after another or up to three at once; the panel shows state and result, and the user gets a notice when a job is done or needs an answer: say
+   so. Questions inside a job are theirs to answer.
 2. Without it, with delegation tools: delegate each task in the background, wait with `check_delegations`, report when done.
 3. With neither: offer `/sub` (sub-agents), or a new thread for each task. Do not do the tasks in the chat and call it background.
 
 ## When these tools are missing
-Setups from before 0.16 do not give agents `app_open`, `ui_layout` and `ui_look`. Tell the user the one step: type **`/apps on`** (it turns
-extensions on and gives the default agent the tools; `/apps on <agent>` for another one), then start a new session with `/qc`. By hand:
+Setups from before 0.16 do not give agents `app_open`, `ui_layout` and `ui_look`. Then do not search files or ask what is meant: tell the user the one step: type **`/apps on`** (it turns
+extensions on and gives you the tools; `/apps on <agent>` for another one), then start a new session with `/qc`. By hand:
 `extensions.enabled: true` in Config.json and `"Apps"` in the agent's `mcpServers` in Swarm.json.
 
 ## Looking things up

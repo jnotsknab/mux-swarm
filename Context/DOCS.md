@@ -1591,8 +1591,12 @@ writes the file with every action and its defaults (never overwrites). `/shortcu
 Opt-in. With nothing opened the screen is the normal one; closing the last extra tile returns to it. Needs the
 frame renderer (`console.renderEngine = "frame"`, the default).
 
-- `/tiles open <panel> [left|right|top|bottom|tab|float]` with panel `chat`, `sessions`, `log`, `file <path>` or `<extension>/<id>`.
-  A path may be relative to the working folder or the sandbox.
+- `/tiles` opens a list of everything that can be a tile, grouped, with its state. Type to filter; Enter opens; Left, Right, Shift+Up and Shift+Down choose the
+  side, Tab makes it a tab, Ctrl+F floats it. Esc changes nothing.
+- `/tiles vault`, `/tiles open vault left`, `/tiles open file <path>`: names, titles and commands in any case, also their beginning. Several matches open the list; a
+  typing mistake suggests the nearest name. Tab completes commands, names, sides and saved layouts. A file path may be relative to the working folder or the sandbox.
+- An app that is not running is started, with the rules of `/apps open`; the tile says so, or why it did not start (Enter tries again). An extension that is not trusted
+  is never started: allow it in `/extensions` first. An app without a terminal view names the web page.
 - **Changing a file by hand**: `/tiles edit <path>` (or Enter on a focused file tile). Ctrl+S or F2 saves, Ctrl+R reads the file
   again, Esc leaves. Only sandbox files can be saved, never the config folder, as with the web file API. A file that changed on
   disk is not overwritten without a second save, and that save first puts the version on disk into `Drafts/`. Unsaved text is also kept in `Drafts/` next to `Configs/`, so closing the tile
@@ -1600,8 +1604,11 @@ frame renderer (`console.renderEngine = "frame"`, the default).
 - `close`, `focus`, `move`, `resize`, `float`, `max`, `dock <panel> <left|right|bottom>`, `dock <side>` (show or hide),
   `arrange <dwindle|master|columns|grid>`, `workspace <1-4>`, `workspace send <1-4> [panel]`, `save|load <name>`
   (`Layouts/<name>.json` next to `Configs/`), `reset`, `help`.
-- Mouse: drag a title to move a tile, a border or bottom corner to resize; the title buttons float, maximize, close.
-- Keys: F6 cycles tiles and Esc returns to the input box. The `tiles.*` actions have no default keys; bind them in `/keybinds`.
+- Keys while tiles are open: F6 and Shift+F6 next and previous tile, Esc back to the input box, F7 arrange (arrows choose, Shift+arrows move, Ctrl+arrows size, g arrange,
+  f float, z full, x close, 1-4 workspace, Esc ends), F8 full size, F9 close, F1 all keys. A key bound to something else in `/keybinds` keeps that meaning.
+- Mouse: drag a title to move a tile, a border or bottom corner to resize; the title buttons float, enlarge, close. Tiles that would be too small become tabs of one box.
+- `/tiles help` is the short help, `/tiles help all` every command.
+- An extension gets a tile when it has a command whose reply (or `ui/open`) opens a panel. The list shows the manifest's `description` and the component's `title`.
 - The sessions list opens in the left dock: Up/Down and Enter, or double-click, resumes a session at the input prompt.
 
 ## TUI color themes - `/theme` + setup step
@@ -2022,7 +2029,7 @@ with the bundled `mini-apps` skill (part `references/themes.md`, with a complete
 ```css
 /* web/paper.css: no @layer and no !important needed */
 :root { --prose: "Literata", Georgia, serif; --radius: 10px; }
-[data-mux="msg-user"] { background: var(--tint); border-radius: 14px; padding: 8px 14px; }
+[data-mux="msg-user"] .bubble { background: var(--tint); border-radius: 14px; }
 ```
 
 - `vars` take every token below by its own name. What is left out is derived: `--card`, `--input`, `--edge`, `--tint`, `--on-accent`; a `--muted`
@@ -2178,9 +2185,9 @@ page's full authority, so it loads only for an extension in `extensions.trusted`
 - Layout: process requests `layout/get` and `layout/apply` `{ ops }` (also `POST /api/layout` and the `ui_layout` tool). Ops: `open`,
   `close`, `focus`, `float`, `max`, `move`, `swap`, `resize`, `dock`, `toggleDock`, `dockSize`, `workspace`, `send`, `arrange`, `apply`.
 
-**Selection in web UI themes and components.** The page marks what is selected with a nameplate, a solid plate with pointed ends that holds
-the words in reverse, never with a coloured bar at an edge. A component gets the same mark with class `marked` around the words and `aria-current="true"` on the row; a theme
-changes its colours with `--mark` (default `--text`) and `--on-mark` (default `--bg`). New themes and components should not add left bars.
+**Selection in web UI themes and components.** What is selected is printed in reverse on a plate with pointed ends. A component gets it with class `marked`
+around the words (icons and badges outside) and `aria-current="true"` (or `aria-selected`, `aria-pressed`, `aria-checked`) on the row. A theme sets its colours with
+`--mark` (default `--text`) and `--on-mark` (default `--bg`). Nothing moves when the selection changes, and there is never a coloured bar at an edge.
 
 **Thread faces.** Every thread has a small figure made from its id that shows its state (`idle`, `working`, `waiting`, `unread`, `failed`, `done`).
 A component that replaces `sidebar.thread` gets the row as `t` (`t.id`, `t.name`, `t.state`, `t.now`, `t.agent`, `t.model`, `t.ctx`) and can draw it:
@@ -2197,7 +2204,7 @@ after the session began. It is no way around other settings: `extensions.agents`
 `<extension>_<tool>`, and an extension that is not a mini app needs its entry in the agent's `mcpServers` or `toolPatterns`.
 
 **Turning apps on.** New installs have extensions on, and `/setup` gives `Apps` to the default agent and to CodeAgent. An older setup has neither until
-the user types `/apps on` (or `/apps on <agent>`): it sets `extensions.enabled`, adds `"Apps"` to that agent's `mcpServers`, changes nothing else, and the
+the user types `/apps on` (or `/apps on <agent>`): it sets `extensions.enabled`, adds `"Apps"` to the `mcpServers` of the agent the user talks to (or the named one), changes nothing else, and the
 agent has the tools from its next session on. An extension with code still needs its own trust.
 
 **Other sites in an app.** A component may show another site in an `<iframe>`; it runs in its own space. Video players work, go full screen, and keep
@@ -2599,7 +2606,7 @@ A sidebar with threads and saved sessions, a workspace of panels, and a message 
   to 4 send the panel there; Alt+F fills the workspace, Alt+V floats, Alt+Q closes, Ctrl+B shows or hides the sidebar. The Layout menu has templates, saves
   your own and resets everything. A phone shows one panel at a time. The terminal has the same tiles (see Tiles and sidebars).
 - **Settings:** looks, text, conversation, tool calls, message box, editor, voice, automation, sessions, server and updates; with search, Export and Import. They belong
-  to this browser. Editing files or configuration from the page is turned on under Server and updates.
+  to this browser. "Ready" in the footer and the "Session saved" line are off at first (Tool calls and status lines). Editing files or configuration from the page is turned on under Server and updates.
 - **Extensions:** what is installed, mini apps, ready-made apps, and the source of each, edited while it runs.
 
 ### Look
@@ -2609,7 +2616,7 @@ An agent with the `Apps` tools changes them with **`ui_look`**: `{ "theme": "nor
 list of themes, and what is hard to read. Keys: `theme`, `scheme`, `background`, `text`, `accent`, `readingFont`, `interfaceFont`, `codeFont`, `fontSize`, `lineHeight`, `spacing`,
 `readingWidth`, `flat`, `menuOpacity`, `messageBoxOpacity`, `messageTimes`, `agentNames`, `topBar`, `motion`; `null` is the standard. Nothing outside the look can be changed with it.
 Values that are not valid, fonts that cannot be found, and text that would vanish in its background are refused, and then nothing changes. The user sees one notice
-with Undo; the same step back is in Settings, Theme and colours, and `{ "undo": true }`: it takes back the look and the panels an agent changed in its last turn. A thread
+with Undo in the bottom line; the same step back is in Settings, Theme and colours, and `{ "undo": true }`: it takes back the look and the panels an agent changed in its last turn. A thread
 changes the look of the page it is shown in. Your own themes: Customizing the web UI. API: the page answers `ui_look` events on `/ws` with `POST /api/look`.
 
 ### Exposure warning

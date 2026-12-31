@@ -13,7 +13,8 @@ internal static class SkillUsageGuidance
     internal const string ReadDescription =
         "Read a relevant skill's full instructions directly by name; list_skills is not a prerequisite when the name is known. " +
         "Reuse a definition already in context; reload only if it is missing (e.g. after compaction), changed, or an explicit refresh is requested. " +
-        "Follow relevant skill guidance before doing that work. Skip skill tools when no skill is relevant.";
+        "Follow relevant skill guidance before doing that work. Skip skill tools when no skill is relevant. " +
+        "\"This page\", \"here\", \"my UI\" usually mean Mux itself: for a wish about its look, panels or abilities read mux-guide first, also when you see no tool for it.";
 
     /// <summary>A skill name from context is sufficient to load its definition without rediscovery.</summary>
     internal const string SkillNameDescription =

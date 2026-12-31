@@ -3,7 +3,7 @@ using Microsoft.Extensions.AI;
 using MuxSwarm.Engine;
 using MuxSwarm.Engine.Extensions;
 
-namespace MuxSwarm.Tests;
+namespace MuxSwarm.Tests.Tests;
 
 /// <summary>The agent's look tool, themes from the apps folder, and the same tools at the terminal.</summary>
 [Collection("ConsoleState")]
@@ -127,6 +127,7 @@ public sealed class ExtensionLookTests : IDisposable
         Assert.Equal("open needs a panel", await AppsInTerminal.ApplyAsync(Json("""[ {"op":"open"} ]"""), default));
         ran.Clear();
         Assert.Contains("does not exist", await AppsInTerminal.ApplyAsync(Json("""[ {"op":"open","panel":"no-such-app"} ]"""), default));
+        Assert.Contains("does not exist", await AppsInTerminal.ApplyAsync(Json("""[ {"op":"dock","panel":"no-such-app/view","side":"left"} ]"""), default));
         Assert.Empty(ran);                                                            // /tiles would start it as if the user had asked
         Assert.Contains("only in the web UI", await AppsInTerminal.ApplyAsync(Json("""[ {"op":"apply"} ]"""), default));
     }
@@ -143,6 +144,34 @@ public sealed class ExtensionLookTests : IDisposable
         Assert.Equal((null, "Lead"), AppsSetup.Grant(text!));
         Assert.Equal("Apps", Json(AppsSetup.Grant(old, "coder").Text!).GetProperty("agents")[0].GetProperty("mcpServers")[0].GetString());
         Assert.Equal((null, null), AppsSetup.Grant(old, "nobody"));
+    }
+
+    /// <summary>The lead's definition is kept for the life of the process: without a fresh one the next session had no new tools.</summary>
+    [Fact]
+    public void AfterAppsOn_TheAgentTheUserTalksTo_HasTheToolsInItsNextSession()
+    {
+        string swarm = PlatformContext.SwarmPath, config = PlatformContext.ConfigPath;
+        var before = new[] { swarm, config }.ToDictionary(p => p, p => File.Exists(p) ? File.ReadAllBytes(p) : null);
+        var (lead, setup, all) = (SingleAgentOrchestrator.AgentDef, App.Config, App.SwarmConfig);
+        try
+        {
+            Write(swarm, """{ "singleAgent": { "name": "Lead", "mcpServers": [] }, "agents": [ { "name": "Coder", "description": "d", "mcpServers": [ "Shell" ] } ] }""");
+            Write(config, """{ "mine": 1 }""");
+            App.Config = _config;
+            _config.Extensions.Enabled = false;
+            SingleAgentOrchestrator.AgentDef = CliCmdUtils.LeadAgentChoices().Single(d => d.Name == "Coder");
+            AppsSetup.Run(null);
+            var tools = SingleAgentOrchestrator.AgentDef.ToolFilter([.. AppTools.Build()]).Select(t => t.Name);
+            Assert.Contains(AppTools.LookName, tools);
+            Assert.True(Json(File.ReadAllText(config)).GetProperty("extensions").GetProperty("enabled").GetBoolean());
+            Assert.Equal(1, Json(File.ReadAllText(config)).GetProperty("mine").GetInt32());
+            Assert.Empty(Json(File.ReadAllText(swarm)).GetProperty("singleAgent").GetProperty("mcpServers").EnumerateArray());
+        }
+        finally
+        {
+            (SingleAgentOrchestrator.AgentDef, App.Config, App.SwarmConfig) = (lead, setup, all);
+            foreach (var (path, bytes) in before) if (bytes is null) File.Delete(path); else File.WriteAllBytes(path, bytes);
+        }
     }
 
     [Fact]
@@ -177,6 +206,7 @@ public sealed class ExtensionLookTests : IDisposable
         Assert.Equal("## One `a`\nx\n```\n# not a heading\n```\n### Sub\ny", SkillLoader.DocsSection(text, "one a"));
         Assert.Equal("### Sub\ny", SkillLoader.DocsSection(text, "## sub"));
         Assert.Equal("## Two\nz", SkillLoader.DocsSection(text, "wo"));
+        Assert.Equal("## Web\nb", SkillLoader.DocsSection("### Web parts\na\n## Web\nb", "web"));   // the exact name before a longer one
         Assert.Null(SkillLoader.DocsSection(text, "not a heading"));
         Assert.Null(SkillLoader.DocsSection(text, " # "));
     }

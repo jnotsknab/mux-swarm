@@ -27,6 +27,7 @@ public sealed class ConfigFileRoutesTests : IAsyncLifetime
 
     private readonly string _path = PlatformContext.ConfigPath, _root = Path.Combine(Path.GetTempPath(), "mux-cfgroutes-" + Guid.NewGuid().ToString("N"));
     private readonly byte[]? _before = File.Exists(PlatformContext.ConfigPath) ? File.ReadAllBytes(PlatformContext.ConfigPath) : null;
+    private readonly bool _swarm = File.Exists(PlatformContext.SwarmPath);
     private readonly AppConfig _config = App.Config;
     private WebApplication _app = null!;
     private HttpClient _http = null!;
@@ -66,6 +67,7 @@ public sealed class ConfigFileRoutesTests : IAsyncLifetime
         ExtensionHub.ResetForTests();
         App.Config = _config;
         if (_before is null) File.Delete(_path); else File.WriteAllBytes(_path, _before);
+        if (!_swarm) File.Delete(PlatformContext.SwarmPath);      // loading the config writes a default one, which other tests would then read
         try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
     }
 

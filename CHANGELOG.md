@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Agents can change how the web UI looks** (`ui_look`): theme, light or dark, colours, fonts and sizes, live and with Undo. They can also write a whole
+  theme as a mini app; it leaves with its app, and one that hides the message box or the top bar is taken off again.
+- **Ready-made apps open by name for agents**, and at the terminal an agent puts an app next to the conversation.
+- **`/apps on`** gives an agent of an existing setup these tools. New setups have them, with extensions turned on.
+- **A guide for loose wishes** in the `mux-guide` skill, and tested recipes in `mini-apps`: a video beside the chat, processor load, a theme.
+
 - **Jobs**, a ready-made app: give the agent tasks for the background. Each runs in its own session beside the conversation, shows its output and result, asks you
   when it needs you, and can be stopped. In the web page, in the terminal (`/jobs`) and as tools for the agent.
 
