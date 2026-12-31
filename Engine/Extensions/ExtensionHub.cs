@@ -75,7 +75,7 @@ internal static partial class ExtensionHub
         }
     }
 
-    private static void Changed(string name) =>
+    internal static void Changed(string name) =>
         Emit(new { type = "ui_apps_changed", name, rev = Rev(name), state = Find(name)?.State });
 
     /// <summary>Restart one extension after a user action and tell the pages.</summary>

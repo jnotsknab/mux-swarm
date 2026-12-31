@@ -198,9 +198,31 @@ def contain():
     """Every process this one starts dies with it: turned off, reloaded, crashed or killed.
     Windows: put ourselves into a kill-on-close job; children inherit it and the only handle is ours."""
     if not WINDOWS:
+        # Our own process group, and a small guard outside it: it holds a pipe that closes when this process ends in any way.
         import signal
-        os.setsid()
-        atexit.register(lambda: os.killpg(0, signal.SIGTERM))
+        try:
+            os.setsid()
+        except PermissionError:                              # already the leader of a group
+            pass
+        group = os.getpgrp()
+        if group != os.getpid():
+            return
+        gone, _held = os.pipe()
+        _job.append(_held)
+        if os.fork() == 0:
+            os.setsid()
+            os.close(_held)
+            for fd in (0, 1, 2):
+                os.close(fd)
+            os.read(gone, 1)
+            for sig in (signal.SIGTERM, signal.SIGKILL):
+                try:
+                    os.killpg(group, sig)
+                except OSError:
+                    break
+                time.sleep(1)
+            os._exit(0)
+        os.close(gone)
         return
     import ctypes
     from ctypes import wintypes as w
