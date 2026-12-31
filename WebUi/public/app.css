@@ -439,7 +439,9 @@ header .hb .sign { margin-left: 3px; }
 
 /* message box */
 .composer .bar { gap: 4px; }
-.composer.over { border-style: dashed; border-color: var(--accent); }
+.dropping .composer { border-style: dashed; border-color: var(--accent); }
+.dropping body::after { content: "Drop files to attach them"; position: fixed; inset: 8px; z-index: 50; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 9%, transparent); color: var(--accent); font-weight: 600; pointer-events: none; }
+.files-strip img { width: 26px; height: 26px; object-fit: cover; border-radius: 2px; }
 .composer-body { display: block; }
 .composer-body textarea { padding-right: 30px !important; }
 .fold-composer { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 24px; height: 20px; color: var(--muted); border-radius: var(--radius); opacity: .55; }

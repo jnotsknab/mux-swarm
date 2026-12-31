@@ -51,8 +51,12 @@ function local(session: Session, text: string): boolean {
 }
 /** A command that does not run inside a session ends the session first (asking, unless that was turned off). */
 async function prepare(session: Session, text: string): Promise<boolean> {
-  const cmd = text.split(/\s+/)[0].toLowerCase(), mode = String(session.info.peek().mode || 'interactive').toLowerCase();
-  if (mode === 'interactive' || CLIENT.has(cmd)) return true;
+  const cmd = text.split(/\s+/)[0].toLowerCase();
+  if (CLIENT.has(cmd)) return true;
+  // Asked afresh: the status that is polled may be seconds old.
+  let mode = String(session.info.peek().mode || 'interactive').toLowerCase();
+  try { mode = String((await api('/api/status', {}, session.id)).mode || 'interactive').toLowerCase(); } catch { /* keep what is known */ }
+  if (mode === 'interactive') return true;
   const known = commands.peek().find((c) => c.cmd === cmd);
   if (known ? known.inSessionSafe : FALLBACK_SAFE.has(cmd) || !commands.peek().length) return true;
   // /resume switches sessions itself; a stateless session is not saved, so it keeps the question.
@@ -97,7 +101,8 @@ export async function upload(session: Session, list: FileList | File[]) {
     try {
       const r = await api('/api/upload?dir=uploads', { method: 'POST', body: form }, session.id);
       if (!r.filename) throw new Error('Upload failed');
-      session.files.value = [...session.files.peek(), { path: r.filename, name: r.name || file.name }];
+      const thumb = file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined;
+      session.files.value = [...session.files.peek(), { path: r.filename, name: r.name || file.name, thumb } as { path: string; name: string }];
       toast('Attached ' + (r.name || file.name));
     } catch (e: any) { toast('Upload failed: ' + e.message); }
   }
@@ -161,7 +166,7 @@ function Actions({ session }: { session: Session }) {
 }
 
 function StockComposer({ session }: { session: Session }) {
-  const el = useRef<any>(null), pick = useRef<any>(null), [sel, setSel] = useState(0), [dismissed, setDismissed] = useState(''), [over, setOver] = useState(false);
+  const el = useRef<any>(null), pick = useRef<any>(null), [sel, setSel] = useState(0), [dismissed, setDismissed] = useState('');
   const hist = useRef<{ at: number; draft: string }>({ at: -1, draft: '' }), moved = useRef(false);
   const v = session.draft.value, working = session.working.value, small = collapsed.value;
   const all = useSuggestions(session, v), list = dismissed === v ? [] : all;
@@ -198,17 +203,15 @@ function StockComposer({ session }: { session: Session }) {
     else if (!open && plain && e.key === 'ArrowDown') recall(e, 1);
   };
   const empty = !v.trim() && !session.files.value.length;
-  const drop = (e: any) => { e.preventDefault(); setOver(false); if (e.dataTransfer.files.length) void upload(session, e.dataTransfer.files); };
   const offline = session.conn.value !== 'open';
-  return html`<div class=${'composer' + (small ? ' small' : '') + (over ? ' over' : '')} data-mux="composer" onDragOver=${(e: any) => { e.preventDefault(); if (e.dataTransfer.types.includes('Files')) setOver(true); }} onDragLeave=${(e: any) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false); }} onDrop=${drop}>
+  return html`<div class=${'composer' + (small ? ' small' : '')} data-mux="composer">
     ${small && html`<button type="button" class="cbar" aria-label="Open the message box" onClick=${() => setCollapsed(false, true)}><${Icon} name="chevron" size=${14}/><span>${working ? 'Working' : v.trim() ? v.split('\n')[0] : 'Message'}</span><kbd>/</kbd></button>
       ${working && html`<button type="button" class="btn stop" onClick=${() => session.stop()}><${Icon} name="stop" size=${14}/> Stop</button>`}`}
     ${list.length > 0 && html`<div class="suggest" role="listbox" aria-label="Suggestions">${list.map((c, i) => html`<button type="button" key=${c.key} role="option" tabindex="-1" aria-selected=${i === at} ref=${(n: any) => i === at && n?.scrollIntoView({ block: 'nearest' })} onMouseDown=${(e: any) => { e.preventDefault(); take(c); }} onClick=${() => take(c)}><b>${c.label}</b><span>${c.text}</span><small>${c.from}</small></button>`)}</div>`}
-    ${session.files.value.length > 0 && html`<div class="files-strip">${session.files.value.map((f, i) => html`<span key=${f.path + i} title=${f.path}><${Icon} name="file" size=${14}/>${f.name}<button type="button" class="ib" aria-label=${'Remove ' + f.name} onClick=${() => { session.files.value = session.files.value.filter((_, j) => j !== i); }}><${Icon} name="x" size=${14}/></button></span>`)}</div>`}
+    ${session.files.value.length > 0 && html`<div class="files-strip">${session.files.value.map((f, i) => html`<span key=${f.path + i} title=${f.path}>${(f as any).thumb ? html`<img src=${(f as any).thumb} alt=""/>` : html`<${Icon} name="file" size=${14}/>`}${f.name}<button type="button" class="ib" aria-label=${'Remove ' + f.name} onClick=${() => { session.files.value = session.files.value.filter((_, j) => j !== i); }}><${Icon} name="x" size=${14}/></button></span>`)}</div>`}
     <div class="composer-body" inert=${small}>
     <button type="button" class="fold-composer" title="Fold the message box away (Ctrl+Shift+Space)" aria-label="Fold the message box away" onClick=${() => setCollapsed(true)}><${Icon} name="down" size=${14}/></button>
     <textarea ref=${el} data-autofocus data-mux="composer-input" rows="1" aria-label="Message" placeholder=${(working ? 'Steer while it works. Esc stops.' : 'Ask anything. / for commands, @ for files') + (ctrl ? ' Ctrl+Enter sends.' : '')} value=${v}
-      onPaste=${(e: any) => { if (e.clipboardData.files.length) { e.preventDefault(); void upload(session, e.clipboardData.files); } }}
       onFocus=${() => { if (collapsed.peek()) setCollapsed(false); }}
       onBlur=${() => { if (list.length) setDismissed(v); }}
       onInput=${(e: any) => { hist.current.at = -1; moved.current = false; session.draft.value = e.target.value; setSel(0); setDismissed(''); }} onKeyDown=${key}></textarea>
@@ -238,6 +241,23 @@ addEventListener('keydown', (e) => {
   }
   // Esc stops the turn, unless something on top of the page, a list or another field has the key.
   if (e.key === 'Escape' && !overlayOpen() && !(typing(t) && t.dataset?.mux !== 'composer-input') && cur().working.peek()) { e.preventDefault(); cur().stop(); }
+});
+// Files pasted or dropped anywhere on the page are attached. A part that takes them itself (the file browser, an
+// extension) calls preventDefault first, and is left alone.
+const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
+addEventListener('paste', (e) => {
+  const files = e.clipboardData?.files;
+  if (e.defaultPrevented || !files?.length) return;
+  e.preventDefault();
+  void upload(cur(), files);
+});
+addEventListener('dragover', (e) => { if (hasFiles(e)) { if (!e.defaultPrevented) document.documentElement.classList.add('dropping'); e.preventDefault(); } });
+addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.documentElement.classList.remove('dropping'); });
+addEventListener('drop', (e) => {
+  document.documentElement.classList.remove('dropping');
+  if (e.defaultPrevented || !e.dataTransfer?.files.length) return;
+  e.preventDefault();
+  void upload(cur(), e.dataTransfer.files);
 });
 // A question from the agent brings the box back.
 onEvent((s, e) => { if (s.id === cur().id && /^(confirm|select|multiselect|input)_request$/.test(e.type) && collapsed.peek()) setCollapsed(false); });
