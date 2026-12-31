@@ -21,7 +21,7 @@ function center(svg: SVGSVGElement) {
   const ns = graph.peek().nodes, r = svg.getBoundingClientRect();
   if (!ns.length || r.width < 1 || r.height < 1) return;
   const x0 = Math.min(...ns.map((n) => n.x)), y0 = Math.min(...ns.map((n) => n.y)), x1 = Math.max(...ns.map((n) => n.x)) + NODE_W, y1 = Math.max(...ns.map((n) => n.y)) + NODE_H;
-  const pad = Math.min(60, r.width / 10), k = Math.max(0.6, clamp(Math.min(1, (r.width - pad * 2) / (x1 - x0), (r.height - pad * 2) / (y1 - y0)))); // smaller is unreadable
+  const pad = Math.min(60, r.width / 10), k = clamp(Math.min(1, (r.width - pad * 2) / (x1 - x0), (r.height - pad * 2) / (y1 - y0)));
   setView({ x: r.width / 2 - ((x0 + x1) / 2) * k, y: r.height / 2 - ((y0 + y1) / 2) * k, k });
 }
 function autoLayout(svg: SVGSVGElement) {
@@ -37,6 +37,11 @@ const curve = (a: { x: number; y: number }, b: { x: number; y: number }) => {
   if (b.x < a.x + NODE_W && Math.abs(b.y - a.y) > NODE_H) {
     const down = b.y > a.y, x1 = a.x + NODE_W / 2, y1 = a.y + (down ? NODE_H : 0), x2 = b.x + NODE_W / 2, y2 = b.y + (down ? 0 : NODE_H), dy = (y2 - y1) / 2;
     return `M ${x1} ${y1} C ${x1} ${y1 + dy} ${x2} ${y2 - dy} ${x2} ${y2}`;
+  }
+  // To the left at about the same height: under both cards.
+  if (b.x < a.x + NODE_W) {
+    const low = Math.max(a.y, b.y) + NODE_H + 48;
+    return `M ${a.x + NODE_W / 2} ${a.y + NODE_H} C ${a.x + NODE_W / 2} ${low} ${b.x + NODE_W / 2} ${low} ${b.x + NODE_W / 2} ${b.y + NODE_H}`;
   }
   const ax = a.x + NODE_W, ay = a.y + NODE_H / 2, by = b.y + NODE_H / 2, dx = Math.max(40, Math.abs(b.x - ax) / 2);
   return `M ${ax} ${ay} C ${ax + dx} ${ay} ${b.x - dx} ${by} ${b.x} ${by}`;

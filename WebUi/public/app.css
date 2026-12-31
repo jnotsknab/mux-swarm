@@ -411,5 +411,5 @@ span.g-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-
 @keyframes fade-in { from { opacity: 0; } }
 .g-active { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @container (max-width: 480px) { .g-active { flex-basis: 100%; } .g-bar > .grow { display: none; } .g-panel .g-bar .btn { padding: 3px 8px; } }
-@media (max-width: 600px) { .g-script .g-run-id { flex-basis: 100%; order: 3; } }
+@media (max-width: 600px) { .g-script .g-run-id { flex-basis: 100%; order: 3; } .g-script .g-bar > b { display: none; } }
 }
