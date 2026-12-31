@@ -28,6 +28,7 @@ internal sealed partial class TuiDriver
     private List<TileRect> _tileRects = new();
     private int _tileAreaW, _tileAreaH;
     private int _liveActivityLines;                          // live-band lines that belong to the conversation
+    private int _bodyTotal, _bodyTop;                        // rows of the tile body just drawn, for its scroll mark
     private int _clickCol;                                   // click column inside the released region
 
     private sealed record TileRect(string Panel, List<string> Tabs, string? Leaf, string? Dock, bool Float, int X, int Y, int W, int H);
@@ -63,7 +64,6 @@ internal sealed partial class TuiDriver
     {
         if (!Editing) return false;
         _edits[_editing!].Insert(text);
-        _frame.Invalidate();
         return true;
     }
 
@@ -78,7 +78,6 @@ internal sealed partial class TuiDriver
             catch (Exception ex) { ShowToast("Paste failed: " + ex.Message); }
         }
         else if (!edit.Handle(key, Math.Max(1, (_tileRects.FirstOrDefault(r => r.Panel == _editing)?.H ?? 12) - 4))) return false;
-        _frame.Invalidate();
         return true;
     }
 
@@ -214,15 +213,15 @@ internal sealed partial class TuiDriver
         {
             if (!TilesActive) _dockFocus = null;
             InvalidateFrameRowCounts();
+            _frame.Invalidate();
         }
-        _frame.Invalidate();
     }
 
     // The log, file and sessions tiles change on their own; the idle tick repaints them.
     private void PollTiles()
     {
-        if (!TilesActive || Environment.TickCount64 - _tileRefreshAt < 2000) return;
-        _tileRefreshAt = Environment.TickCount64;
+        if (!TilesActive || MouseClock() - _tileRefreshAt < 2000) return;
+        _tileRefreshAt = MouseClock();
         if (_tileRects.Any(r => ExtKey(r.Panel) is null && r.Panel != ChatTile)) Repaint();
     }
 
@@ -259,7 +258,22 @@ internal sealed partial class TuiDriver
         if (docks.Left.Open) left = Math.Clamp((int)Math.Round(width * docks.Left.Size), Math.Min(18, width / 3), Math.Max(18, width / 2));
         if (docks.Right.Open) right = Math.Clamp((int)Math.Round(width * docks.Right.Size), Math.Min(18, width / 3), Math.Max(18, width / 2));
         if (docks.Bottom.Open) bottom = Math.Clamp((int)Math.Round(height * docks.Bottom.Size), Math.Min(5, height / 2), Math.Max(3, height / 2));
-        int cw = Math.Max(1, width - left - right), ch = Math.Max(1, height - bottom);
+        int cw = width - left - right, ch = height - bottom;
+        var space = t.Ws[t.Cur];
+        string? keys = _tileKeys ?? space.Focus;
+        // Too little room for a box of its own: the panels share one box as tabs, the one in use in front.
+        void Group(List<string> tabs, string? front, int x, int y, int w, int h)
+        {
+            string panel = keys is not null && tabs.Contains(keys) ? keys : front ?? tabs[0];
+            rects.Add(new(panel, tabs, Tiling.LeafOf(space, panel)?.Id, Tiling.DockOf(t, panel), false, x, y, w, h));
+        }
+        if (left + right + bottom + space.Floats.Count > 0 && (cw < MinTileW || ch < MinTileH + 1
+            || docks.Left.Open && left < MinTileW || docks.Right.Open && right < MinTileW || docks.Bottom.Open && bottom < MinTileH))
+        {
+            var all = Tiling.PanelsOf(space).Concat(Tiling.DockSides.Where(k => docks[k]!.Open).SelectMany(k => docks[k]!.Tabs)).ToList();
+            if (all.Count > 0) Group(all, null, 0, 0, width, height);
+            return rects;
+        }
         void Docked(string side, int x, int y, int w, int h)
         {
             var d = docks[side]!;
@@ -268,22 +282,68 @@ internal sealed partial class TuiDriver
         if (left > 0) Docked("left", 0, 0, left, height);
         if (right > 0) Docked("right", width - right, 0, right, height);
         if (bottom > 0) Docked("bottom", left, height - bottom, cw, bottom);
-        var space = t.Ws[t.Cur];
-        TileRect Cells(Box r, List<string> tabs, string? leaf, bool floating, string panel)
+        void Walk(TileNode n, Box r)
         {
-            int x0 = (int)Math.Round(r.X), y0 = (int)Math.Round(r.Y);
-            return new(panel, tabs, leaf, null, floating, x0, y0, (int)Math.Round(r.X + r.W) - x0, (int)Math.Round(r.Y + r.H) - y0);
+            int x0 = (int)Math.Round(r.X), y0 = (int)Math.Round(r.Y), w = (int)Math.Round(r.X + r.W) - x0, h = (int)Math.Round(r.Y + r.H) - y0;
+            if (n.Tabs is not null) { rects.Add(new(n.Active!, n.Tabs, n.Id, null, false, x0, y0, w, h)); return; }
+            bool row = n.Split == "row";
+            double span = row ? r.W : r.H, sum = n.Sizes!.Sum(), at = row ? r.X : r.Y;
+            var kids = new List<Box>();
+            foreach (var size in n.Sizes!)
+            {
+                double len = span * size / sum;
+                kids.Add(row ? new(at, r.Y, len, r.H) : new(r.X, at, r.W, len));
+                at += len;
+            }
+            if (kids.Any(k => row ? Math.Round(k.X + k.W) - Math.Round(k.X) < MinTileW : Math.Round(k.Y + k.H) - Math.Round(k.Y) < MinTileH))
+                Group(Tiling.Leaves(n).SelectMany(l => l.Tabs!).ToList(), Tiling.Leaves(n)[0].Active, x0, y0, w, h);
+            else for (int i = 0; i < kids.Count; i++) Walk(n.Kids![i], kids[i]);
         }
         if (space.Max is { } max && Tiling.PanelsOf(space).Contains(max))
             rects.Add(new(max, [max], Tiling.LeafOf(space, max)?.Id, null, Tiling.FloatOf(space, max) is not null, left, 0, cw, ch));
         else
         {
-            foreach (var f in Tiling.Rects(space.Root, new(left, 0, cw, ch)).Frames)
-                rects.Add(Cells(f.R, f.Leaf.Tabs!, f.Leaf.Id, false, f.Leaf.Active!));
+            if (space.Root is not null) Walk(space.Root, new(left, 0, cw, ch));
             foreach (var f in space.Floats)
-                rects.Add(Cells(new(left + f.X * cw, f.Y * ch, f.W * cw, f.H * ch), [f.Panel], null, true, f.Panel));
+            {
+                int w = Math.Clamp((int)Math.Round(f.W * cw), Math.Min(24, cw), cw), h = Math.Clamp((int)Math.Round(f.H * ch), Math.Min(5, ch), ch);
+                rects.Add(new(f.Panel, [f.Panel], null, null, true, left + Math.Clamp((int)Math.Round(f.X * cw), 0, cw - w), Math.Clamp((int)Math.Round(f.Y * ch), 0, ch - h), w, h));
+            }
         }
         return rects;
+    }
+
+    private const int MinTileW = 14, MinTileH = 3;   // smaller tiles are shown as tabs
+
+    /// <summary>The boxes of the last paint, bottom to top (test hook).</summary>
+    internal IEnumerable<(string Panel, int X, int Y, int W, int H)> TileBoxes => _tileRects.Select(r => (r.Panel, r.X, r.Y, r.W, r.H));
+
+    // The tabs of a title that fit in the given cells. The one in front always shows; a count stands for the rest.
+    private List<(string? Tab, string Text)> FitTabs(TileRect r, int room)
+    {
+        string Name(string tab, int max) =>
+            TuiMarkup.TruncatePlain((_edits.TryGetValue(tab, out var changed) && changed.Dirty ? "* " : "") + TileTitleText(tab), Math.Max(1, max));
+        var fit = new List<(string? Tab, string Text)>();
+        if (room < 3) return fit;
+        int active = Math.Max(0, r.Tabs.IndexOf(r.Panel));
+        var texts = r.Tabs.Select(t => Name(t, Math.Min(24, room - 2))).ToList();
+        if (r.Tabs.Count == 1) return [(r.Panel, Name(r.Panel, room - 2))];
+        int first = active, last = active, used = TuiMarkup.Width(texts[active]) + 2;
+        const int More = 5;   // " +12 "
+        while (true)
+        {
+            int next = last + 1 < texts.Count ? last + 1 : first - 1;
+            if (next < 0) break;
+            int w = TuiMarkup.Width(texts[next]) + 2;
+            bool all = last - first + 2 == texts.Count;
+            if (used + w > room - (all ? 0 : More)) break;
+            used += w;
+            if (next > last) last = next; else first = next;
+        }
+        for (int i = first; i <= last; i++) fit.Add((r.Tabs[i], texts[i]));
+        int hidden = texts.Count - fit.Count;
+        if (hidden > 0 && used + More <= room) fit.Add((null, "+" + hidden));
+        return fit;
     }
 
     // ---- composing -------------------------------------------------------------------------------
@@ -315,21 +375,34 @@ internal sealed partial class TuiDriver
 
         var hits = new MouseHitMap();
         hits.Begin(_term.Width, height);
-        var rows = new System.Text.StringBuilder[areaH];
-        for (int i = 0; i < areaH; i++) rows[i] = new System.Text.StringBuilder(new string(' ', width));
-        void Put(int y, int x, string ansi)
+        // Each row is a list of cell ranges that never overlap: a tile on top cuts what is below it. So nothing is
+        // painted twice, and a glyph the terminal draws narrower or wider than expected cannot move its neighbours.
+        var rows = new List<(int X, int W, string Ansi)>[areaH];
+        for (int i = 0; i < areaH; i++) rows[i] = [];
+        void Put(int y, int x, int w, string ansi)
         {
-            if (y >= 0 && y < areaH) rows[y].Append("\u001b[").Append(x + 1).Append('G').Append(ansi).Append(Ansi.Reset);
+            if (y < 0 || y >= areaH || x < 0 || w <= 0 || x >= width) return;
+            w = Math.Min(w, width - x);
+            var row = rows[y];
+            for (int i = row.Count - 1; i >= 0; i--)
+            {
+                var (sx, sw, old) = row[i];
+                if (sx >= x + w || sx + sw <= x) continue;
+                row.RemoveAt(i);
+                if (sx < x) row.Add((sx, x - sx, TuiMarkup.SliceCells(old, 0, x - sx)));
+                if (sx + sw > x + w) row.Add((x + w, sx + sw - x - w, TuiMarkup.SliceCells(old, x + w - sx, sx + sw - x - w)));
+            }
+            row.Add((x, w, TuiMarkup.SliceCells(ansi, 0, w)));
         }
 
         _frameScrollBar = FrameScrollBar.Create(0, 0, Math.Max(1, areaH));
         _dockHits.Clear();
         if (_tileRects.Count == 0 && areaH > 1)
-            Put(areaH / 2, 2, TuiMarkup.ToAnsi($"[{TuiComponents.Muted}]Workspace {(_tiles?.Cur ?? 0) + 1} is empty: /tiles open <panel>, or /tiles workspace 1[/]"));
+            Put(areaH / 2, 2, width - 2, TuiMarkup.ToAnsi($"[{TuiComponents.Muted}]Workspace {(_tiles?.Cur ?? 0) + 1} is empty: /tiles opens something here, /tiles workspace 1 goes back[/]"));
         var space = _tiles!.Ws[_tiles.Cur];
         foreach (var r in _tileRects)
         {
-            if (r.W < 4 || r.H < 2) continue;
+            if (r.W < 4 || r.H < 1) continue;
             bool focused = _tileKeys == r.Panel || (_tileKeys is null && space.Focus == r.Panel);
             string edge = _tileKeys == r.Panel ? TuiComponents.Accent : focused ? TuiComponents.Text : RegionStyle.Color("divider.fg");
             string Paint(string s) => TuiMarkup.ToAnsi($"[{edge}]{s}[/]");
@@ -338,34 +411,34 @@ internal sealed partial class TuiDriver
             var title = new System.Text.StringBuilder($"[{edge}]\u256d\u2500[/]");
             var tabHits = new List<(int Col, int Width, string Panel)>();
             bool buttons = r.W >= 18 && r.Dock is null;
-            int room = r.W - 3 - (buttons ? 7 : r.Dock is not null ? 3 : 0), col = 2;
-            foreach (var tab in r.Tabs)
+            int tail = buttons ? 7 : r.Dock is not null && r.W >= 8 ? 3 : 0;
+            int col = 2;
+            foreach (var (tab, text) in FitTabs(r, r.W - 3 - tail))
             {
-                string text = TuiMarkup.TruncatePlain((_edits.TryGetValue(tab, out var changed) && changed.Dirty ? "* " : "") + TileTitleText(tab), Math.Max(1, room - 2));
                 int w = TuiMarkup.Width(text) + 2;
-                if (w > room) break;
                 string style = tab != r.Panel ? TuiComponents.Muted : _tileKeys == tab ? $"black on {TuiComponents.Accent}" : $"{TuiComponents.Text} bold";
                 title.Append($"[{style}] {Spectre.Console.Markup.Escape(text)} [/]");
-                tabHits.Add((col, w, tab));
-                col += w; room -= w;
+                if (tab is not null) tabHits.Add((col, w, tab));
+                col += w;
             }
-            int tail = buttons ? 7 : r.Dock is not null && r.W >= 8 ? 3 : 0;
             title.Append($"[{edge}]{new string('\u2500', Math.Max(0, r.W - col - 1 - tail))}[/]");
-            if (buttons) title.Append($"[{edge}] \u25ad \u25a1 \u00d7 [/]");
-            else if (tail == 3) title.Append($"[{edge}] \u00d7 [/]");
-            title.Append($"[{edge}]\u256e[/]");
-            Put(r.Y, r.X, TuiMarkup.ToAnsi(title.ToString()));
+            Put(r.Y, r.X, r.W - 1 - tail, TuiMarkup.ToAnsi(title.ToString()));
+            Put(r.Y, r.X + r.W - 1 - tail, 1 + tail, Paint((buttons ? " \u25ad \u25a1 \u00d7 " : tail == 3 ? " \u00d7 " : "") + "\u256e"));
 
             int bodyH = Math.Max(0, r.H - 2);
             var controls = new List<(int Row, int Col, int Width, MouseTargetKind Kind, int Payload, string? Tag)>();
+            _bodyTotal = _bodyTop = 0;
             var body = TileContent(r.Panel, inner, bodyH, controls);
+            // More than fits: the right border shows which part is on screen.
+            int thumb = _bodyTotal > bodyH && bodyH > 2 ? Math.Max(1, bodyH * bodyH / _bodyTotal) : 0;
+            int thumbAt = thumb == 0 ? 0 : (int)Math.Round((double)Math.Clamp(_bodyTop, 0, _bodyTotal - bodyH) / (_bodyTotal - bodyH) * (bodyH - thumb));
             for (int i = 0; i < bodyH; i++)
             {
-                string line = i < body.Count ? body[i] : "";
-                int pad = Math.Max(0, inner - TuiMarkup.Width(TuiMarkup.StripAnsi(line)));
-                Put(r.Y + 1 + i, r.X, Paint("\u2502") + line + Ansi.Reset + new string(' ', pad) + $"\u001b[{r.X + r.W}G" + Paint("\u2502"));
+                Put(r.Y + 1 + i, r.X, 1, Paint("\u2502"));
+                Put(r.Y + 1 + i, r.X + 1, inner, i < body.Count ? body[i] : "");
+                Put(r.Y + 1 + i, r.X + r.W - 1, 1, Paint(thumb > 0 && i >= thumbAt && i < thumbAt + thumb ? "\u2503" : "\u2502"));
             }
-            if (r.H >= 2) Put(r.Y + r.H - 1, r.X, Paint("\u2570" + new string('\u2500', inner) + "\u256f"));
+            if (r.H >= 2) Put(r.Y + r.H - 1, r.X, r.W, Paint("\u2570" + new string('\u2500', inner) + "\u256f"));
 
             void Hit(int y, int x, int h, int w, int part, string panel) =>
                 hits.Add(new HitRegion(y + 1, x + 1, h, w, MouseTargetKind.Tile, part, panel));
@@ -377,9 +450,12 @@ internal sealed partial class TuiDriver
             foreach (var t in tabHits) Hit(r.Y, r.X + t.Col, 1, t.Width, TileTitle, t.Panel);
             Hit(r.Y + 1, r.X, r.H - 2, 1, TileLeft, r.Panel);
             Hit(r.Y + 1, r.X + r.W - 1, r.H - 2, 1, TileRight, r.Panel);
-            Hit(r.Y + r.H - 1, r.X, 1, r.W, TileBottom, r.Panel);
-            Hit(r.Y + r.H - 1, r.X, 1, 2, TileCornerLeft, r.Panel);
-            Hit(r.Y + r.H - 1, r.X + r.W - 2, 1, 2, TileCornerRight, r.Panel);
+            if (r.H >= 2)
+            {
+                Hit(r.Y + r.H - 1, r.X, 1, r.W, TileBottom, r.Panel);
+                Hit(r.Y + r.H - 1, r.X, 1, 2, TileCornerLeft, r.Panel);
+                Hit(r.Y + r.H - 1, r.X + r.W - 2, 1, 2, TileCornerRight, r.Panel);
+            }
             if (buttons)
             {
                 Hit(r.Y, r.X + r.W - 7, 1, 2, TileFloat, r.Panel);
@@ -390,8 +466,24 @@ internal sealed partial class TuiDriver
         }
 
         var frame = new List<string>(height);
-        // End past the last tile: the renderer clears from the cursor to the end of the row.
-        foreach (var row in rows) frame.Add(row.Append("\u001b[").Append(width + 1).Append('G').ToString());
+        foreach (var row in rows)
+        {
+            var sb = new System.Text.StringBuilder();
+            int at = 0;
+            void Blank(int to) { if (to > at) sb.Append("\u001b[").Append(at + 1).Append('G').Append(' ', to - at); }
+            foreach (var (x, w, ansi) in row.OrderBy(s => s.X))
+            {
+                Blank(x);
+                sb.Append("\u001b[").Append(x + 1).Append('G');
+                // Terminals disagree about the width of some glyphs: blank those cells first so nothing old stays.
+                if (TuiMarkup.WidthIsUncertain(ansi)) sb.Append(' ', w).Append("\u001b[").Append(x + 1).Append('G');
+                sb.Append(ansi);
+                at = x + w;
+            }
+            Blank(width);
+            // End past the last tile: the renderer clears from the cursor to the end of the row.
+            frame.Add(sb.Append("\u001b[").Append(width + 1).Append('G').ToString());
+        }
         frame.AddRange(pinned);
 
         // The pinned zone keeps its click targets: modal options, lanes, jobs, compose rows, footer chips.
@@ -433,7 +525,9 @@ internal sealed partial class TuiDriver
     {
         if (height <= 0 || width <= 0) return [];
         if (panel == ChatTile) return ChatContent(width, height, controls);
-        List<string> Clip(IEnumerable<string> markup) => markup.Select(m => TuiMarkup.ToAnsi(TuiMarkup.TruncateMarkup(m, width, ""))).ToList();
+        // One row each: a line break or an escape sequence in a row would draw over the other tiles.
+        List<string> Clip(IEnumerable<string> markup) => markup
+            .Select(m => TuiMarkup.ToAnsi(TuiMarkup.TruncateMarkup(Plain(m.ReplaceLineEndings(" ")), width, ""))).ToList();
         if (ExtPanel(panel) is { } p)
         {
             var view = DockView(p);
@@ -442,6 +536,7 @@ internal sealed partial class TuiDriver
             var hits = new List<(int Row, int Col, int Width, int Payload)>();
             var body = view.RenderBody(width, height, hits);
             foreach (var h in hits) controls.Add((h.Row, h.Col, h.Width, MouseTargetKind.DockedPanel, h.Payload, ExtKey(panel)));
+            (_bodyTotal, _bodyTop) = (view.BodyRows, view.ScrollTop);
             return Clip(body);
         }
         string muted = TuiComponents.Muted;
@@ -455,6 +550,7 @@ internal sealed partial class TuiDriver
             _sessionSel = Math.Clamp(_sessionSel, 0, Math.Max(0, _tileSessions.Count - 1));
             int visible = Math.Max(1, height - lines.Count);
             int top = Math.Clamp(_sessionSel - visible + 1, 0, Math.Max(0, _tileSessions.Count - visible));
+            (_bodyTotal, _bodyTop) = (_tileSessions.Count + lines.Count, top);
             for (int i = top; i < _tileSessions.Count && lines.Count < height; i++)
             {
                 bool cur = i == _sessionSel && _tileKeys == panel;
@@ -469,14 +565,15 @@ internal sealed partial class TuiDriver
             _edits[panel] = restored;
         if (isFile && _edits.TryGetValue(panel, out var edit) && (edit.Dirty || _editing == panel))
             return Clip(edit.Render(width, height, Editing && _editing == panel));
-        if (!_tileText.TryGetValue(panel, out var cached) || Environment.TickCount64 - cached.At > 2000)
-            _tileText[panel] = cached = (Environment.TickCount64,
-                panel == LogTile ? LogsCommand.Rows()
+        if (!_tileText.TryGetValue(panel, out var cached) || MouseClock() - cached.At > 2000)
+            _tileText[panel] = cached = (MouseClock(),
+                panel == LogTile ? LogsCommand.Rows().SelectMany(l => l.ReplaceLineEndings("\n").Split('\n').Select((part, i) => i == 0 ? part : "      " + part)).ToList()
                 : panel.StartsWith(FileTilePrefix, StringComparison.Ordinal) ? FileLines(panel[FileTilePrefix.Length..])
                 : [$"[{muted}]{Spectre.Console.Markup.Escape(panel)} is not open[/]"]);
         var text = cached.Lines;
         int scroll = Math.Clamp(_tileScroll.GetValueOrDefault(panel), 0, Math.Max(0, text.Count - height));
         _tileScroll[panel] = scroll;
+        (_bodyTotal, _bodyTop) = (text.Count, scroll);
         if (isFile && _tileKeys == panel && height > 1)
             return Clip(new[] { $"[{muted}]Enter edits this file[/]" }.Concat(text.Skip(scroll).Take(height - 1)));
         return Clip(text.Skip(scroll).Take(height));
@@ -492,7 +589,9 @@ internal sealed partial class TuiDriver
         var owners = new List<int>(height);
         if (room > 0)
         {
-            _frameScroll = Math.Min(_frameScroll, Math.Max(0, GetFrameTotalRows(width) - room));
+            int total = GetFrameTotalRows(width);
+            _frameScroll = Math.Min(_frameScroll, Math.Max(0, total - room));
+            (_bodyTotal, _bodyTop) = (total + live.Count, total - room - _frameScroll);
             int want = room + _frameScroll, have = 0, first = VisibleStart();
             var parts = new List<(int Entry, List<string> Rows)>();
             for (int e = _transcript.Count - 1; e >= first && have < want; e--)
@@ -540,8 +639,8 @@ internal sealed partial class TuiDriver
 
     private void LoadTileSessions()
     {
-        if (_tileSessionsAt != long.MinValue && Environment.TickCount64 - _tileSessionsAt < 5000) return;
-        _tileSessionsAt = Environment.TickCount64;
+        if (_tileSessionsAt != long.MinValue && MouseClock() - _tileSessionsAt < 5000) return;
+        _tileSessionsAt = MouseClock();
         try
         {
             _tileSessions = CliCmdUtils.GetResumableSessions()
@@ -584,7 +683,7 @@ internal sealed partial class TuiDriver
 
     private bool CycleTiles(bool back)
     {
-        var order = _tileRects.Select(r => r.Panel).ToList();
+        var order = _tileRects.SelectMany(r => r.Tabs).ToList();   // tabs behind another one too
         if (order.Count == 0) return false;
         int i = order.IndexOf(_tileKeys ?? ChatTile);
         FocusTile(order[((i < 0 ? 0 : i + (back ? -1 : 1)) + order.Count) % order.Count]);
@@ -605,9 +704,9 @@ internal sealed partial class TuiDriver
                 return true;
             }
         if (!TilesActive) return false;
-        if (key.Key == ConsoleKey.F6) { CycleTiles(key.Modifiers.HasFlag(ConsoleModifiers.Shift)); _frame.Invalidate(); return true; }
+        if (key.Key == ConsoleKey.F6) { CycleTiles(key.Modifiers.HasFlag(ConsoleModifiers.Shift)); return true; }
         if (_tileKeys is not { } panel) return false;
-        if (key.Key == ConsoleKey.Escape) { _tileKeys = null; _dockFocus = null; _editing = null; _frame.Invalidate(); return true; }
+        if (key.Key == ConsoleKey.Escape) { _tileKeys = null; _dockFocus = null; _editing = null; return true; }
         if (Editing) return HandleEditKey(key);
         if (ExtKey(panel) is not null) return HandleDockKey(key);
         int step = key.Key switch
@@ -619,7 +718,6 @@ internal sealed partial class TuiDriver
         if (key.Key == ConsoleKey.Enter && panel.StartsWith(FileTilePrefix, StringComparison.Ordinal))
         {
             if (!StartEdit(panel, out var why)) ShowToast(why!);
-            _frame.Invalidate();
             return true;
         }
         _tileKeys = null;   // anything else is typing: back to the prompt
@@ -725,7 +823,6 @@ internal sealed partial class TuiDriver
                 ApplyTiles(Tiling.Move(_tiles, d.Panel, leaf, where));
             }
         }
-        _frame.Invalidate();
         Repaint();
     }
 

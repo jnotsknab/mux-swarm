@@ -468,7 +468,8 @@ internal sealed partial class TuiDriver
     {
         entry.Sequence = ++_transcriptSequence;
         _transcript.Add(entry);
-        if (_frameRowCountValid && _frameRowCountWidth == Width
+        // Tiled, the counts are for the width of the conversation tile.
+        if (_frameRowCountValid && (_frameRowCountWidth == Width || TilesActive)
             && _frameRowCountCardMarkdown == _cardMarkdown)
         {
             int count = RenderEntryRows(entry, _frameRowCountWidth).Count;

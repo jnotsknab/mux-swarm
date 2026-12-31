@@ -6,7 +6,8 @@ internal static class LogsCommand
     /// <summary>Rows for the /logs panel: this session's notices, then the newest runtime (telemetry) log lines.</summary>
     internal static List<string> Rows(int runtimeLimit = 150)
     {
-        string Esc(string s) => Spectre.Console.Markup.Escape(s);
+        // Escape sequences go first: once the brackets are escaped they are no longer recognised.
+        string Esc(string s) => Spectre.Console.Markup.Escape(string.Join('\n', s.ReplaceLineEndings("\n").Split('\n').Select(l => Extensions.ExtensionPanels.StripControl(l.Replace("\t", "    ")))));
         string Color(string level) => level switch
         {
             "error" => Tui.RegionStyle.Color("notice.error"),
