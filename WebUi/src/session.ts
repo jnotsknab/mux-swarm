@@ -4,6 +4,8 @@
 import { signal, batch } from 'mux';
 import { api, withThread } from './api.js';
 import { token, connection } from './connection.js';
+import { daemonFrame, daemonReset } from './ui/graph/daemon.js';
+import { remoteSocket } from './ui/graph/remote.js';
 
 export interface Item { kind: string; key: number; fresh: boolean; [k: string]: any }
 
@@ -24,7 +26,7 @@ const gist = (buf: string) => {
 };
 const plain = (s: string) => String(s || '').replace(/\[\/?[a-z0-9 #_]*\]/gi, '');
 /** Serve's own start-up lines: true on a terminal, noise at the top of every conversation here. */
-const NOISE = /^(Web UI available at |\S+ has \d+ tools available$|Exited from .* interface successfully|Loaded session: )/;
+const NOISE = /^(Web UI available at |\S+ has \d+ tools available$|Exited from .* interface successfully|Loaded session: |\[Daemon(:[^\]]+)?\] )/;
 const MODES = ['/agent', '/swarm', '/pswarm', '/stateless'];
 
 export class Session {
@@ -75,9 +77,9 @@ export class Session {
     if (connection.peek() !== 'connected') { this.retry = setTimeout(() => this.connect(), 150); return; }
     if (this.ws) { this.ws.onclose = null; this.ws.close(); }
     this.conn.value = 'connecting';
-    const url = new URL(withThread('/ws?replay=all', this.id), location.href);
-    url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const held = token();
+    const far = remoteSocket(this.id), url = new URL(far || withThread('/ws?replay=all', this.id), location.href);
+    if (!far) url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const held = far ? '' : token();
     if (held) url.searchParams.set('token', held);
     const ws = this.ws = new WebSocket(url);
     ws.onmessage = (m) => {
@@ -121,7 +123,7 @@ export class Session {
     batch(() => {
       for (const ev of q) {
         this.reduce(ev);
-        if (!this.replaying) live.push(ev);
+        if (!this.replaying && ev.origin !== 'daemon') live.push(ev);
       }
       for (const it of this.touched) it.text.value = it.buf;
       this.touched.clear();
@@ -153,8 +155,9 @@ export class Session {
   }
 
   private reduce(ev: any) {
+    if (ev.origin === 'daemon') return daemonFrame(this.id, ev, !this.replaying);
     switch (ev.type) {
-      case 'replay_start': this.replaying = true; this.reset(); return;
+      case 'replay_start': this.replaying = true; this.reset(); daemonReset(this.id); return;
       case 'replay_end': this.replaying = false; this.unread.value = false; return;
       case 'session_wiped': this.list = []; this.cur = null; this.dirty = true; return;
       case 'user_input': return this.userInput(ev);

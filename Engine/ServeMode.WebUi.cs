@@ -56,7 +56,8 @@ public static partial class ServeMode
     /// Scripts come only from this server; the one inline script (the import map) is allowed by its hash. Styles may be
     /// inline (components and the code editor set them). Images may also be data:, blob: and https:. The ipc entries are
     /// the desktop shell's bridge. Mini apps need WebAssembly, blob: workers, media and data, and may show other
-    /// websites in a frame, where those run in their own origin. Anything a later feature needs is added here, with the reason.
+    /// websites in a frame, where those run in their own origin. The node graph tests and messages other runtimes over
+    /// their own sockets, so ws: and wss: connections may go anywhere. Anything a later feature needs is added here, with the reason.
     /// </summary>
     private static string WebUiPolicy(string page)
     {
@@ -64,7 +65,7 @@ public static partial class ServeMode
         foreach (Match m in Regex.Matches(page, "<script type=\"importmap\">(.*?)</script>"))
             scripts += $" 'sha256-{Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(m.Groups[1].Value)))}'";
         return $"default-src 'self'; script-src {scripts} 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; " +
-               "media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' blob: data: ipc: http://ipc.localhost; " +
+               "media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' blob: data: ws: wss: ipc: http://ipc.localhost; " +
                "frame-src 'self' blob: http: https:; object-src 'none'; base-uri 'none'";
     }
 

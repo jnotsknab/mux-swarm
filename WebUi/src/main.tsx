@@ -11,6 +11,7 @@ import { RowMenu, needs, sidebarHooks } from './ui/sidebar.js';
 import { viewing } from './ui/chat.js';
 import { applyLook, startThemes, scheme, LookSettings } from './ui/look.js';
 import { Slot, startExts } from './ui/ext.js';
+import { graph } from './ui/graph/store.js';
 import { rects, panelsOf, leaves, clone } from './core/layout.js';
 
 const LABELS = { connecting: 'connecting', connected: 'connected', offline: 'disconnected', signin: 'sign in' };
@@ -163,7 +164,7 @@ const Header = register('header', StockHeader);
 function StockFooter() {
   const s = cur(), ok = state() === 'connected';
   return html`<footer data-mux="footer"><span class=${'mark ' + (ok ? (s.ask.value ? 'wait' : s.working.value ? 'run' : 'ok') : 'bad')}></span>${ok ? (s.ask.value ? 'Needs your answer' : s.working.value ? 'Working' : 'Ready') : 'Reconnecting'}
-    ${Object.entries(s.chips.value).map(([k, v]) => html`<span key=${k} class="fchip" title=${k}>${v}</span>`)}<span class="grow"></span><a class="link" href="/">Classic UI</a>${health.value.version && html`<span class="fchip">${health.value.version}</span>`}<span class="keys fchip"><kbd>Ctrl K</kbd> search <kbd>Alt</kbd> + arrows to move around</span></footer>`;
+    ${Object.entries(s.chips.value).map(([k, v]) => html`<span key=${k} class="fchip" title=${k}>${v}</span>`)}<span class="grow"></span>${graph.value.nodes.length > 1 && html`<button class="link" onClick=${() => openPanel('graph')}>${graph.value.nodes.length} runtimes</button>`}<a class="link" href="/">Classic UI</a>${health.value.version && html`<span class="fchip">${health.value.version}</span>`}<span class="keys fchip"><kbd>Ctrl K</kbd> search <kbd>Alt</kbd> + arrows to move around</span></footer>`;
 }
 const Footer = register('footer', StockFooter);
 const Toasts = register('toast', () => html`<div class="toasts" role="status">${toasts.value.map((t) => html`<div key=${t.id} class=${'toast' + (t.leaving ? ' leaving' : '')}>${t.from && html`<b>${t.from}</b>`} ${t.text}</div>`)}</div>`);
