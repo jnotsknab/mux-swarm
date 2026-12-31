@@ -50,6 +50,55 @@ public sealed class WebNextFilesTests
         Assert.Null(ServeMode.SandboxRelative(null, box));
     }
 
+    /// <summary>A previewed page may load the pictures and styles beside it while sign-in is on, and nothing else.</summary>
+    [Fact]
+    public async Task PreviewTicket_OpensOnlyTheWebAssetsOfThatFolder()
+    {
+        var box = Directory.CreateTempSubdirectory("mux-preview-").FullName;
+        var field = typeof(ServeMode).GetField("_sandboxRoot", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var (oldRoot, oldConfig, oldLife) = (field.GetValue(null), App.Config, ServeMode.PreviewTicketLife);
+        void Put(string rel) { var p = Path.Combine(box, rel); Directory.CreateDirectory(Path.GetDirectoryName(p)!); File.WriteAllText(p, "x"); }
+        foreach (var f in new[] { "site/pages/index.html", "site/pages/own.css", "site/css/up.css", "site/pages/notes.txt", "other/secret.css", "root.css" }) Put(f);
+        try
+        {
+            field.SetValue(null, box);
+            App.Config = new AppConfig();
+            await using var serve = await WebNextServe.StartAsync("secret-token");
+            async Task<HttpStatusCode> Get(string url) => (await serve.Http.GetAsync(url)).StatusCode;
+            async Task<HttpResponseMessage> Ask(string path, bool signedIn)
+            {
+                var m = new HttpRequestMessage(HttpMethod.Post, "/api/preview-ticket?path=" + Uri.EscapeDataString(path));
+                if (signedIn) m.Headers.Authorization = new("Bearer", "secret-token");
+                return await serve.Http.SendAsync(m);
+            }
+            Assert.Equal(HttpStatusCode.Unauthorized, (await Ask("site/pages/index.html", false)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await Ask("../outside.html", true)).StatusCode);
+            var answer = await (await Ask("site/pages/index.html", true)).Content.ReadAsStringAsync();
+            Assert.DoesNotContain("secret-token", answer);
+            var ticket = System.Text.Json.JsonDocument.Parse(answer).RootElement.GetProperty("ticket").GetString()!;
+
+            var css = await serve.Http.GetAsync($"/preview-files/{ticket}/site/pages/own.css");
+            Assert.Equal(HttpStatusCode.OK, css.StatusCode);
+            Assert.Equal("text/css", css.Content.Headers.ContentType!.MediaType);
+            Assert.Equal(HttpStatusCode.OK, await Get($"/preview-files/{ticket}/site/css/up.css"));
+            Assert.Equal(HttpStatusCode.NotFound, await Get($"/preview-files/{ticket}/site/pages/notes.txt"));     // not a web asset
+            Assert.Equal(HttpStatusCode.NotFound, await Get($"/preview-files/{ticket}/other/secret.css"));         // another folder
+            Assert.Equal(HttpStatusCode.NotFound, await Get($"/preview-files/{ticket}/site/..%2Fother/secret.css"));
+            Assert.Equal(HttpStatusCode.NotFound, await Get("/preview-files/wrong/site/pages/own.css"));
+
+            ServeMode.PreviewTicketLife = TimeSpan.FromSeconds(-1);
+            var late = System.Text.Json.JsonDocument.Parse(await (await Ask("site/pages/index.html", true)).Content.ReadAsStringAsync()).RootElement.GetProperty("ticket").GetString();
+            Assert.Equal(HttpStatusCode.NotFound, await Get($"/preview-files/{late}/site/pages/own.css"));
+        }
+        finally
+        {
+            field.SetValue(null, oldRoot);
+            App.Config = oldConfig;
+            ServeMode.PreviewTicketLife = oldLife;
+            Directory.Delete(box, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task ThePageItself_KeepsItsScriptPolicy()
     {
