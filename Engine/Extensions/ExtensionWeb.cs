@@ -7,10 +7,18 @@ namespace MuxSwarm.Engine.Extensions;
 
 /// <summary>
 /// The <c>web</c> block of <c>extension.json</c>: web UI themes with CSS, fonts and light/dark
-/// variants, plus unscoped CSS. Static content only (CSS, fonts, images); extension JS is never served.
+/// variants, unscoped CSS, and (<c>api</c> + <c>components</c>) the web UI components of a trusted extension.
 /// </summary>
 internal sealed class WebManifest
 {
+    /// <summary>Component contract version; must be 1 when <see cref="Components"/> is set.</summary>
+    [JsonPropertyName("api")]
+    public int? Api { get; set; }
+
+    /// <summary>Web UI components (see <see cref="WebComponentManifest"/>). Only loaded for trusted extensions.</summary>
+    [JsonPropertyName("components")]
+    public List<WebComponentManifest>? Components { get; set; }
+
     /// <summary>Web UI themes. Each becomes <c>ext-{id}</c> in the web theme picker.</summary>
     [JsonPropertyName("themes")]
     public List<WebThemeManifest> Themes { get; set; } = [];
@@ -278,7 +286,8 @@ internal static partial class ExtensionWeb
         var name = context.Request.RouteValues["name"]?.ToString() ?? "";
         var rel = context.Request.RouteValues["path"]?.ToString() ?? "";
         var ext = ExtensionRegistry.Loaded.Extensions.FirstOrDefault(e => e.Name == name);
-        var path = ext?.Web is { } web ? ResolveInside(web.AssetsDir, Uri.UnescapeDataString(rel)) : null;
+        // Mini apps are reachable only under their unguessable revision address, never by name.
+        var path = ext?.Web is { } web && !ExtensionHub.IsAppDirectory(ext.Dir) ? ResolveInside(web.AssetsDir, Uri.UnescapeDataString(rel)) : null;
         if (path is null || !ContentTypes.TryGetValue(Path.GetExtension(path), out var type))
         {
             context.Response.StatusCode = 404;
@@ -307,7 +316,7 @@ internal static partial class ExtensionWeb
         var css = new List<string>();
         foreach (var e in ExtensionRegistry.Loaded.Extensions)
         {
-            if (e.Web is not { } w) continue;
+            if (e.Web is not { } w || ExtensionHub.IsAppDirectory(e.Dir)) continue;
             foreach (var t in w.Themes)
             {
                 themes.RemoveAll(x => x.Id == t.Id);

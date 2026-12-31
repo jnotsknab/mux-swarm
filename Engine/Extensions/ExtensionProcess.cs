@@ -73,6 +73,8 @@ internal sealed class ExtensionProcess : IDisposable
     {
         var command = spec.Command.Trim();
         if (command.Contains('/') || command.Contains('\\')) command = Path.GetFullPath(command, dir);
+        // Many Linux and macOS installs only ship "python3"; manifests written elsewhere say "python".
+        else if (command == "python" && !OperatingSystem.IsWindows() && !OnPath("python") && OnPath("python3")) command = "python3";
         var (file, args, workDir, session) = BuildStart(name, dir, command, spec.Args ?? [], sandbox);
 
         var psi = new ProcessStartInfo
@@ -111,6 +113,10 @@ internal sealed class ExtensionProcess : IDisposable
         ext.Notify("initialize", new { protocolVersion = ProtocolVersion, muxVersion = App.Version, name, dir = seenDir, dataDir });
         return ext;
     }
+
+    private static bool OnPath(string file) =>
+        (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Any(d => File.Exists(Path.Combine(d, file)));
 
     /// <summary>Guest path of the extension folder inside a container/microVM (read-only).</summary>
     internal const string GuestExtensionDir = "/ext";
@@ -207,6 +213,13 @@ internal sealed class ExtensionProcess : IDisposable
     /// <summary>Send a notification (no response expected).</summary>
     internal void Notify(string method, object? @params) => _outbox.Writer.TryWrite(Message(method, @params, id: null));
 
+    /// <summary>A high-rate notification: waits for room instead of dropping when the process reads slowly.</summary>
+    internal async Task NotifyWhenReadyAsync(string method, object? @params)
+    {
+        while (IsRunning && _outbox.Reader.Count > 256) await Task.Delay(2);
+        Notify(method, @params);
+    }
+
     /// <summary>
     /// Send a request and wait for its response message. Returns <c>default</c> (Undefined) on
     /// timeout, cancellation or when the process exits first.
@@ -296,6 +309,9 @@ internal sealed class ExtensionProcess : IDisposable
         {
             case "footer/set":
                 if (ExtensionFooter.Set(Name, Str("id") ?? "", Str("text"))) MuxConsole.TuiRepaintSoon();
+                break;
+            case "app/emit":
+                if (ExtensionBus.Emit(Name, p) is { } why) AddStderr("[app/emit] " + why);
                 break;
             case "command/output":
                 if (Str("text") is { Length: > 0 } text) CommandOutput?.Invoke(text);

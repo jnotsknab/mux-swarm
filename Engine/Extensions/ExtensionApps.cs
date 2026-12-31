@@ -1,0 +1,260 @@
+using System.Text.Json;
+
+namespace MuxSwarm.Engine.Extensions;
+
+/// <summary>
+/// Mini apps: extensions in <see cref="AppsDirectory"/>, loaded only once opened. Keep moves the folder to the
+/// extensions folder; delete moves it to <c>apps/.trash</c>.
+/// </summary>
+internal static partial class ExtensionHub
+{
+    /// <summary>Test seams: the apps folder, the opened-apps file, the keep target and config saving.</summary>
+    internal static string? AppsOverride, StateOverride, KeepOverride;
+    internal static Action<AppConfig> SaveConfig = c => Common.SaveConfig(c);
+
+    /// <summary><c>&lt;sandbox&gt;/apps</c> (agents write there with their normal file tools), else <c>&lt;install&gt;/Apps</c>.</summary>
+    internal static string AppsDirectory => AppsOverride ?? Path.GetFullPath(
+        string.IsNullOrWhiteSpace(Config()?.Filesystem?.SandboxPath)
+            ? Path.Combine(PlatformContext.BaseDirectory, "Apps")
+            : Path.Combine(Config().Filesystem.SandboxPath, "apps"));
+
+    // Kept outside the sandbox, so writing files alone never turns an app on.
+    private static string StatePath => StateOverride ?? Path.Combine(ExtensionRegistry.DefaultDirectory, "apps.state.json");
+
+    private static readonly string TemplatesDirectory = Path.Combine(PlatformContext.BaseDirectory, "Runtime", "app-templates");
+
+    private static StringComparison PathComparison => PlatformContext.IsWindows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    internal static bool IsAppDirectory(string dir) =>
+        string.Equals(Path.GetDirectoryName(Path.GetFullPath(dir)), Path.TrimEndingDirectorySeparator(AppsDirectory), PathComparison);
+
+    private static IEnumerable<string> AppDirectories()
+    {
+        var root = AppsDirectory;
+        if (!Directory.Exists(root)) return [];
+        try
+        {
+            return Directory.GetDirectories(root)
+                .Where(d => ExtensionRegistry.IsValidName(Path.GetFileName(d)) && File.Exists(Path.Combine(d, "extension.json"))).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
+    }
+
+    private sealed class AppState
+    {
+        public HashSet<string> Opened { get; set; } = [];
+        public HashSet<string> Approved { get; set; } = [];
+    }
+
+    private static AppState ReadState()
+    {
+        try { return File.Exists(StatePath) ? JsonSerializer.Deserialize<AppState>(File.ReadAllText(StatePath)) ?? new() : new(); }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { return new(); }
+    }
+
+    private static void UpdateState(Action<AppState> change)
+    {
+        lock (Gate)
+        {
+            var state = ReadState();
+            change(state);
+            Directory.CreateDirectory(Path.GetDirectoryName(StatePath)!);
+            File.WriteAllText(StatePath, JsonSerializer.Serialize(state));
+        }
+    }
+
+    private static bool IsOpened(string name) => ReadState().Opened.Contains(name);
+
+    /// <summary>True when a sandbox or a gating extension is configured: each new app then needs the user's yes.</summary>
+    internal static bool Gated(AppConfig config)
+    {
+        if (!string.Equals(config.Sandbox?.Backend ?? "host", "host", StringComparison.OrdinalIgnoreCase)) return true;
+        var trusted = config.Extensions.Trusted ?? [];
+        return ExtensionRegistry.Scan(ExtensionRegistry.SearchDirectories(config.Extensions), config.Extensions.Disabled)
+            .Extensions.Any(e => e.Intercepts.Count > 0 && trusted.Contains(e.Name));
+    }
+
+    private static bool IsAllowed(AppConfig config, string name) => !Gated(config) || ReadState().Approved.Contains(name);
+
+    private static IReadOnlyCollection<string> ClosedAppDirectories(AppConfig config)
+    {
+        var dirs = AppDirectories().ToList();
+        if (dirs.Count == 0) return [];
+        var state = ReadState();
+        bool gated = Gated(config);
+        // An app's name is its folder: a manifest claiming another name never loads.
+        return dirs.Where(d => !state.Opened.Contains(Path.GetFileName(d)) || (gated && !state.Approved.Contains(Path.GetFileName(d)))
+                || (ReadManifest(d, out _)?.Name is { } declared && declared != Path.GetFileName(d)))
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>The names of the built-in templates.</summary>
+    internal static IReadOnlyList<string> Templates => Directory.Exists(TemplatesDirectory)
+        ? [.. Directory.GetDirectories(TemplatesDirectory).Select(d => Path.GetFileName(d)).Order(StringComparer.Ordinal)] : [];
+
+    /// <summary>Result of an app action; <c>Rendered</c> is true only when a page said it drew the app.</summary>
+    internal sealed record AppResult(bool Ok, string Message, string? State = null, bool Rendered = false);
+
+    private static AppResult Fail(string message) => new(false, message);
+
+    /// <summary>Copy a template into the apps folder.</summary>
+    internal static AppResult Create(string name, string template = "blank")
+    {
+        if (!ExtensionRegistry.IsValidName(name)) return Fail("use lower-case letters, digits and dashes (max 32)");
+        if (!Templates.Contains(template)) return Fail($"unknown template '{template}' (use {string.Join(", ", Templates)})");
+        lock (Gate)
+        {
+            var target = Path.Combine(AppsDirectory, name);
+            if (Directory.Exists(target) || ExtensionRegistry.Loaded.Extensions.Any(e => e.Name == name)) return Fail($"{name} already exists");
+            var source = Path.Combine(TemplatesDirectory, template);
+            var title = char.ToUpperInvariant(name[0]) + name[1..].Replace('-', ' ');
+            foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+            {
+                var to = Path.Combine(target, Path.GetRelativePath(source, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                File.WriteAllText(to, File.ReadAllText(file).Replace("__NAME__", name).Replace("__TITLE__", title));
+            }
+        }
+        return new(true, $"created {Path.Combine(AppsDirectory, name)}");
+    }
+
+    /// <summary>
+    /// Turn an app on (or reload it) and wait for a page to say it drew it. <paramref name="byUser"/> is true when the
+    /// user asked from the page, which is the approval a gated setup needs.
+    /// </summary>
+    internal static async Task<AppResult> OpenAsync(string name, bool byUser, int waitMs = 6000, CancellationToken ct = default)
+    {
+        var config = Config();
+        if (!config.Extensions.Enabled) return Fail("extensions are off: /set extensions.enabled on, then /refresh");
+        if (!ExtensionRegistry.IsValidName(name)) return Fail("invalid app name");
+        var dir = Path.Combine(AppsDirectory, name);
+        if (!Directory.Exists(dir)) return Fail($"{dir} does not exist");
+        if (ReadManifest(dir, out var error) is not { } manifest)
+        {
+            LogError(dir, error ?? "extension.json is empty");
+            return Fail(error ?? "extension.json is empty or missing");
+        }
+        if (manifest.Name is { } declared && declared != name) return Fail($"extension.json: name must be '{name}' (the folder name)");
+        if (config.Extensions.Disabled.Contains(name)) return Fail($"{name} is turned off in /extensions");
+        if (ExtensionRegistry.Loaded.Extensions.Any(e => e.Name == name && !IsAppDirectory(e.Dir)))
+            return Fail($"an installed extension is already named {name}");
+        UpdateState(s => { s.Opened.Add(name); if (byUser) s.Approved.Add(name); });
+        StartWatching();
+        if (!IsAllowed(config, name))
+        {
+            Changed(name);
+            return new(true, "waiting for the user to turn this app on in the web UI (a sandbox or approval gate is configured)", "waiting");
+        }
+
+        var waiter = new TaskCompletionSource<Report>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Waiters[name] = waiter;
+        try
+        {
+            Reload(name);
+            var row = Find(name)!;
+            if (row.Errors.Count > 0)
+            {
+                foreach (var e in row.Errors) LogError(dir, e);
+                return new(false, string.Join("; ", row.Errors), row.State);
+            }
+            var panel = WebComponents.Build(name, dir, manifest.Web, []).FirstOrDefault(c => c.Slot == "panel");
+            Emit(new { type = "app_open", name, rev = row.Rev, component = panel?.Id });
+            Report? report = null;
+            if (manifest.Web?.Components is { Count: > 0 } && Pages() > 0)
+            {
+                try { report = await waiter.Task.WaitAsync(TimeSpan.FromMilliseconds(waitMs), ct); }
+                catch (TimeoutException) { }
+            }
+            else if (manifest.Process is not null) await Task.Delay(500, ct);   // time for a broken program to exit
+            if (report is { Ok: false }) return new(false, report.Message, "on");
+            row = Find(name)!;
+            if (row.Errors.Count > 0) return new(false, string.Join("; ", row.Errors), row.State);
+            if (report is { Ok: true }) return new(true, "rendered", "on", Rendered: true);
+            return new(true, manifest.Web?.Components is not { Count: > 0 } ? "opened (no web view)"
+                : Pages() == 0 ? "opened, not confirmed: no web page is connected"
+                : "opened, not confirmed: no page reported drawing it", "on");
+        }
+        finally { Waiters.TryRemove(new KeyValuePair<string, TaskCompletionSource<Report>>(name, waiter)); }
+    }
+
+    /// <summary>Turn an app off; its folder stays.</summary>
+    internal static AppResult Close(string name)
+    {
+        if (Find(name) is not { Kind: "app" }) return Fail("no such app");
+        UpdateState(s => s.Opened.Remove(name));
+        Reload(name);
+        return new(true, "closed", "closed");
+    }
+
+    /// <summary>Move an app to the extensions folder and trust it. Nothing inside changes.</summary>
+    internal static AppResult Keep(string name)
+    {
+        var config = Config();
+        if (Find(name) is not { Kind: "app" } row) return Fail("no such app");
+        var target = Path.Combine(KeepOverride ?? ExtensionRegistry.DefaultDirectory, name);
+        if (Directory.Exists(target)) return Fail($"extensions/{name} already exists");
+        lock (Gate)
+        {
+            // A folder with a running process cannot be moved on every system: stop it first.
+            ExtensionHost.RestartOne(name, null, []);
+            if (Move(row.Dir, target) is { } why) { Reload(name); return Fail(why); }
+            if (!config.Extensions.Trusted.Contains(name)) config.Extensions.Trusted.Add(name);
+            SaveConfig(config);
+            UpdateState(s => { s.Opened.Remove(name); s.Approved.Remove(name); });
+        }
+        Reload(name);
+        return new(true, $"moved to {target}", "on");
+    }
+
+    /// <summary>Move an app to <c>apps/.trash</c>, where it can be recovered from.</summary>
+    internal static AppResult Delete(string name)
+    {
+        if (Find(name) is not { Kind: "app" } row) return Fail("only mini apps can be deleted here");
+        var target = Path.Combine(AppsDirectory, ".trash", $"{name}-{DateTime.Now:yyyyMMdd-HHmmss-fff}");
+        lock (Gate)
+        {
+            ExtensionHost.RestartOne(name, null, []);
+            if (Move(row.Dir, target) is { } why) { Reload(name); return Fail(why); }
+            UpdateState(s => { s.Opened.Remove(name); s.Approved.Remove(name); });
+        }
+        Reload(name);
+        return new(true, $"moved to {target}");
+    }
+
+    // Retries while a just-stopped process releases its files; copies when the target is on another volume.
+    private static string? Move(string from, string to)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+        bool otherDrive = PlatformContext.IsWindows && !string.Equals(Path.GetPathRoot(from), Path.GetPathRoot(to), PathComparison);
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                if (otherDrive) CopyThenDelete(from, to);
+                else
+                {
+                    // Elsewhere a second mount shows up only as a failed rename.
+                    try { Directory.Move(from, to); }
+                    catch (IOException) when (!PlatformContext.IsWindows && Directory.Exists(from) && !Directory.Exists(to)) { CopyThenDelete(from, to); }
+                }
+                return null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt == 10) return "a file in the app folder is in use: " + ex.Message;
+                Thread.Sleep(200);
+            }
+        }
+    }
+
+    private static void CopyThenDelete(string from, string to)
+    {
+        foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(to, Path.GetRelativePath(from, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target, overwrite: true);
+        }
+        Directory.Delete(from, recursive: true);
+    }
+}

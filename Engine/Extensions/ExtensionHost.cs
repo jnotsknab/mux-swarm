@@ -1,4 +1,4 @@
-﻿namespace MuxSwarm.Engine.Extensions;
+namespace MuxSwarm.Engine.Extensions;
 
 /// <summary>
 /// Owns the running extension processes. Only extensions that declare a <c>process</c> AND are
@@ -43,6 +43,41 @@ internal static class ExtensionHost
     {
         StopAll();
         BeforeStart?.Invoke();
+        var problems = new List<string>();
+        var started = StartProcesses(extensions, trusted, unsandboxed, sandbox, scopes, problems);
+        lock (Swap) _running = [.. _running, .. started];
+        return problems;
+    }
+
+    private static readonly object Swap = new();
+
+    /// <summary>
+    /// Restart one extension's process and leave the others running (live reload, opening or closing a mini app).
+    /// <paramref name="extension"/> null only stops it.
+    /// </summary>
+    internal static IReadOnlyList<string> RestartOne(string name, ExtensionRegistry.Extension? extension, ICollection<string> trusted,
+        ICollection<string>? unsandboxed = null, SandboxConfig? sandbox = null, IReadOnlyDictionary<string, List<string>>? scopes = null)
+    {
+        var problems = new List<string>();
+        lock (Swap)
+        {
+            var old = _running.Where(p => p.Name == name).ToArray();
+            _restarting = [.. old.Where(p => p.Intercepts.Count > 0).Select(p => (p.Name, p.Intercepts))];
+            try
+            {
+                _running = [.. _running.Where(p => p.Name != name)];
+                foreach (var p in old) p.Dispose();
+                if (extension is not null)
+                    _running = [.. _running, .. StartProcesses([extension], trusted, unsandboxed, sandbox, scopes, problems)];
+            }
+            finally { _restarting = null; }
+        }
+        return problems;
+    }
+
+    private static List<ExtensionProcess> StartProcesses(IReadOnlyList<ExtensionRegistry.Extension> extensions, ICollection<string> trusted,
+        ICollection<string>? unsandboxed, SandboxConfig? sandbox, IReadOnlyDictionary<string, List<string>>? scopes, List<string> problems)
+    {
         NativeTools.SandboxSpec? spec = null;
         string? sandboxError = null;
         if (sandbox is not null)
@@ -50,7 +85,6 @@ internal static class ExtensionHost
             try { spec = NativeTools.SandboxBackend.Resolve(sandbox); }
             catch (NativeTools.SandboxException ex) { sandboxError = ex.Message; }
         }
-        var problems = new List<string>();
         var started = new List<ExtensionProcess>();
         foreach (var ext in extensions)
         {
@@ -76,15 +110,14 @@ internal static class ExtensionHost
             }
             catch (Exception ex) { problems.Add($"{ext.Name}: process failed to start: {ex.Message}"); }
         }
-        _running = [.. started];
-        return problems;
+        return started;
     }
 
     /// <summary>Stop and dispose every running extension process.</summary>
     internal static void StopAll()
     {
-        var running = _running;
-        _running = [];
+        ExtensionProcess[] running;
+        lock (Swap) { running = _running; _running = []; }
         foreach (var p in running) p.Dispose();
     }
 
