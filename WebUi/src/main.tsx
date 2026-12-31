@@ -150,7 +150,8 @@ function StockHeader() {
     ${isPhone() && html`<button class="hb" aria-label=${'Threads and sessions' + (calls ? `, ${calls} need you` : '')} onClick=${toggleSidebar}><${Icon} name="menu"/>${calls > 0 && html`<span class="sign waiting"></span>`}</button>`}
     <h1 class="logo">MUX</h1>
     <nav class="spaces" aria-label="Workspaces">${s.ws.map((w, i) => html`<button key=${i} aria-current=${i === s.cur} class=${leaves(w.root).length || w.floats.length ? 'used' : ''} title=${`Workspace ${i + 1} (Alt+${i + 1})`} onClick=${() => act('workspace', i)}>${i + 1}</button>`)}</nav>
-    <span class="grow"></span><span class="conn" role="status" data-mux="connection" data-state=${st}>${LABELS[st]}</span>
+    ${isPhone() ? html`<span class="grow where">${viewing.value?.title || threads.value.find((t) => t.id === current.value)?.name || cur().title.value || (current.value ? 'New thread' : 'Main')}</span>` : html`<span class="grow"></span>`}
+    <span class=${'conn' + (st === 'connected' ? ' sr' : '')} role="status" data-mux="connection" data-state=${st}>${LABELS[st]}</span>
     <button class="hb" title="Search everything (Ctrl+K)" aria-label="Search everything" onClick=${() => { paletteOpen.value = true; }}><${Icon} name="search"/></button>
     <${Menu} id="m-panels" icon="plus" title="Open a panel">${() => html`<${PanelMenu}/>`}<//>
     <${Menu} id="m-layout" icon="layout" title="Layout">${() => html`<${LayoutMenu}/>`}<//>
@@ -159,8 +160,8 @@ function StockHeader() {
 const Header = register('header', StockHeader);
 function StockFooter() {
   const s = cur(), ok = state() === 'connected';
-  return html`<footer data-mux="footer"><span class=${'mark ' + (ok ? (s.working.value ? 'run' : 'ok') : 'bad')}></span>${ok ? (s.ask.value ? 'Needs your answer' : s.working.value ? 'Working' : 'Ready') : 'Reconnecting'}
-    ${Object.entries(s.chips.value).map(([k, v]) => html`<span key=${k} class="fchip" title=${k}>${v}</span>`)}<span class="grow"></span>${health.value.version && html`<span>${health.value.version}</span>`}<a class="link" href="/">Classic UI</a><span class="keys"><kbd>Ctrl K</kbd> search <kbd>Alt</kbd> + arrows to move around</span></footer>`;
+  return html`<footer data-mux="footer"><span class=${'mark ' + (ok ? (s.ask.value ? 'wait' : s.working.value ? 'run' : 'ok') : 'bad')}></span>${ok ? (s.ask.value ? 'Needs your answer' : s.working.value ? 'Working' : 'Ready') : 'Reconnecting'}
+    ${Object.entries(s.chips.value).map(([k, v]) => html`<span key=${k} class="fchip" title=${k}>${v}</span>`)}<span class="grow"></span><a class="link" href="/">Classic UI</a>${health.value.version && html`<span class="fchip">${health.value.version}</span>`}<span class="keys fchip"><kbd>Ctrl K</kbd> search <kbd>Alt</kbd> + arrows to move around</span></footer>`;
 }
 const Footer = register('footer', StockFooter);
 const Toasts = register('toast', () => html`<div class="toasts" role="status">${toasts.value.map((t) => html`<div key=${t.id} class=${'toast' + (t.leaving ? ' leaving' : '')}>${t.from && html`<b>${t.from}</b>`} ${t.text}</div>`)}</div>`);

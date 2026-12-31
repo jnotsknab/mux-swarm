@@ -36,13 +36,14 @@ export const ws = () => lay.value.ws[lay.value.cur];
 function areas(s: Layout) {
   const all = { x: 0, y: 0, ...box.value }, docks: Partial<Record<Side, any>> = {};
   const area = { ...all };
-  if (!isPhone()) for (const side of SIDES) {
+  if (isPhone()) return { area, docks };
+  for (const side of SIDES) {
     const d = s.docks[side];
     if (!d.open || !d.tabs.length) continue;
     const rail = side === 'left' && collapsed.value && d.tabs.length === 1 && d.tabs[0] === 'sessions';
     if (side === 'bottom') {
       const h = Math.round(all.h * d.size);
-      docks[side] = { x: area.x, y: all.h - h, w: area.w, h };
+      docks[side] = { x: area.x + GAP, y: all.h - h, w: area.w - 2 * GAP, h };
       area.h -= h;
     } else {
       const w = rail ? RAIL : Math.round(Math.max(220, Math.min(520, all.w * d.size)));
@@ -51,7 +52,8 @@ function areas(s: Layout) {
       area.w -= w;
     }
   }
-  return { area, docks };
+  // The same gutter around the tiles as between them; docks lie against the window.
+  return { area: { x: area.x + GAP, y: GAP, w: area.w - 2 * GAP, h: area.h - GAP - (docks.bottom ? GAP : 0) }, docks };
 }
 const frames = () => rects(ws().root, areas(lay.value).area, GAP).frames;
 export function act(name: string, ...args: any[]) { lay.value = ops[name](lay.value, ...args); }
@@ -178,15 +180,15 @@ function DockSash({ side, r }: { side: Side; r: any }) {
   const total = () => (side === 'bottom' ? box.value.h : box.value.w);
   const grow = side === 'left' ? 1 : -1;
   const down = (e: any) => {
-    const start = (side === 'bottom' ? r.h : r.w) / total();
+    const start = collapsed.value && side === 'left' ? lay.value.docks.left.size : (side === 'bottom' ? r.h : r.w) / total();
     pull(e, (dx, dy) => {
       const size = start + (side === 'bottom' ? -dy : dx * grow) / total();
-      if (side === 'left' && size * total() < 170 && lay.value.docks.left.tabs.join() === 'sessions') { collapsed.value = true; return; }
+      if (side === 'left' && size * total() < 170 && lay.value.docks.left.tabs.join() === 'sessions') { act('dockSize', side, start); collapsed.value = true; return; }
       collapsed.value = false;
       act('dockSize', side, Math.max(DOCK_MIN, size));
     });
   };
-  const at = side === 'left' ? { x: r.x + r.w - 4, y: r.y, w: 8, h: r.h } : side === 'right' ? { x: r.x - 4, y: r.y, w: 8, h: r.h } : { x: r.x, y: r.y - 4, w: r.w, h: 8 };
+  const at = side === 'left' ? { x: r.x + r.w, y: r.y, w: 8, h: r.h } : side === 'right' ? { x: r.x - 8, y: r.y, w: 8, h: r.h } : { x: r.x, y: r.y - 8, w: r.w, h: 8 };
   return html`<div role="separator" tabindex="0" aria-label=${'Resize the ' + side + ' dock'} class=${'sash ' + (side === 'bottom' ? 'h' : 'v')} style=${px(at) + 'z-index:8'} onPointerDown=${down}
     onKeyDown=${(e: any) => { const d = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: 1, ArrowDown: -1 } as any)[e.key]; if (d && !e.altKey) { e.preventDefault(); act('dockSize', side, lay.value.docks[side].size + d * 0.02 * (side === 'bottom' ? 1 : grow)); } }}
     onDblClick=${() => { if (side === 'left' && lay.value.docks.left.tabs.join() === 'sessions') collapsed.value = !collapsed.value; else act('dockSize', side, side === 'left' ? 0.22 : 0.3); }}></div>`;
@@ -236,14 +238,14 @@ function StockShell() {
       at[active] = { x: rect.x + 1, y: rect.y + HEAD, w: rect.w - 2, h: rect.h - HEAD - 1, z: (max ? 60 : z) + 1 };
     };
     g.frames.forEach((f: any) => put(f.leaf.tabs, f.leaf.active, f, 1, { key: f.leaf.id }));
-    w.floats.forEach((f, i) => put([f.panel], f.panel, { x: area.x + f.x * area.w, y: f.y * area.h, w: f.w * area.w, h: f.h * area.h }, 10 + i * 2, { key: 'f:' + f.panel, floating: true }));
+    w.floats.forEach((f, i) => put([f.panel], f.panel, { x: area.x + f.x * area.w, y: area.y + f.y * area.h, w: f.w * area.w, h: f.h * area.h }, 10 + i * 2, { key: 'f:' + f.panel, floating: true }));
     if (!w.max) sashes = g.sashes;
     for (const side of SIDES) {
       const r = docks[side], d = s.docks[side];
       if (!r || !d.active) continue;
       // The sidebar on its own needs no title bar.
       if (d.tabs.length === 1 && d.active === 'sessions') at.sessions = { x: r.x, y: r.y, w: r.w - (side === 'left' ? 1 : 0), h: r.h, z: 3, bare: true, rail: r.rail, side };
-      else put(d.tabs, d.active, { x: r.x + 4, y: r.y + 4, w: r.w - 8, h: r.h - 8 }, 2, { key: 'd:' + side, dock: side, focused: false });
+      else put(d.tabs, d.active, side === 'bottom' ? r : { x: side === 'left' ? GAP : r.x, y: GAP, w: r.w - GAP, h: r.h - GAP }, 2, { key: 'd:' + side, dock: side, focused: false });
       dockSashes.push({ side, r });
     }
   }
@@ -263,7 +265,7 @@ function StockShell() {
         style=${at[id] ? px(at[id]) + `z-index:${at[id].z};` + (at[id].bare ? `border-${at[id].side === 'right' ? 'left' : 'right'}:1px solid var(--edge);` : '') : 'display:none'}><${Body} id=${id} rail=${at[id]?.rail}/></section>`)}
     ${sashes.map((x) => html`<${Sash} key=${x.path.join('.') + ':' + x.i} s=${x}/>`)}
     ${dockSashes.map((x) => html`<${DockSash} key=${x.side} ...${x}/>`)}
-    ${!small && w.floats.filter((f) => !w.max && at[f.panel]).map((f) => html`<div key=${'g' + f.panel} class="corner" style=${`left:${area.x + (f.x + f.w) * area.w - 16}px;top:${(f.y + f.h) * area.h - 16}px;z-index:${at[f.panel].z + 1}`}
+    ${!small && w.floats.filter((f) => !w.max && at[f.panel]).map((f) => html`<div key=${'g' + f.panel} class="corner" style=${`left:${area.x + (f.x + f.w) * area.w - 16}px;top:${area.y + (f.y + f.h) * area.h - 16}px;z-index:${at[f.panel].z + 1}`}
         onPointerDown=${(e: any) => { const f0 = { ...f }; pull(e, (dx, dy) => act('floatBox', f.panel, { ...f0, w: f0.w + dx / area.w, h: f0.h + dy / area.h })); }}></div>`)}
     ${d?.drop && html`<div class="drop" style=${px(d.drop.r)}></div>`}
     ${d?.panel && html`<div class="ghost" style=${`transform:translate(${d.x + 12}px,${d.y + 12}px)`}><${Icon} name=${titleOf(d.panel).icon} size=${14}/> ${titleOf(d.panel).title}<small>${d.drop ? (d.drop.dock ? 'dock ' + d.drop.dock : d.drop.side === 'center' ? 'add as a tab' : 'split ' + d.drop.side) : ''}</small></div>`}

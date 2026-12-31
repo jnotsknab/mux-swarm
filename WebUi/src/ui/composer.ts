@@ -132,6 +132,12 @@ function useSuggestions(session: Session, value: string) {
   return [];
 }
 
+/** Opens a menu above the button before it: the message box sits at the bottom of the window. */
+const above = (e: any) => {
+  if (e.newState !== 'open' || e.target !== e.currentTarget) return;
+  const b = document.querySelector(`[popovertarget="${e.target.id}"]`)!.getBoundingClientRect(), m = e.target;
+  m.style.top = Math.max(8, b.top - m.offsetHeight - 6) + 'px'; m.style.left = Math.max(8, Math.min(b.left, innerWidth - m.offsetWidth - 8)) + 'px';
+};
 function Toolbar({ session }: { session: Session }) {
   const s = session.info.value.mode ? session.info.value : status.value;
   const mode = s.mode && s.mode !== 'interactive' ? String(s.mode).toLowerCase() : '';
@@ -147,22 +153,27 @@ function Toolbar({ session }: { session: Session }) {
   const setModel = async (model: string) => {
     try { await api('/api/model', { json: { slot: s.agent, model } }, session.id); toast(`${s.agent} now uses ${model}.`); } catch (e: any) { toast(e.message); }
   };
+  const effort = String(s.effort || '').toLowerCase(), on = TOGGLES.filter(([k]) => s[k]).map(([, t]) => t);
+  // In a narrow box the choices fold into one button that opens the same controls as a menu.
   return html`<div class="toolbar">
-    <select aria-label="Mode" title="Mode" value=${mode} onChange=${(e: any) => setMode(session, e.target.value)}>
+    <button type="button" class="chip fold-b" popovertarget="m-setup" title="Mode, agent, model and effort"><span>${[...on, (s.model || 'Setup').replace(/^claude-/, ''), effort].filter(Boolean).join(' · ')}</span><${Icon} name="chevron" size=${12}/></button>
+    <div id="m-setup" popover class="setup" onToggle=${above}>
+    <label><span>Mode</span><select aria-label="Mode" title="Mode" value=${mode} onChange=${(e: any) => setMode(session, e.target.value)}>
       <option value="">${mode ? 'End session' : 'No session'}</option>${MODES.map(([v, t]) => html`<option key=${v} value=${v}>${t}</option>`)}
-      ${mode && !MODES.some(([v]) => v === mode) && html`<option value=${mode}>${mode}</option>`}</select>
-    ${single && html`<select aria-label="Agent" title="Agent" class="wide" value=${s.agent || ''} onChange=${(e: any) => setAgent(e.target.value)}>
+      ${mode && !MODES.some(([v]) => v === mode) && html`<option value=${mode}>${mode}</option>`}</select></label>
+    ${single && html`<label><span>Agent</span><select aria-label="Agent" title="Agent" value=${s.agent || ''} onChange=${(e: any) => setAgent(e.target.value)}>
       ${!agents.value.some((a) => a.name === s.agent) && html`<option value=${s.agent || ''}>${s.agent || 'Agent'}</option>`}
-      ${agents.value.map((a) => html`<option key=${a.name} value=${a.name}>${a.name}</option>`)}</select>`}
-    <select aria-label="Model" title="Model" value=${s.model || ''} onPointerDown=${() => loadModels(session.id)} onFocus=${() => loadModels(session.id)} onChange=${(e: any) => setModel(e.target.value)}>
+      ${agents.value.map((a) => html`<option key=${a.name} value=${a.name}>${a.name}</option>`)}</select></label>`}
+    <label><span>Model</span><select aria-label="Model" title="Model" value=${s.model || ''} onPointerDown=${() => loadModels(session.id)} onFocus=${() => loadModels(session.id)} onChange=${(e: any) => setModel(e.target.value)}>
       ${!models.value.includes(s.model) && html`<option value=${s.model || ''}>${s.model || 'model'}</option>`}
-      ${models.value.map((m) => html`<option key=${m} value=${m}>${m}</option>`)}</select>
-    <select aria-label="Reasoning effort" title="Reasoning effort" value=${String(s.effort || '').toLowerCase()} onChange=${(e: any) => send('/effort ' + e.target.value, session)}>
-      <option value="">effort</option>${['low', 'medium', 'high', 'max'].map((v) => html`<option key=${v} value=${v}>${v}</option>`)}
-      ${s.effort && !['low', 'medium', 'high', 'max'].includes(String(s.effort).toLowerCase()) && html`<option value=${String(s.effort).toLowerCase()}>${s.effort}</option>`}</select>
-    <button type="button" class="chip modes" popovertarget="m-modes" data-on=${TOGGLES.some(([k]) => s[k])} title="Plan, ultra, giga and sub-agent modes">${TOGGLES.filter(([k]) => s[k]).map(([, t]) => t).join(' + ') || 'Modes'}</button>
-    <div id="m-modes" popover class="menu modes-menu" onToggle=${(e: any) => { if (e.newState !== 'open') return; const b = (e.target.previousElementSibling as HTMLElement).getBoundingClientRect(), m = e.target; m.style.top = Math.max(8, b.top - m.offsetHeight - 6) + 'px'; m.style.left = Math.max(8, Math.min(b.left, innerWidth - m.offsetWidth - 8)) + 'px'; }}>
+      ${models.value.map((m) => html`<option key=${m} value=${m}>${m}</option>`)}</select></label>
+    <label><span>Effort</span><select aria-label="Reasoning effort" title="Reasoning effort" value=${effort} onChange=${(e: any) => send('/effort ' + e.target.value, session)}>
+      <option value="">Effort</option>${['low', 'medium', 'high', 'max'].map((v) => html`<option key=${v} value=${v}>${v}</option>`)}
+      ${s.effort && !['low', 'medium', 'high', 'max'].includes(String(s.effort).toLowerCase()) && html`<option value=${effort}>${s.effort}</option>`}</select></label>
+    <label><span>Extras</span><button type="button" class="chip modes" popovertarget="m-modes" data-on=${on.length > 0} title="Plan, ultra, giga and sub-agent modes">${on.join(' + ') || 'Modes'}<${Icon} name="chevron" size=${12}/></button></label>
+    <div id="m-modes" popover class="menu modes-menu" onToggle=${above}>
       ${TOGGLES.map(([k, t]) => html`<label key=${k}><input type="checkbox" checked=${!!s[k]} onClick=${(e: any) => { e.preventDefault(); toggleMode(session, k); }}/> ${t}</label>`)}</div>
+    </div>
     ${s.tokenThreshold > 0 && html`<span class=${'ctx' + (pct >= 75 ? ' full' : '')} title=${`${s.tokens} of ${s.tokenThreshold} tokens before compaction`}><i><b style=${`width:${pct}%`}></b></i>${Math.round(pct)}%</span>`}
   </div>`;
 }
@@ -190,7 +201,7 @@ function StockComposer({ session }: { session: Session }) {
   return html`<div class="composer" data-mux="composer" onDragOver=${(e: any) => e.preventDefault()} onDrop=${(e: any) => { e.preventDefault(); if (e.dataTransfer.files.length) upload(session, e.dataTransfer.files); }}>
     ${list.length > 0 && html`<div class="suggest" role="listbox" aria-label="Suggestions">${list.map((c, i) => html`<button key=${c.key} role="option" aria-selected=${i === sel % list.length} ref=${(n: any) => i === sel % list.length && n?.scrollIntoView({ block: 'nearest' })} onClick=${() => take(c)}><b>${c.label}</b><span>${c.text}</span><small>${c.from}</small></button>`)}</div>`}
     ${session.files.value.length > 0 && html`<div class="files-strip">${session.files.value.map((f, i) => html`<span key=${f.path}><${Icon} name="file" size=${14}/>${f.name}<button class="ib" aria-label=${'Remove ' + f.name} onClick=${() => { session.files.value = session.files.value.filter((_, j) => j !== i); }}><${Icon} name="x" size=${14}/></button></span>`)}</div>`}
-    <textarea ref=${el} data-autofocus data-mux="composer-input" rows="1" aria-label="Message" placeholder=${working ? 'Steer the agent while it works. Esc stops it.' : 'Ask for something, / for commands, @ for files'} value=${v}
+    <textarea ref=${el} data-autofocus data-mux="composer-input" rows="1" aria-label="Message" placeholder=${working ? 'Steer while it works. Esc stops.' : 'Ask anything. / for commands, @ for files'} value=${v}
       onPaste=${(e: any) => { if (e.clipboardData.files.length) { e.preventDefault(); upload(session, e.clipboardData.files); } }}
       onInput=${(e: any) => { session.draft.value = e.target.value; setSel(0); setDismissed(''); }} onKeyDown=${key}></textarea>
     <div class="row" data-mux="composer-actions">
@@ -198,6 +209,6 @@ function StockComposer({ session }: { session: Session }) {
       <button class="ib" title="Attach files" aria-label="Attach files" onClick=${() => pick.current.click()}><${Icon} name="paperclip"/></button>
       <${Toolbar} session=${session}/><span class="grow"></span>
       ${working && html`<button class="btn" onClick=${() => session.stop()}><${Icon} name="stop" size=${14}/> Stop</button>`}
-      <button class="btn main" disabled=${(!v.trim() && !session.files.value.length) || session.conn.value !== 'open'} onClick=${() => submit(session)}><${Icon} name="send" size=${14}/> ${working ? 'Steer' : 'Send'}</button></div></div>`;
+      ${(!working || v.trim() || session.files.value.length > 0) && html`<button class="btn main" disabled=${(!v.trim() && !session.files.value.length) || session.conn.value !== 'open'} onClick=${() => submit(session)}><${Icon} name="send" size=${14}/> ${working ? 'Steer' : 'Send'}</button>`}</div></div>`;
 }
 export const Composer = register('composer', StockComposer);

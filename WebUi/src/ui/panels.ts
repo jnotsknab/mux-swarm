@@ -32,7 +32,7 @@ function Files() {
     <${Loaded} path=${'/api/list/sandbox' + (path ? '/' + enc(path) : '')}>${(d: any) => html`<div class="filelist">${d.items.map((f: any) => html`<button key=${f.path} onClick=${() => show(f)}><${Icon} name=${f.isDir ? 'folder' : 'file'} size=${14}/><span>${f.name}</span><small>${f.isDir ? '' : f.size > 1024 ? Math.round(f.size / 1024) + ' KB' : f.size + ' B'}</small></button>`)}${!d.items.length && html`<p class="muted">Empty.</p>`}</div>`}<//></div>`;
 }
 
-const Catalog = ({ path, title }: { path: string; title: string }) => html`<div class="pad scroll"><h2>${title}</h2><${Loaded} path=${path}>${(d: any) => html`<ul class="plain d-list">${d.items.map((t: any) => html`<li key=${t.name}><b>${t.name}</b> <small>${t.server || ''}</small><p class="muted">${String(t.description || '').slice(0, 220)}</p></li>`)}</ul>`}<//></div>`;
+const Catalog = ({ path, title }: { path: string; title: string }) => html`<div class="pad scroll"><h2>${title}</h2><${Loaded} path=${path}>${(d: any) => html`<ul class="catalog">${d.items.map((t: any) => html`<li key=${t.name}><b>${t.name}</b><small>${t.server || ''}</small><p title=${t.description}>${t.description}</p></li>`)}</ul>`}<//></div>`;
 const Tools = () => html`<${Catalog} path="/api/tools" title="Tools"/>`;
 const Skills = () => html`<${Catalog} path="/api/skills" title="Skills"/>`;
 
