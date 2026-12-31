@@ -142,4 +142,29 @@ public class WebNextRoughTests(BrowserFixture browser) : IClassFixture<BrowserFi
         await page.GetByRole(AriaRole.Tab, new() { Name = "Activity" }).ClickAsync();
         await Expect(page.Locator("[data-job=nightly]")).ToContainTextAsync("All 12 checks passed.");
     });
+
+    [BrowserFact]
+    public Task APastSession_EscLeaves_ItsIdCanBeCopied_AndADoubleClickResumes() => Run(async (page, _, _) =>
+    {
+        await page.RouteAsync("**/api/download/sessions/**", route => route.FulfillAsync(new() { ContentType = "application/json", Body = "{}" }));
+        var row = page.Locator(".ses[data-row='2026-01-02_10-00-00']");
+        await row.ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Copy session ID" })).ToBeVisibleAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(page.Locator(".thead.saved")).ToHaveCountAsync(0);
+        await row.DblClickAsync();
+        await Expect(page.Locator(".thead.saved")).ToHaveCountAsync(0);
+    });
+
+    [BrowserFact]
+    public Task ThePalette_IsGrouped_AndEndsOnAWholeRow() => Run(async (page, _, _) =>
+    {
+        await page.GetByRole(AriaRole.Button, new() { Name = "Search everything" }).ClickAsync();
+        await Expect(page.Locator(".p-group").First).ToHaveTextAsync("Recent sessions");
+        var groups = await page.Locator(".p-group").AllTextContentsAsync();
+        Assert.Equal(groups.Distinct().Count(), groups.Count);
+        var cut = await page.Locator(".p-list").EvaluateAsync<double>(
+            "box => { const limit = box.getBoundingClientRect().bottom; return Math.max(0, ...[...box.children].map(c => c.getBoundingClientRect()).filter(r => r.top < limit - 1).map(r => r.bottom - limit)); }");
+        Assert.True(cut <= 1.5, $"a row is cut by {cut}px");
+    });
 }

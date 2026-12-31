@@ -85,10 +85,12 @@ const copyLast = () => {
   void copyText(last.text.value).then((ok) => toast(ok ? 'Copied the last reply.' : 'Copy failed.'));
 };
 const toChat = () => openPanel('chat');
+const resumeEntry = (group: string, s: any) => ({ group, text: 'Resume ' + (s.tag || s.name), run: () => { viewing.value = null; resume(s.name); toChat(); } });
 function entries() {
   const f = ws().focus;
   const run = (line: string) => () => { send(line); toChat(); };
-  return [
+  const all: any[] = [
+    ...sessions.value.slice(0, 3).map((s) => resumeEntry('Recent sessions', s)),
     ...catalog().map((c) => ({ group: 'Panel', text: 'Open ' + c.title, hint: c.from, run: () => openPanel(c.id) })),
     { group: 'Session', text: 'New thread', run: () => { newThread(); toChat(); } },
     ...[['', 'Main'] as [string, string], ...threads.value.map((t) => [t.id, t.name || session(t.id).title.value || 'Thread ' + t.agent] as [string, string])].map(([id, name]) => ({ group: 'Thread', text: 'Switch to ' + name, run: () => { viewing.value = null; open(id); toChat(); } })),
@@ -109,15 +111,29 @@ function entries() {
     ...[['light', 'Light'], ['dark', 'Dark'], ['system', 'System']].map(([v, t]) => ({ group: 'Look', text: t + ' colours', run: () => { scheme.value = v; } })),
     { group: 'Engine', text: 'Check for updates', run: checkUpdate },
     { group: 'Engine', text: 'Restart serve', run: restartServe },
-    ...sessions.value.slice(0, 80).map((s) => ({ group: 'Resume', text: 'Resume ' + (s.tag || s.name), run: () => { viewing.value = null; resume(s.name); toChat(); } })),
+    ...sessions.value.slice(3, 80).map((s) => resumeEntry('Older sessions', s)),
   ];
+  // Entries of a group stand together, groups in the order they first appear.
+  const order = [...new Set(all.map((c) => c.group))];
+  return all.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
 }
 function StockPalette() {
   const el = useRef<any>(null), [q, setQ] = useState(''), [sel, setSel] = useState(0), isOpen = paletteOpen.value;
   // layout effect: the dialog must have focus before the next key arrives, or fast typing loses its first letter
   useLayoutEffect(() => { if (isOpen) { setQ(''); setSel(0); el.current.showModal(); } else if (el.current.open) el.current.close(); }, [isOpen]);
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean), list: any[] = isOpen ? entries().filter((c: any) => words.every((w) => (c.group + ' ' + c.text + ' ' + (c.hint || '')).toLowerCase().includes(w))).slice(0, 80) : [];
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean), list: any[] = isOpen ? entries().filter((c: any) => words.every((w) => (c.group + ' ' + c.text + ' ' + (c.hint || '')).toLowerCase().includes(w))).slice(0, 160) : [];
   const go = (c?: any) => { paletteOpen.value = false; if (c) c.run(); };
+  // The list ends between two rows, never through one.
+  const listBox = useRef<any>(null);
+  useLayoutEffect(() => {
+    const box = listBox.current;
+    if (!box) return;
+    box.style.maxHeight = '';
+    if (box.scrollHeight <= box.clientHeight) return;
+    const top = box.getBoundingClientRect().top - box.scrollTop, limit = box.clientHeight;
+    const whole = [...box.children].map((c: any) => c.getBoundingClientRect().bottom - top).filter((b) => b <= limit);
+    if (whole.length) box.style.maxHeight = Math.ceil(whole[whole.length - 1]) + 'px';
+  }, [isOpen, q]);
   const key = (e: any) => {
     const d = ({ ArrowDown: 1, ArrowUp: -1 } as any)[e.key];
     if (d && list.length) { e.preventDefault(); const n = (sel + d + list.length) % list.length; setSel(n); requestAnimationFrame(() => el.current.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' })); }
@@ -125,7 +141,8 @@ function StockPalette() {
   };
   return html`<dialog class="palette" ref=${el} aria-label="Command palette" data-mux="palette" onClose=${() => { paletteOpen.value = false; }} onClick=${(e: any) => e.target === el.current && go()}>
     <div class="p-in"><${Icon} name="search"/><input aria-label="Search commands" placeholder="Search panels, threads and commands" value=${q} onInput=${(e: any) => { setQ(e.target.value); setSel(0); }} onKeyDown=${key}/></div>
-    <div class="p-list" role="listbox">${list.map((c, i) => html`<button key=${c.group + c.text + i} role="option" tabindex="-1" aria-selected=${i === sel} onMouseMove=${() => i !== sel && setSel(i)} onClick=${() => go(c)}><span>${c.text}</span><small>${c.hint || c.group}</small></button>`)}
+    <div class="p-list" role="listbox" ref=${listBox}>${list.map((c, i) => [c.group !== list[i - 1]?.group && html`<div key=${'g' + c.group} class="p-group" role="presentation">${c.group}</div>`,
+      html`<button key=${c.group + c.text + i} role="option" tabindex="-1" aria-selected=${i === sel} onMouseMove=${() => i !== sel && setSel(i)} onClick=${() => go(c)}><span>${c.text}</span><small>${c.hint || ''}</small></button>`])}
       ${isOpen && !list.length && html`<p class="muted">Nothing matches "${q}".</p>`}</div></dialog>`;
 }
 const Palette = register('palette', StockPalette);

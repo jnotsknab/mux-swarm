@@ -3,6 +3,7 @@ import { html, signal, useLayoutEffect, useEffect, useRef, useState } from 'mux'
 import { Icon } from './icons.js';
 import { register } from './parts.js';
 import { viewing } from './chat.js';
+import { copy } from './fold.js';
 import { api } from '../api.js';
 import { loadHistory, type Session } from '../session.js';
 import { threads, maxThreads, current, sessions, agents, session, mapVersion, open, newThread, closeThread, renameThread, resume, send, pins, names, stored, toast } from '../app.js';
@@ -111,7 +112,7 @@ const SessionRow = register('sidebar.session', function StockSession({ x, group,
   const on = viewing.value?.name === x.name, editing = renaming.value === 's:' + x.name, pinned = pins.value.includes(x.name), d = new Date(x.mtime), title = titleOf(x);
   const at = group === 'Today' || group === 'Yesterday' ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   return html`<div class=${'ses' + (on ? ' on' : '')} data-row=${x.name} data-nav role="button" tabindex="0" aria-current=${on} aria-label=${`${title}, ${at}, ${x.turnCount} messages`}
-    onClick=${() => !editing && view(x)} onContextMenu=${(e: any) => openMenu(e, { saved: x.name })}
+    onClick=${() => !editing && view(x)} onDblClick=${(e: any) => { if (editing || e.target.closest('button, input')) return; viewing.value = null; resume(x.name); }} onContextMenu=${(e: any) => openMenu(e, { saved: x.name })}
     onKeyDown=${(e: any) => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); view(x); } if (e.key === 'F2') { e.preventDefault(); renaming.value = 's:' + x.name; } if (e.key === 'p') togglePin(x.name); }}>
     ${editing ? html`<${Rename} value=${title} label="Session name" done=${(v: string | null) => { renaming.value = null; if (v !== null) names.value = { ...names.peek(), [x.name]: v }; }}/>` : html`<span class="name" title=${title}>${title}</span>`}
     <time>${at}</time>
@@ -167,7 +168,7 @@ export function RowMenu() {
   const t = m.thread !== undefined ? rows().find((r) => r.id === m.thread) : null;
   const x = m.saved ? sessions.value.find((s) => s.name === m.saved) : null;
   if (!t && !x) return null;
-  return html`<div class="rowmenu" role="menu" ref=${el} onKeyDown=${(e: any) => { if (e.key === 'Escape') { e.stopPropagation(); menu.value = null; } }} style=${`left:${Math.max(8, m.x - 200)}px;top:${Math.max(8, Math.min(m.y, innerHeight - 320))}px`}>
+  return html`<div class="rowmenu" role="menu" ref=${el} onKeyDown=${(e: any) => { if (e.key === 'Escape') { e.stopPropagation(); menu.value = null; } }} style=${`left:${Math.max(8, m.x - 200)}px;top:${Math.max(8, Math.min(m.y, innerHeight - 350))}px`}>
     ${t && html`<p><b>${t.name}</b>${[t.agent, t.model].filter(Boolean).join(' · ')} ${t.ctx ? ` · context ${t.ctx}%` : ''}</p>
       ${t.id && html`<button role="menuitem" onClick=${run(() => { renaming.value = 't:' + t.id; })}>Rename<kbd>F2</kbd></button>`}
       <button role="menuitem" disabled=${t.state !== 'working' && t.state !== 'waiting'} onClick=${run(() => t.s.stop())}>Stop the current turn<kbd>Esc</kbd></button>
@@ -176,6 +177,7 @@ export function RowMenu() {
     ${x && html`<p><b>${titleOf(x)}</b>${x.turnCount} messages</p>
       <button role="menuitem" onClick=${run(() => { viewing.value = null; resume(x.name); sidebarHooks.close(); })}>Resume here</button>
       <button role="menuitem" disabled=${threads.value.length >= maxThreads.value} onClick=${run(() => { viewing.value = null; resume(x.name, true); sidebarHooks.close(); })}>Resume in a new thread</button>
+      <button role="menuitem" onClick=${run(() => { void copy(x.name, 'Session ID copied.'); })}>Copy ID</button>
       <button role="menuitem" onClick=${run(() => togglePin(x.name))}>${pins.value.includes(x.name) ? 'Unpin' : 'Pin'}<kbd>P</kbd></button>
       <button role="menuitem" onClick=${run(() => { renaming.value = 's:' + x.name; })}>Rename<kbd>F2</kbd></button>
       <button role="menuitem" onClick=${run(() => { void saveSession('md', x.name, titleOf(x)); })}>Save as Markdown</button>

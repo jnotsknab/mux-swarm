@@ -48,7 +48,7 @@ export function applyPrefs() {
     for (const key of ['fontMono', 'fontSans', 'fontSerif']) if (pref(key) !== defaults[key]) fetchFont(pref<string>(key), pref<Font[]>('customFonts') || []);
     const size = pref<number>('uiFontSize') / defaults.uiFontSize, sized = size !== 1;
     set('--ui-size', sized ? `${15 * size}px` : null); set('--small', sized ? `${13 * size}px` : null);
-    set('--prose-size', sized ? `${17 * size}px` : null); set('--code', sized ? `${12.5 * size}px` : null);
+    set('--prose-size', sized ? `${17 * size}px` : null); set('--code', sized ? `${13 * size}px` : null);
     set('--scale', String(size));
     set('--lh', String(pref<number>('uiLineHeight') / defaults.uiLineHeight));
     set('--space', String(pref<number>('uiSpacingScale')));
