@@ -7,6 +7,8 @@ import { Chat } from './chat.js';
 import { SidebarPanel } from './sidebar.js';
 import { Markdown } from './md.js';
 import { LookSettings } from './look.js';
+import { BrowserPanel } from './browser.js';
+import { VoicePanel } from './voice.js';
 import { api, withThread } from '../api.js';
 import { cur, commands, health, config, toast } from '../app.js';
 
@@ -83,8 +85,8 @@ export const panels: Panel[] = [
   classic('workspace', 'File editor and workspace', 'edit', click('sidebarToggle')),
   classic('graph', 'Node graph and runtimes', 'grid', (w) => w.MuxNodeGraph.open()),
   classic('workflows', 'Workflows and schedules', 'activity', (w) => { w.MuxNodeGraph.open(); w.MuxFlows.show(); }),
-  classic('browser', 'Browser panel', 'columns', (w) => w.MuxBrowser.open()),
-  classic('voice', 'Voice input and live voice', 'activity'),
+  own('browser', 'Browser', 'globe', BrowserPanel),
+  own('voice', 'Voice', 'mic', VoicePanel),
   classic('settings', 'All settings', 'gauge', (w) => w.MuxSettings.open()),
   classic('config', 'Config editor', 'edit', (w) => w.MuxEditor.open('config', 'config', 'Config.json')),
   classic('theme', 'Classic themes', 'sun', click('themeBtn')),
