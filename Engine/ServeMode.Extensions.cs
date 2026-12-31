@@ -17,11 +17,18 @@ public static partial class ServeMode
     private const int MaxAppMessage = ExtensionBus.MaxBinaryBytes + 64 * 1024;
     private static int _hubWired;
 
+    private sealed class Backlog { internal long Bytes; }
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<WebSocket, Backlog> Behind = new();
+    internal const long MaxBehindBytes = 16_000_000;
+
     /// <summary>Connected /ws clients.</summary>
     internal static int PageCount => _clients.Count;
 
     /// <summary>Like <see cref="EmitEvent"/> but not kept in the replay buffer (live-only and high-rate events).</summary>
-    internal static void EmitTransient(object payload)
+    /// <param name="payload">The event.</param>
+    /// <param name="skippable">Left out for a page that is far behind (it stopped reading), so an app that never stops
+    /// sending cannot fill the memory. The page gets the newer ones once it reads again.</param>
+    internal static void EmitTransient(object payload, bool skippable = false)
     {
         if (!IsServing) return;
         try
@@ -29,8 +36,13 @@ public static partial class ServeMode
             var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload, _jsonOpts) + "\n");
             foreach (var (id, ws) in _clients)
                 if (ws.State == WebSocketState.Open)
+                {
+                    var behind = Behind.GetOrCreateValue(ws);
+                    if (skippable && Interlocked.Read(ref behind.Bytes) > MaxBehindBytes) continue;
+                    Interlocked.Add(ref behind.Bytes, bytes.Length);
                     _ = ws.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None)
-                        .ContinueWith(t => { if (t.IsFaulted) _clients.TryRemove(id, out _); });
+                        .ContinueWith(t => { Interlocked.Add(ref behind.Bytes, -bytes.Length); if (t.IsFaulted) _clients.TryRemove(id, out _); });
+                }
         }
         catch { /* a failed send must never break the caller */ }
     }
@@ -43,7 +55,7 @@ public static partial class ServeMode
             type = "ext_event", extension = e.Extension, @event = e.Name,
             data = e.Data.ValueKind == JsonValueKind.Undefined ? (JsonElement?)null : e.Data,
             base64 = e.Bytes is null ? null : Convert.ToBase64String(e.Bytes),
-        }); };
+        }, skippable: true); };
         ExtensionHub.StartWatching();
     }
 
