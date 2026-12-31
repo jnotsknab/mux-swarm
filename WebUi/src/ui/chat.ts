@@ -74,7 +74,7 @@ const Ask = register('prompt.card', function StockAsk({ it, session }: { it: Ite
   useEffect(() => { const f = document.activeElement as any; if (a == null && !(f?.matches('input,textarea') && f.value)) el.current?.focus({ preventScroll: true }); }, []);
   if (a != null) {
     const label = type === 'confirm_request' ? (({ y: 'Yes', n: 'No' } as any)[a] || a) : /^[\d,]+$/.test(a) && opts.length ? a.split(',').map((n: string) => opts[+n - 1] || n).join(', ') : secret ? '(hidden)' : a.replace(/^=/, '');
-    return html`<div class="ask done"><${Markdown} text=${prompt || ''}/><p class="answer"><${Icon} name="check" size=${14}/> ${label}</p></div>`;
+    return html`<div class="ask done"><${Markdown} text=${prompt || ''} chips=${!!pref('fileChips')}/><p class="answer"><${Icon} name="check" size=${14}/> ${label}</p></div>`;
   }
   const key = (e: any) => {
     if (e.target.matches('input,textarea')) return;

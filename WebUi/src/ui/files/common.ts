@@ -53,24 +53,11 @@ export function lookup(path: string, fresh = false): Promise<Meta | null> {
 }
 
 const rels = new Map<string, Promise<string | null>>();
-let root = '';   // the sandbox folder, once a file in it has been resolved
-/** Where an absolute path lies inside the sandbox (only sandbox files can be edited), or null. The server resolves a
- *  relative path against the sandbox, so the right tail of the path is the one that resolves to the same file. */
+/** Where a file lies inside the sandbox (only sandbox files can be edited), or null. */
 export function sandboxRel(abs: string): Promise<string | null> {
   let p = rels.get(abs);
   if (!p) {
-    p = (async () => {
-      if (root && abs.startsWith(root)) return abs.slice(root.length).replace(/\\/g, '/');
-      const parts = abs.split(/[\\/]/).filter(Boolean);
-      for (let i = 1; i < parts.length; i++) {
-        const rel = parts.slice(i).join('/'), m = await lookup(rel);
-        if (m && m.path === abs) {
-          if (abs.replace(/\\/g, '/').endsWith(rel)) root = abs.slice(0, abs.length - rel.length);
-          return rel;
-        }
-      }
-      return null;
-    })();
+    p = api('/api/sandbox-path?path=' + encodeURIComponent(abs)).then((r) => r.rel ?? null, () => { rels.delete(abs); return null; });
     rels.set(abs, p);
   }
   return p;

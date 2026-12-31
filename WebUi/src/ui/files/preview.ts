@@ -2,7 +2,7 @@
 // pictures into img, and an HTML file runs in a frame without this page's origin.
 import { html, useRef } from 'mux';
 import { Markdown } from '../md.js';
-import { authUrl, fileUrl, encPath, download, size, type Meta } from './common.js';
+import { fileUrl, encPath, download, size, type Meta } from './common.js';
 
 const PAGE_SANDBOX = 'allow-scripts allow-forms allow-popups allow-modals allow-downloads';
 const MAX_TEXT = 1_500_000, MAX_ROWS = 2000;
@@ -68,7 +68,7 @@ export function MediaView({ meta, version }: { meta: Meta; version: number }) {
 export function UrlView({ url, version }: { url: string; version: number }) {
   let foreign = false;
   try { const u = new URL(url, location.href); foreign = /^https?:$/.test(u.protocol) && u.origin !== location.origin; } catch { /* leave it sandboxed */ }
-  const src = url.startsWith('/') ? authUrl(url) : url;
-  return html`<iframe key=${url + version} class="pv-frame web" title=${url} src=${src} referrerpolicy="no-referrer" sandbox=${PAGE_SANDBOX + (foreign ? ' allow-same-origin' : '')}
+  // A frame never gets the token in its address: what runs inside could read it.
+  return html`<iframe key=${url + version} class="pv-frame web" title=${url} src=${url} referrerpolicy="no-referrer" sandbox=${PAGE_SANDBOX + (foreign ? ' allow-same-origin' : '')}
     allow="fullscreen; clipboard-read; clipboard-write; autoplay; encrypted-media; picture-in-picture"></iframe>`;
 }

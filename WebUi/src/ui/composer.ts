@@ -5,7 +5,7 @@ import { register } from './parts.js';
 import { Slot } from './ext.js';
 import { api } from '../api.js';
 import { send, agents, commands, status, toast } from '../app.js';
-import { fileIndex, find, size, lookup, baseName } from './files/common.js';
+import { fileIndex, find, size, lookup, baseName, fileUrl } from './files/common.js';
 import type { Session } from '../session.js';
 
 const MODES: [string, string][] = [['agent', 'Single agent'], ['swarm', 'Swarm'], ['pswarm', 'Parallel swarm'], ['stateless', 'Stateless']];
@@ -203,7 +203,7 @@ function StockComposer({ session }: { session: Session }) {
   };
   return html`<div class="composer" data-mux="composer" onDragOver=${(e: any) => e.preventDefault()} onDrop=${(e: any) => { e.preventDefault(); if (e.dataTransfer.files.length) upload(session, e.dataTransfer.files); }}>
     ${list.length > 0 && html`<div class="suggest" role="listbox" aria-label="Suggestions">${list.map((c, i) => html`<button key=${c.key} role="option" aria-selected=${i === sel % list.length} ref=${(n: any) => i === sel % list.length && n?.scrollIntoView({ block: 'nearest' })} onClick=${() => take(c)}><b>${c.label}</b><span>${c.text}</span><small>${c.from}</small></button>`)}</div>`}
-    ${session.files.value.length > 0 && html`<div class="files-strip">${session.files.value.map((f, i) => html`<span key=${f.path}><${Icon} name="file" size=${14}/>${f.name}<button class="ib" aria-label=${'Remove ' + f.name} onClick=${() => { session.files.value = session.files.value.filter((_, j) => j !== i); }}><${Icon} name="x" size=${14}/></button></span>`)}</div>`}
+    ${session.files.value.length > 0 && html`<div class="files-strip">${session.files.value.map((f, i) => html`<span key=${f.path}>${/\.(png|jpe?g|gif|webp|bmp|avif|svg)$/i.test(f.name) ? html`<img class="f-thumb" src=${fileUrl(f.path)} alt=""/>` : html`<${Icon} name="file" size=${14}/>`}${f.name}<button class="ib" aria-label=${'Remove ' + f.name} onClick=${() => { session.files.value = session.files.value.filter((_, j) => j !== i); }}><${Icon} name="x" size=${14}/></button></span>`)}</div>`}
     <textarea ref=${el} data-autofocus data-mux="composer-input" rows="1" aria-label="Message" placeholder=${working ? 'Steer while it works. Esc stops.' : 'Ask anything. / for commands, @ for files'} value=${v}
       onPaste=${(e: any) => { if (e.clipboardData.files.length) { e.preventDefault(); upload(session, e.clipboardData.files); } }}
       onInput=${(e: any) => { session.draft.value = e.target.value; setSel(0); setDismissed(''); }} onKeyDown=${key}></textarea>

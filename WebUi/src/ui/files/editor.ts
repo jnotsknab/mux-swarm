@@ -3,19 +3,31 @@ import { html, useEffect, useRef, useState } from 'mux';
 import { Icon } from '../icons.js';
 import { toast } from '../../app.js';
 import { lay, ws, act, isPhone } from '../workspace.js';
-import { panelsOf, dockOf } from '../../core/layout.js';
+import { panelsOf, dockOf, leaves } from '../../core/layout.js';
 import * as docs from './docs.js';
 import { attach, forget } from './monaco.js';
 import { TextView, MediaView, UrlView } from './preview.js';
 import { fileUrl, download, copyText, mention, canOpenNative, openNative } from './common.js';
 
-// Follow shows the panel without taking the keyboard: focus stays with whoever had it.
-docs.followHook.show = () => {
-  const s = lay.peek();
-  if (isPhone() || dockOf(s, 'workspace') || panelsOf(ws()).includes('workspace')) return;
-  const before = ws().focus;
-  act('open', 'workspace', 'right');
-  if (before) act('focus', before);
+// A new panel goes beside the conversation, not into the narrow tile it was asked from. Follow leaves the focus
+// with whoever had it, so typing is never interrupted.
+docs.panelHook.show = (byUser) => {
+  const s = lay.peek(), there = !!dockOf(s, 'workspace') || panelsOf(ws()).includes('workspace');
+  if (!byUser) {
+    if (there || isPhone()) return;
+    const before = ws().focus;
+    if (panelsOf(ws()).includes('chat')) act('focus', 'chat');
+    act('open', 'workspace', 'right');
+    if (before) act('focus', before);
+    return;
+  }
+  if (!there && !isPhone()) {
+    // With the file list open it becomes a tab of that tile (full height); else it splits off beside the chat.
+    const tile = leaves(ws().root).find((l) => l.tabs.includes('files'));
+    if (tile) { act('open', 'workspace', 'right'); act('move', 'workspace', leaves(ws().root).find((l) => l.tabs.includes('files'))!.id, 'center'); }
+    else if (panelsOf(ws()).includes('chat')) { act('focus', 'chat'); act('open', 'workspace', 'right'); }
+  }
+  dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'workspace' }));
 };
 
 const maximised = () => ws().max === 'workspace';
@@ -33,12 +45,12 @@ function Tabs() {
   })}</div>`;
 }
 
-function Address({ d }: { d?: docs.Doc }) {
-  const shown = d ? (d.kind === 'url' ? d.id.slice(4) : d.rel ?? d.meta?.path ?? d.id) : '';
+// Stateful parts take plain values: a document is changed in place, so passing it alone would not redraw them.
+function Address({ shown, full }: { shown: string; full?: string }) {
   const [text, set] = useState(shown);
   useEffect(() => set(shown), [shown]);
   return html`<form class="ws-address" onSubmit=${(e: any) => { e.preventDefault(); void docs.openAddress(text); }}>
-    <input class="field" aria-label="Address or sandbox path" placeholder="Web address or sandbox path, then Enter" spellcheck="false" value=${text} title=${d?.meta?.path || shown} onInput=${(e: any) => set(e.target.value)}/></form>`;
+    <input class="field" aria-label="Address or sandbox path" placeholder="Web address or sandbox path, then Enter" spellcheck="false" value=${text} title=${full || shown} onInput=${(e: any) => set(e.target.value)}/></form>`;
 }
 
 function Bar({ d }: { d?: docs.Doc }) {
@@ -46,7 +58,7 @@ function Bar({ d }: { d?: docs.Doc }) {
   const tool = (icon: string, label: string, run: () => void, pressed?: boolean) => html`<button class="ib" title=${label} aria-label=${label} aria-pressed=${pressed} onClick=${run}><${Icon} name=${icon} size=${14}/></button>`;
   const reload = () => { if (!d) return; if (url) docs.set(d, { version: d.version + 1 }); else void docs.load(d).then(() => docs.set(d, { version: d.version + 1 })); };
   const external = () => { if (url) window.open(url, '_blank', 'noopener'); else if (meta) window.open(fileUrl(meta.path), '_blank', 'noopener'); };
-  return html`<div class="ws-bar"><${Address} d=${d}/>
+  return html`<div class="ws-bar"><${Address} shown=${d ? (d.kind === 'url' ? d.id.slice(4) : d.rel ?? d.meta?.path ?? d.id) : ''} full=${d?.meta?.path}/>
     ${d && tool('refresh', 'Reload', reload)}
     ${d && tool('external', 'Open in a new tab', external)}
     ${meta && tool('send', 'Mention in the message', () => mention(d!.rel ?? meta.path))}
@@ -57,9 +69,9 @@ function Bar({ d }: { d?: docs.Doc }) {
     ${!isPhone() && tool('max', max ? 'Restore' : 'Fill the workspace', () => act('max', 'workspace'), max)}</div>`;
 }
 
-function Editor({ d }: { d: docs.Doc }) {
+function Editor({ d, version, editable, compare }: { d: docs.Doc; version: number; editable: boolean; compare?: string | null }) {
   const host = useRef<any>(null), [error, setError] = useState('');
-  useEffect(() => { setError(''); attach(host.current, d).catch((e) => setError(e.message)); }, [d.id, d.version, d.editable, d.compare]);
+  useEffect(() => { setError(''); attach(host.current, d).catch((e) => setError(e.message)); }, [d.id, version, editable, compare]);
   return html`<div class="ed-host" ref=${host} data-mux="editor"><p class="muted pad">${error || 'Loading the editor…'}</p></div>`;
 }
 
@@ -67,9 +79,9 @@ function Conflict({ d }: { d: docs.Doc }) {
   if (!d.stale) return null;
   const gone = d.stale === 'deleted';
   return html`<div class="ws-conflict" role="alert"><span>${gone ? 'The file was deleted or moved. Your text is kept here.' : 'The file changed on disk since you opened it. Saving would overwrite that change.'}</span>
-    ${!gone && d.compare == null && html`<button class="btn" onClick=${() => void docs.compare(d)}>Compare</button>`}
+    <div class="row">${!gone && d.compare == null && html`<button class="btn" onClick=${() => void docs.compare(d)}>Compare</button>`}
     ${!gone && html`<button class="btn" onClick=${() => { if (confirm('Throw away your changes and load the file from disk?')) void docs.revert(d); }}>Load from disk</button>`}
-    <button class="btn" disabled=${!d.editable} onClick=${() => void docs.save(d, true)}>${gone ? 'Save again' : 'Overwrite'}</button></div>`;
+    <button class="btn" disabled=${!d.editable} onClick=${() => void docs.save(d, true)}>${gone ? 'Save again' : 'Overwrite'}</button></div></div>`;
 }
 
 function Body({ d }: { d: docs.Doc }) {
@@ -81,9 +93,9 @@ function Body({ d }: { d: docs.Doc }) {
   }
   if (d.error) return html`<p class="pad note error">${d.error}</p>`;
   if (!d.meta || d.loading) return html`<p class="muted pad">Loading…</p>`;
-  if (!docs.isText(d)) return html`<${MediaView} meta=${d.meta} version=${d.version}/>`;
+  if (!docs.isText(d) && !d.dirty) return html`<${MediaView} meta=${d.meta} version=${d.version}/>`;
   if (d.text == null) return html`<p class="muted pad">Loading…</p>`;
-  if (d.mode === 'edit') return html`<${Editor} d=${d}/>`;
+  if (d.mode === 'edit') return html`<${Editor} d=${d} version=${d.version} editable=${d.editable} compare=${d.compare}/>`;
   if (/\.svg$/i.test(d.name)) return d.auto ? html`<${TextView} text=${d.text} kind="text" rel=${null} path=${d.id} source=${true}/>` : html`<${MediaView} meta=${d.meta} version=${d.version}/>`;
   // A file opened by Follow is never rendered as a page on its own: clicking its tab does that.
   return html`<${TextView} text=${d.text} kind=${d.meta.kind} rel=${d.rel ?? null} path=${d.meta.path} source=${d.auto && d.meta.kind === 'html'}/>`;
@@ -92,7 +104,8 @@ function Body({ d }: { d: docs.Doc }) {
 export function WorkspacePanel() {
   const d = docs.activeDoc(), textual = !!d && d.kind === 'file' && docs.isText(d) && d.text != null;
   const key = (e: any) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's' && d) { e.preventDefault(); void docs.save(d); } };
-  useEffect(() => { const c = docs.activeDoc(); if (c && c.kind === 'file' && !c.meta) void docs.load(c); else if (c?.kind === 'file' && c.text == null) void docs.load(c); }, []);
+  // Read the shown file again: it may have changed while the panel was closed (or before a reload).
+  useEffect(() => { const c = docs.activeDoc(); if (c) void docs.load(c); }, []);
   return html`<div class="wsp" onKeyDown=${key} data-mux="files-workspace"><${Tabs}/><${Bar} d=${d}/>
     ${textual && html`<div class="ws-sub">
       <div class="ws-modes" role="group" aria-label="View">${(['view', 'edit'] as const).map((m) => html`<button key=${m} aria-pressed=${d!.mode === m} onClick=${() => docs.setMode(d!, m)}>${m === 'view' ? 'Preview' : d!.editable ? 'Edit' : 'Code'}</button>`)}</div>

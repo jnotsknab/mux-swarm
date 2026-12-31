@@ -110,20 +110,21 @@ progress { appearance: none; width: 100%; height: 5px; border: 0; border-radius:
 
 /* ---- files: browser, catalogs, tool output, workspace and editor, chips ---- */
 .fb, .cat, .wsp { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.wsp { container-type: inline-size; }
 .fb.over { outline: 2px dashed var(--accent); outline-offset: -4px; }
 .fb-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px; flex: none; border-bottom: 1px solid var(--border); }
 .fb-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px 10px; flex: none; }
 .f-list, .cat-body, .ws-body { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 .f-list { padding: 0 4px 12px; }
-.f-row { display: flex; align-items: center; border-radius: var(--radius); }
+.f-row { position: relative; display: flex; align-items: center; border-radius: var(--radius); }
 .f-row:hover, .f-row:focus-within { background: var(--tint); }
 .f-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 3px 6px; -webkit-user-select: none; user-select: none; }
 .f-main small { flex: none; }
 .f-name { flex: 1; min-width: 0; display: flex; white-space: pre; }
 .f-name span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .f-where { max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.f-acts { display: flex; flex: none; opacity: 0; }
-.f-row:hover .f-acts, .f-row:focus-within .f-acts { opacity: 1; }
+.f-acts { position: absolute; right: 0; top: 0; bottom: 0; align-items: center; display: flex; opacity: 0; pointer-events: none; background: var(--card); }
+.f-row:hover .f-acts, .f-row:focus-within .f-acts { opacity: 1; pointer-events: auto; }
 .f-menu { position: fixed; margin: 0; min-width: 180px; }
 .cat-body { padding: 4px 12px 14px; }
 .cat-n { color: var(--muted); }
@@ -149,6 +150,8 @@ progress { appearance: none; width: 100%; height: 5px; border: 0; border-radius:
 .ws-bar { flex-wrap: wrap; }
 .ws-address { flex: 1 1 180px; min-width: 0; } .ws-address .field { font: 400 var(--code) var(--mono); }
 .ws-sub { gap: 8px; flex-wrap: wrap; }
+.ws-sub .btn { min-height: 26px; padding-block: 1px; }
+@container (max-width: 520px) { .ws-address { flex-basis: 100%; } }
 .ws-status { flex: 1; min-width: 80px; }
 .ws-modes { display: flex; border: 1px solid var(--edge); border-radius: var(--radius); overflow: hidden; }
 .ws-modes button { padding: 2px 10px; font-size: var(--small); }
@@ -173,15 +176,16 @@ progress { appearance: none; width: 100%; height: 5px; border: 0; border-radius:
 .fchip-open { display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 0 6px; }
 .fchip-open span { overflow: hidden; text-overflow: ellipsis; }
 .filechip > .icon { margin: 0 4px 0 6px; }
-.fchip-act { padding: 0 3px; color: var(--muted); opacity: 0; width: 0; overflow: hidden; }
-.filechip:hover .fchip-act, .filechip:focus-within .fchip-act { opacity: 1; width: auto; }
+.fchip-act { padding: 0; color: var(--muted); opacity: 0; width: 0; overflow: hidden; }
+.filechip:hover .fchip-act, .filechip:focus-within .fchip-act { opacity: 1; width: auto; padding: 0 3px; }
 .fchip-act:hover { color: var(--text); }
 .fthumbs { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; } .fthumbs:empty { display: none; }
 .fthumb { max-width: 100%; border: 1px solid var(--border); border-radius: var(--radius); cursor: zoom-in; overflow: hidden; }
 .fthumb img { display: block; max-width: min(100%, 480px); max-height: 320px; object-fit: contain; }
+.f-thumb { width: 22px; height: 22px; object-fit: cover; border-radius: 2px; }
 .sent-files { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
 :root[data-dropping]::after { content: "Drop files to upload"; position: fixed; inset: 6px; z-index: 999; display: grid; place-items: center; pointer-events: none; border: 2px dashed var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--accent); font: 600 16px var(--mono); }
-@media (hover: none) { .f-acts, .fchip-act { opacity: 1; width: auto; } .f-main { min-height: 40px; } .f-acts .ib:not(:last-child) { display: none; } .ws-bar .ib, .ws-x, .fb-head .ib { width: 34px; height: 34px; } }
+@media (hover: none) { .f-acts { position: static; opacity: 1; pointer-events: auto; background: none; } .fchip-act { opacity: 1; width: auto; padding: 0 5px; } .f-main { min-height: 40px; } .f-acts .ib:not(:last-child) { display: none; } .ws-bar .ib, .ws-x, .fb-head .ib { width: 34px; height: 34px; } }
 /* menus, palette, toasts: one enter and exit for all of them */
 .menu, .palette { color: var(--text); background: var(--input); border: 1px solid var(--edge); border-radius: 4px; box-shadow: var(--lift); padding: 8px; opacity: 0; transform: translateY(-6px); transition: opacity var(--t2) var(--out), transform var(--t2) var(--out), display var(--t2) allow-discrete, overlay var(--t2) allow-discrete; } .menu { position: fixed; inset: auto; margin: 0; width: min(330px, calc(100vw - 16px)); max-height: calc(100dvh - 70px); overflow: auto; }
 .menu:popover-open, .palette[open] { opacity: 1; transform: none; } @starting-style { .menu:popover-open, .palette[open] { opacity: 0; transform: translateY(-6px); } }

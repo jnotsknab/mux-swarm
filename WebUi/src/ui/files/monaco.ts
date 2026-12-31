@@ -36,12 +36,17 @@ function hex(css: string): string {
   const [r, gr, b, a] = g.getImageData(0, 0, 1, 1).data;
   return '#' + [r, gr, b, ...(a < 255 ? [a] : [])].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
+let applied = '';
 function applyTheme(monaco: any) {
   const want = pref<string>('editorTheme');
-  if (want === 'vs' || want === 'vs-dark') { monaco.editor.setTheme(want); return; }
+  if (want === 'vs' || want === 'vs-dark') { if (applied !== want) { applied = want; monaco.editor.setTheme(want); } return; }
   const root = getComputedStyle(document.documentElement), v = (n: string, f: string) => hex(root.getPropertyValue(n).trim() || f);
   const bg = v('--card', '#ffffff'), text = v('--text', '#222222'), accent = v('--accent', '#1f3a5f'), muted = v('--muted', '#777777'), edge = v('--border', '#cccccc');
   const dark = parseInt(bg.slice(1, 3), 16) * 0.21 + parseInt(bg.slice(3, 5), 16) * 0.72 + parseInt(bg.slice(5, 7), 16) * 0.07 < 128;
+  // Applying a theme writes a style into the page, which the watcher below sees: only a change of colour counts.
+  const key = [bg, text, accent, muted, edge].join();
+  if (applied === key) return;
+  applied = key;
   monaco.editor.defineTheme('mux-app', {
     base: dark ? 'vs-dark' : 'vs', inherit: true, rules: [],
     colors: {

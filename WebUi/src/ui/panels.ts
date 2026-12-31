@@ -50,7 +50,7 @@ export const panels: Panel[] = [
   own('chat', 'Chat', 'chat', Chat),
   own('sessions', 'Threads and sessions', 'list', () => html`<${SidebarPanel}/>`),
   own('files', 'Files', 'folder', Files),
-  own('workspace', 'File editor and preview', 'edit', WorkspacePanel),
+  own('workspace', 'Editor', 'edit', WorkspacePanel),
   own('output', 'Tool output', 'terminal', Output),
   own('tools', 'Tools', 'terminal', Tools),
   own('skills', 'Skills', 'book', Skills),

@@ -1,4 +1,5 @@
 using System.Net;
+using MuxSwarm.Engine;
 
 namespace MuxSwarm.Tests.Tests.Web;
 
@@ -26,6 +27,27 @@ public sealed class WebNextFilesTests
         var page = await response.Content.ReadAsStringAsync();
         Assert.Contains("e.source!==parent", page);
         Assert.DoesNotContain("secret-token", page);
+    }
+
+    [Fact]
+    public async Task SandboxPath_NeedsTheToken()
+    {
+        await using var serve = await WebNextServe.StartAsync("secret-token");
+
+        var response = await serve.Http.GetAsync("/api/sandbox-path?path=a.txt");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public void SandboxRelative_OnlyAnswersInsideTheSandbox()
+    {
+        var box = Path.Combine(Path.GetTempPath(), "mux-box");
+
+        Assert.Equal("a/b.txt", ServeMode.SandboxRelative(Path.Combine(box, "a", "b.txt"), box));
+        Assert.Null(ServeMode.SandboxRelative(Path.Combine(box + "-other", "b.txt"), box));
+        Assert.Null(ServeMode.SandboxRelative(Path.Combine(Path.GetTempPath(), "b.txt"), box));
+        Assert.Null(ServeMode.SandboxRelative(null, box));
     }
 
     [Fact]

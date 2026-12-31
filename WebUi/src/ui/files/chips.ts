@@ -3,6 +3,7 @@
 import { html, useEffect, useState } from 'mux';
 import { Icon } from '../icons.js';
 import { pref } from '../../prefs.js';
+import { register } from '../parts.js';
 import { showFile } from './docs.js';
 import { lookup, fileUrl, download, copyText, size, canOpenNative, openNative, uploadTo, type Meta } from './common.js';
 
@@ -25,13 +26,15 @@ function useMeta(path: string): Meta | null {
   return m;
 }
 
-export function Chip({ meta }: { meta: Meta }) {
+function StockChip({ meta }: { meta: Meta }) {
   const run = (fn: () => void) => (e: Event) => { e.preventDefault(); e.stopPropagation(); fn(); };
   const act = (icon: string, label: string, fn: () => void) => html`<button class="fchip-act" title=${label} aria-label=${label + ': ' + meta.name} onClick=${run(fn)}><${Icon} name=${icon} size=${12}/></button>`;
   const show = () => { if (meta.kind === 'binary') download(fileUrl(meta.path, true)); else void showFile(meta.path); };
   return html`<span class="filechip" data-path=${meta.path}><button class="fchip-open" title=${`${meta.path} · ${size(meta.size)}`} onClick=${run(show)}><${Icon} name="file" size=${12}/><span>${meta.name}</span></button>
     ${canOpenNative() && act('external', 'Open with default app', () => openNative(meta.path))}${act('download', 'Download', () => download(fileUrl(meta.path, true)))}${act('copy', 'Copy path', () => copyText(meta.path))}</span>`;
 }
+
+export const Chip = register('file.chip', StockChip);
 
 /** The words until the file is confirmed, then the chip. */
 function PathRef({ path, children }: { path: string; children: any }) {

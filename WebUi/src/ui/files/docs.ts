@@ -49,13 +49,13 @@ function writeDraft(d: Doc) {
   clearTimeout(pending.get(d.id));
   pending.delete(d.id);
   try {
-    if (d.dirty) localStorage.setItem(DRAFT + d.id, JSON.stringify({ text: d.text, base: d.base, bom: d.bom }));
+    if (d.dirty) localStorage.setItem(DRAFT + d.id, JSON.stringify({ text: d.text, base: d.base, bom: d.bom, rel: d.rel }));
     else localStorage.removeItem(DRAFT + d.id);
   } catch {
     if (!warned) { warned = true; toast('This browser cannot keep a copy of unsaved changes. Save before you reload.'); }
   }
 }
-const readDraft = (id: string): { text: string; base: string; bom?: boolean } | null => {
+const readDraft = (id: string): { text: string; base: string; bom?: boolean; rel?: string | null } | null => {
   try { const v = JSON.parse(localStorage.getItem(DRAFT + id) || 'null'); return v && typeof v.text === 'string' ? v : null; } catch { return null; }
 };
 export function edited(d: Doc, text: string) {
@@ -65,7 +65,8 @@ export function edited(d: Doc, text: string) {
   clearTimeout(pending.get(d.id));
   pending.set(d.id, setTimeout(() => writeDraft(d), 250));
 }
-const flush = () => { for (const id of [...pending.keys()]) { const d = map.get(id); if (d) writeDraft(d); } };
+// Every unsaved text is written again when the page goes: another tab may have removed a copy of the same file.
+const flush = () => { dirtyDocs().forEach(writeDraft); };
 addEventListener('pagehide', flush);
 addEventListener('beforeunload', (e) => { flush(); if (dirtyDocs().length) { e.preventDefault(); e.returnValue = ''; } });
 
@@ -133,7 +134,7 @@ export function select(id: string) {
 
 /** Open a file (sandbox-relative or absolute) and bring the workspace panel up. */
 export async function showFile(path: string, mode: 'view' | 'edit' = 'view') {
-  if (await openFile(path, mode)) dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'workspace' }));
+  if (await openFile(path, mode)) panelHook.show(true);
 }
 
 export function setMode(d: Doc, mode: 'view' | 'edit') { set(d, { mode, auto: false }); remember(); }
@@ -183,8 +184,9 @@ export function close(id: string, discard = false): boolean {
   const d = map.get(id);
   if (!d) return true;
   if (d.dirty && !discard && !confirm(`Discard the unsaved changes to ${d.name}?`)) return false;
-  d.dirty = false;
-  writeDraft(d);
+  // Only a tab that had unsaved text touches the stored copy: it may belong to another browser tab.
+  if (d.dirty) { d.dirty = false; writeDraft(d); }
+  clearTimeout(pending.get(id));
   const ids = order.peek().filter((x) => x !== id), at = order.peek().indexOf(id);
   map.delete(id);
   order.value = ids;
@@ -233,7 +235,8 @@ export function setFollow(v: boolean) {
   follow.value = v;
   try { localStorage.setItem(OLD, JSON.stringify({ ...oldState(), follow: v })); } catch { /* storage blocked */ }
 }
-export const followHook: { show: () => void } = { show: () => {} };
+/** Brings the workspace panel up; set by the panel. byUser = the user asked for it, so it may take the focus. */
+export const panelHook: { show: (byUser: boolean) => void } = { show: () => {} };
 
 let timer: any;
 onEvent((s, e) => {
@@ -245,7 +248,7 @@ onEvent((s, e) => {
   if (open) setTimeout(() => void load(open), 300);
   if (s.id !== current.peek() || !follow.peek() || e.change === 'deleted') return;
   clearTimeout(timer);
-  timer = setTimeout(async () => { if (await openFile(e.path, map.get(e.path)?.mode || 'view', true)) followHook.show(); }, 400);
+  timer = setTimeout(async () => { if (await openFile(e.path, map.get(e.path)?.mode || 'view', true)) panelHook.show(false); }, 400);
 });
 
 // ---- what was open before the reload, unsaved text included
@@ -261,7 +264,7 @@ onEvent((s, e) => {
     if (t.kind === 'url') { map.set(t.id, { id: t.id, kind: 'url', name: t.id.slice(4).replace(/^https?:\/\//, '').slice(0, 40), mode: 'view', dirty: false, editable: false, version: 0 }); continue; }
     const d: Doc = { id: t.id, kind: 'file', name: baseName(t.id), mode: t.mode, dirty: false, editable: false, version: 0 };
     const draft = readDraft(t.id);
-    if (draft) Object.assign(d, { text: draft.text, base: draft.base, bom: draft.bom, dirty: true, mode: 'edit', meta: { path: t.id, name: d.name, size: 0, mtime: '', mime: '', kind: 'text' } });
+    if (draft) Object.assign(d, { text: draft.text, base: draft.base, bom: draft.bom, rel: draft.rel, editable: draft.rel != null, dirty: true, mode: 'edit', meta: { path: t.id, name: d.name, size: 0, mtime: '', mime: '', kind: 'text' } });
     map.set(t.id, d);
   }
   order.value = list.map((t) => t.id);
