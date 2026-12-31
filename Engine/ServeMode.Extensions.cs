@@ -116,7 +116,8 @@ public static partial class ServeMode
         catch (JsonException) { return default; }
     }
 
-    // GET /ext/{name}/@{rev}/{path}: the web folder of a trusted extension or an opened app. The revision is random
+    // GET /ext/{name}/@{rev}/{path}: the web folder of a trusted extension or an opened app; of any other enabled one only
+    // styles, fonts and images, which need no trust (as on the unversioned address). The revision is random
     // and only listed behind the auth gate, so module imports need no header.
     internal static async Task HandleVersionedAsset(HttpContext context)
     {
@@ -125,7 +126,8 @@ public static partial class ServeMode
         var rel = context.Request.RouteValues["path"]?.ToString() ?? "";
         var ext = ExtensionRegistry.Loaded.Extensions.FirstOrDefault(e => e.Name == name);
         string? path = null;
-        if (ext is not null && rev == ExtensionHub.Rev(name) && ExtensionHub.Trusted(App.Config).Contains(name)
+        if (ext is not null && rev == ExtensionHub.Rev(name)
+            && (ExtensionWeb.ContentTypes.ContainsKey(Path.GetExtension(rel)) || ExtensionHub.Trusted(App.Config).Contains(name))
             && WebComponents.AssetsDirectory(ext.Dir, ext.Manifest?.Web) is { } assets)
             path = ExtensionWeb.ResolveInside(assets, rel);
         if (path is null || !WebComponents.ContentTypes.TryGetValue(Path.GetExtension(path), out var type))

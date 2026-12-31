@@ -19,7 +19,9 @@ internal static class AppTools
                 "Write the app's files with your file tools first; read the mini-apps skill. Errors are also in the folder's errors.log."),
             AIFunctionFactory.Create(Layout, LayoutName,
                 "Read or change the panels of the web UI. ops is a JSON array, e.g. [{\"op\":\"open\",\"panel\":\"log\",\"side\":\"bottom\",\"target\":\"chat\"}]; " +
-                "ops: " + string.Join(", ", ExtensionLayout.Ops) + ". Omit ops to read the current layout."),
+                "ops: " + string.Join(", ", ExtensionLayout.Ops) + ". open puts a panel in a tile; {op:dock,panel,side:left|right|bottom} pins it to the " +
+                "window edge in every workspace; {op:float|max|close|focus,panel}; {op:move,panel,target,where:left|right|top|bottom|center}; " +
+                "{op:resize,panel,size:0-1}; {op:workspace,n:0-3}; {op:arrange,preset:dwindle|master|columns|grid}. Omit ops to read the current layout."),
         ];
     }
 

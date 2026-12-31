@@ -93,9 +93,11 @@ public sealed class ExtensionWebAppTests : IDisposable
     {
         var dir = MakeExtension(Installed, "a");
         Write(Path.Combine(dir, "secret.json"), "{}");
+        Write(Path.Combine(dir, "web", "look.css"), ":root{}");
         ExtensionHub.Load(_config);
         var rev = ExtensionHub.Rev("a");
         Assert.Equal(404, (await Get("a", rev, "view.js")).Status);                 // not trusted
+        Assert.Equal(200, (await Get("a", rev, "look.css")).Status);                // styles need no trust
         _config.Extensions.Trusted.Add("a");
         var old = App.Config.Extensions;
         App.Config.Extensions = _config.Extensions;
