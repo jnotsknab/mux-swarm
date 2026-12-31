@@ -1,10 +1,12 @@
 """Live window: an ordinary desktop program on a virtual screen, streamed into a panel.
 It runs in a container, here or on another computer over ssh. The container has no network: pictures and input travel on
 the pipe of `docker run -i`, and the container ends when that pipe closes. This computer's own desktop is never touched."""
+import io
 import json
 import re
 import struct
 import subprocess
+import tarfile
 import threading
 import time
 
@@ -12,7 +14,7 @@ import muxapp as m
 
 m.contain()
 IMAGE = "mux-bridge-window"
-state = {"running": False, "starting": False, "w": 800, "h": 560, "error": "", "stats": {}, "log": []}
+state = {"running": False, "starting": False, "preparing": False, "w": 800, "h": 560, "error": "", "stats": {}, "log": []}
 proc, lock, starting = None, threading.Lock(), threading.Lock()
 picture, pongs = [b""], {}
 fresh, shown = threading.Event(), threading.Event()           # a new picture is there; a page drew the last one
@@ -27,6 +29,7 @@ def host():
 
 def docker():
     """(command, how) or (None, why). Over ssh nothing is contacted until the program is started."""
+    buildable[0] = False
     if host():
         ssh, how = m.find("MUX_BRIDGE_SSH", ["ssh"])
         return ([ssh, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host(), "docker"], f"Docker on {host()}, over ssh") if ssh else (None, f"ssh is not installed ({how})")
@@ -40,17 +43,65 @@ def docker():
     if r.returncode == 0:
         return [exe], "Docker on this computer"
     if "no such image" in r.stderr.lower():
-        return None, "The image is not built yet"
-    return None, "Docker is installed but not running. Start it, then check again"
+        buildable[0] = True
+        return None, "The image is not built yet. Prepare builds it (this downloads a base image once)"
+    return None, "Docker is installed but not running. Start it yourself, then check again"
 
 
-where = {"found": False, "how": "not checked yet"}
+where = {"found": False, "how": "not checked yet", "canPrepare": False}
+buildable = [False]                                            # Docker runs and only the image is missing
 
 
 def check():
     cmd, how = docker()
-    where.update(found=bool(cmd), how=how)
+    # Over ssh nothing is known before something is asked for: Prepare is offered and says what went wrong.
+    where.update(found=bool(cmd), how=how, canPrepare=buildable[0] or bool(cmd and host()))
     return cmd
+
+
+def prepare():
+    """Build the image, after a click. The folder goes to Docker on its input, so this works over ssh too."""
+    with starting:
+        check()
+        if not where["canPrepare"]:
+            raise RuntimeError(where["how"] + ".")
+        cmd = docker()[0] or [m.find("MUX_BRIDGE_DOCKER", ["docker"])[0]]
+        context = io.BytesIO()
+        with tarfile.open(fileobj=context, mode="w") as t:
+            for f in sorted((m.HERE / "linux").iterdir()):
+                if f.is_file():
+                    t.add(f, f.name)
+        state.update(preparing=True, error="", log=[])
+        publish()
+        try:
+            p = m.popen(cmd + ["build", "-t", IMAGE, "-"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            threading.Thread(target=feed, args=(p, context.getvalue()), daemon=True).start()
+            for raw in p.stdout:
+                state["log"] = (state["log"] + [raw.decode("utf-8", "replace").rstrip()[-200:]])[-20:]
+                publish()
+            if p.wait() != 0:
+                state["error"] = "The image was not built: " + (" / ".join(state["log"][-3:]) or f"exit code {p.returncode}")
+                raise RuntimeError(state["error"])
+        finally:
+            state["preparing"] = False
+            check()
+            publish()
+
+
+def prepare_reported():
+    try:
+        prepare()
+    except Exception as e:  # noqa: BLE001 - shown in the panel
+        state.update(error=str(e), preparing=False)
+        publish()
+
+
+def feed(p, data):
+    try:
+        p.stdin.write(data)
+        p.stdin.close()
+    except OSError:
+        pass                                                   # the output says why
 
 
 def snapshot():
@@ -62,7 +113,9 @@ def view():
     return m.box(
         m.text(f"The program is {'running' if state['running'] else 'starting' if state['starting'] else 'stopped'}. {where['how']}.", bold=True),
         m.text(state["error"], "error") if state["error"] else m.text("Its window is shown in the web UI." + (f" {s['bytes'] // 1024} KB a picture." if s else ""), "muted"),
-        m.box(m.button("start", "Start", "s"), m.button("stop", "Stop", "x"), m.button("look", "Save a picture", "p"), row=True),
+        m.box(*([m.button("prepare", "Preparing..." if state["preparing"] else "Prepare (build the image)", "b")]
+                if where["canPrepare"] else []),
+              m.button("start", "Start", "s"), m.button("stop", "Stop", "x"), m.button("look", "Save a picture", "p"), row=True),
         {"type": "input", "key": "type", "placeholder": "type into the program"},
         {"type": "input", "key": "ssh", "placeholder": "run it on another computer: ssh host (- for this one)"},
         m.text("\n".join(state["log"][-4:]), "muted"))
@@ -254,6 +307,12 @@ def call(p):
         return ping()
     if name == "start":
         start()
+    elif name == "prepare":
+        if not where["canPrepare"]:
+            check()
+        if not state["preparing"] and where["canPrepare"]:
+            state["preparing"] = True                              # a build takes longer than a page waits: it reports as it goes
+            threading.Thread(target=prepare_reported, daemon=True).start()
     elif name == "stop":
         stop()
     elif name == "host":
@@ -295,6 +354,8 @@ def ui_event(p):
             m.terminal.open = False
         elif k == "start":
             start()
+        elif k == "prepare":
+            prepare()
         elif k == "stop":
             stop()
         elif k == "look":

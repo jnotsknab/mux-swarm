@@ -14,7 +14,8 @@
  {
   "name": "kanban",
   "title": "Kanban board",
-  "description": "Cards in three columns that you drag. Kept in this browser."
+  "description": "Cards in three columns, in the web page and in the terminal (/board); the agent can work on them too.",
+  "needs": "Python"
  },
  {
   "name": "vault",
@@ -38,6 +39,6 @@
   "name": "window",
   "title": "Live window",
   "description": "A desktop program on a virtual screen, shown and used inside a panel.",
-  "needs": "Python and Docker, here or on another computer"
+  "needs": "Python, and Docker running here or on another computer (the first time it builds a small image after you click Prepare)"
  }
 ]

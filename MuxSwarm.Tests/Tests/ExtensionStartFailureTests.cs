@@ -129,6 +129,42 @@ public sealed class ExtensionStartFailureTests : IDisposable
         Assert.Contains("failed to start", string.Join(" ", ExtensionHub.Find("absent")!.Errors));
     }
 
+    // Opens a panel and updates it many times in one go.
+    private const string ManyUpdates = """
+        import json, sys
+        def out(o): sys.stdout.write(json.dumps({"jsonrpc": "2.0", **o}) + "\n"); sys.stdout.flush()
+        for line in sys.stdin:
+            m = json.loads(line)
+            if m.get("method") == "initialize":
+                out({"id": "o", "method": "ui/open", "params": {"id": "view", "view": {"type": "text", "text": "0"}}})
+                for i in range(1, 3001):
+                    out({"id": i, "method": "ui/update", "params": {"id": "view", "view": {"type": "text", "text": str(i)}}})
+        """;
+
+    [Fact]
+    public async Task PanelUpdatesArriveInTheOrderTheyWereSent()
+    {
+        var surface = ExtensionPanels.Surface;
+        var seen = new List<int>();
+        void Saw(ExtensionPanels.Panel p) { lock (seen) seen.Add(int.Parse(p.Root.Text)); }
+        ExtensionPanels.Surface = () => null;
+        ExtensionPanels.Changed += Saw;
+        try
+        {
+            WriteApp("many", ManyUpdates);
+            Assert.True((await Open("many")).Ok);
+            for (int i = 0; i < 200 && !Has(3000); i++) await Task.Delay(50);
+            bool Has(int n) { lock (seen) return seen.Contains(n); }
+            lock (seen) Assert.Equal(Enumerable.Range(0, 3001), seen);
+        }
+        finally
+        {
+            ExtensionPanels.Changed -= Saw;
+            ExtensionPanels.CloseAll("many");
+            ExtensionPanels.Surface = surface;
+        }
+    }
+
     [Fact]
     public async Task AKeptAppIsListedAndOpensByItsName()
     {

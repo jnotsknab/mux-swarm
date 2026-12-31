@@ -242,6 +242,7 @@ internal sealed class ExtensionProcess : IDisposable
 
     private string? _dir;
     private Task _stderr = Task.CompletedTask;
+    private Task _ui = Task.CompletedTask;
     private readonly TaskCompletionSource _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>Completes when the process ended on its own, after its last output was read and the reason logged.</summary>
@@ -325,6 +326,9 @@ internal sealed class ExtensionProcess : IDisposable
             // prompt/submit and command/run only queue a line: handle them here, in arrival order, so
             // back-to-back requests reach the session in the order the extension sent them.
             if (method is "prompt/submit" or "command/run") Respond(id, ExtensionHostApi.Handle(Name, method, args));
+            // Panel messages also keep their order, so an older view never lands on top of a newer one.
+            else if (method.StartsWith("ui/", StringComparison.Ordinal))
+                _ui = _ui.ContinueWith(_ => Respond(id, ExtensionHostApi.Handle(Name, method, args)), TaskScheduler.Default);
             else _ = Task.Run(() => Respond(id, ExtensionHostApi.Handle(Name, method, args)));
             return;
         }

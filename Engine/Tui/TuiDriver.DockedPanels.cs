@@ -200,6 +200,7 @@ internal sealed partial class TuiDriver
     /// <summary>A paste while a docked panel has focus goes to its focused input.</summary>
     internal bool HandleDockPaste(string text)
     {
+        if (PasteIntoTile(text)) return true;
         if (_dockFocus is not { } f || ExtensionPanels.Get(f.Ext, f.Id) is not { } p) return false;
         DockView(p).Paste(text);
         return true;

@@ -1,7 +1,88 @@
 {
  "name": "kanban",
- "version": "1.0.0",
- "description": "Cards in three columns that you drag. Kept in this browser.",
+ "version": "1.1.0",
+ "description": "Cards in three columns, in the web page and the terminal; the agent can work on them too.",
+ "process": {
+  "command": "python",
+  "args": [
+   "-u",
+   "main.py"
+  ]
+ },
+ "commands": [
+  {
+   "name": "board",
+   "description": "Open the Kanban board",
+   "immediate": true
+  }
+ ],
+ "tools": [
+  {
+   "name": "list",
+   "description": "List the cards with their ids and columns.",
+   "parameters": {
+    "type": "object",
+    "properties": {}
+   }
+  },
+  {
+   "name": "add",
+   "description": "Add a card. col is todo (default), doing or done.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "text": {
+      "type": "string"
+     },
+     "col": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  {
+   "name": "edit",
+   "description": "Change the text of a card.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  {
+   "name": "move",
+   "description": "Move a card to the column col (todo, doing, done).",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "col": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  {
+   "name": "delete",
+   "description": "Delete a card.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     }
+    }
+   }
+  }
+ ],
  "web": {
   "api": 1,
   "css": [

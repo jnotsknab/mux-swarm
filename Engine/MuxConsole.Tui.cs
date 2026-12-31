@@ -1358,6 +1358,7 @@ internal static void TuiForceRedraw() { if (ViaDriver) lock (ConsoleLock) { _dri
             if (!_driver!.TurnInputActive) return null;
             if (ev.Kind is Tui.ConsoleInputPump.EventKind.Paste or Tui.ConsoleInputPump.EventKind.InferredPaste)
             {
+                if (_driver.HandleDockPaste(ev.PasteText ?? "")) return null;
                 _driver.TurnInputPaste(ev.PasteText ?? "");
                 return null;
             }

@@ -13,7 +13,7 @@ internal sealed partial class TuiDriver
 
     private void ApplyInferredPaste(string text)
     {
-        if (text.Length == 0) return;
+        if (text.Length == 0 || PasteIntoTile(text)) return;
         if (_editor.IsSearching)
         {
             foreach (char c in text)
@@ -54,6 +54,7 @@ internal sealed partial class TuiDriver
                 _editor.InsertPaste("\n[Attached screenshot: " + path + "]\n", Path.GetFileName(path));
                 if (!_inferredPasteGuard) _pasteStatus = null; // Keep an inferred-draft send hint visible.
             }
+            else if (!string.IsNullOrEmpty(payload.Text) && PasteIntoTile(payload.Text)) { _pasteStatus = null; return; }
             else if (!string.IsNullOrEmpty(payload.Text))
             {
                 _editor.InsertPaste(payload.Text);
@@ -68,6 +69,7 @@ internal sealed partial class TuiDriver
     private void BeginTextPaste(string text)
     {
         if (text.Length == 0) { BeginClipboardPaste(); return; }
+        if (PasteIntoTile(text)) return;
         _pasteCancellation?.Dispose();
         _pasteCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         var token = _pasteCancellation.Token;
