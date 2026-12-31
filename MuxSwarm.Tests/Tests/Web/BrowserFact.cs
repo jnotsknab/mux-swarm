@@ -4,11 +4,15 @@ namespace MuxSwarm.Tests.Tests.Web;
 
 /// <summary>
 /// The browser the web tests drive: MUX_TEST_BROWSER (an executable path, or "off"), else an installed Chromium-based
-/// browser, else one already in the driver's browser cache. Nothing is downloaded by the tests.
+/// browser, else one already in the driver's browser cache. Nothing is downloaded by the tests. Without one they are
+/// skipped, unless MUX_TEST_REQUIRE_BROWSER=1 makes that a failure.
 /// </summary>
 internal static class TestBrowser
 {
     public static readonly string? Path = Find();
+    public static readonly bool Required = Environment.GetEnvironmentVariable("MUX_TEST_REQUIRE_BROWSER") == "1";
+    public const string Missing =
+        "No browser for web UI tests: install Chrome, Edge or Chromium, or set MUX_TEST_BROWSER to its path.";
 
     private static string? Find()
     {
@@ -50,8 +54,7 @@ internal sealed class BrowserFactAttribute : FactAttribute
 {
     public BrowserFactAttribute()
     {
-        if (TestBrowser.Path is null)
-            Skip = "No browser for web UI tests: install Chrome, Edge or Chromium, or set MUX_TEST_BROWSER to its path.";
+        if (TestBrowser.Path is null && !TestBrowser.Required) Skip = TestBrowser.Missing;
     }
 }
 
@@ -63,7 +66,11 @@ public sealed class BrowserFixture : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        if (TestBrowser.Path is null) return;
+        if (TestBrowser.Path is null)
+        {
+            if (TestBrowser.Required) throw new InvalidOperationException(TestBrowser.Missing);
+            return;
+        }
         _playwright = await Playwright.CreateAsync();
         Browser = await _playwright.Chromium.LaunchAsync(new() { ExecutablePath = TestBrowser.Path, Headless = true });
     }

@@ -12,9 +12,8 @@ public sealed class WebConnectionTests(BrowserFixture browser) : WebTest(browser
     public Task DroppedConnection_ReconnectsByItself_AndShowsNewEvents() => Run(async (ui, serve) =>
     {
         serve.Drop();
-        await Expect(ui.ConnectionStatus).ToHaveTextAsync("connected");
-        for (var i = 0; i < 100 && serve.Connections() < 2; i++) await Task.Delay(100);
-        Assert.Equal(2, serve.Connections());
+        await Reconnected(serve);
+        await Connected(ui);
         await serve.Emit(new { type = "error", message = "after-reconnect" });
         await Expect(ui.ErrorLines).ToContainTextAsync("after-reconnect");
         await Say(ui, "still there?");
@@ -28,13 +27,22 @@ public sealed class WebConnectionTests(BrowserFixture browser) : WebTest(browser
         serve.SetServerVersion(App.Version);
         var loads = 0;
         ui.Page.FrameNavigated += (_, f) => { if (f == ui.Page.MainFrame) Interlocked.Increment(ref loads); };
+        var versionRead = ui.Page.WaitForResponseAsync(r => r.Url.Contains("/api/health"));
         await ui.Page.GotoAsync(serve.Url + "/" + ui.Query);
-        await KnownFailure("the page's own version string is older than the engine's, so each new tab reloads itself once " +
-            "after connecting",
-            async () =>
+        await Connected(ui);
+        await Contract(ui, KnownBug.StaleVersionReload,
+            holds: async () =>
             {
-                for (var i = 0; i < 30 && Volatile.Read(ref loads) < 2; i++) await Task.Delay(100);
+                await versionRead;
+                await Task.Delay(5000);   // a reload would follow the version check
                 Assert.Equal(1, loads);
+            },
+            broken: async () =>
+            {
+                for (var i = 0; i < 100 && Volatile.Read(ref loads) < 2; i++) await Task.Delay(100);
+                await Connected(ui);
+                await Task.Delay(1500);   // time for a second reload, which must not come
+                Assert.Equal(2, loads);
             });
         await Connected(ui);
     }, connect: false);
@@ -63,13 +71,13 @@ public sealed class WebConnectionTests(BrowserFixture browser) : WebTest(browser
         await Expect(ui.UserMessages.Filter(new() { HasText = Question })).ToHaveCountAsync(1);
 
         await ui.ReconnectButton.ClickAsync();
-        for (var i = 0; i < 100 && serve.Connections() < 2; i++) await Task.Delay(100);
-        await serve.Emit(new { type = "error", message = "replay-done" });
-        await Expect(ui.ErrorLines).ToContainTextAsync("replay-done");
+        await Reconnected(serve);
+        await Settle(ui, serve);
 
-        await KnownFailure("after a reconnect the replayed lines are appended to what is already shown",
-            () => Assertions.Expect(ui.UserMessages.Filter(new() { HasText = Question }))
-                .ToHaveCountAsync(1, new() { Timeout = 1000 }));
+        var asked = ui.UserMessages.Filter(new() { HasText = Question });
+        await Contract(ui, KnownBug.ReconnectRepeatsTranscript,
+            holds: () => Expect(asked).ToHaveCountAsync(1),
+            broken: () => Expect(asked).ToHaveCountAsync(2));
     });
 
     [BrowserFact]
@@ -82,9 +90,11 @@ public sealed class WebConnectionTests(BrowserFixture browser) : WebTest(browser
         await ui.Page.ReloadAsync();
         await Connected(ui);
         await Expect(ui.Card).ToContainTextAsync("Which colour?");
+        await Settle(ui, serve);
 
-        await KnownFailure("a replayed question that was already answered is drawn as open again",
-            () => Assertions.Expect(ui.CardButton("Red")).ToHaveCountAsync(0, new() { Timeout = 1000 }));
+        await Contract(ui, KnownBug.AnsweredQuestionReopens,
+            holds: () => Expect(ui.CardButton("Red")).ToHaveCountAsync(0),
+            broken: () => Expect(ui.CardButton("Red")).ToHaveCountAsync(1));
     });
 
     [BrowserFact]
@@ -119,31 +129,37 @@ public sealed class WebConnectionTests(BrowserFixture browser) : WebTest(browser
         Assert.Null(await ui.Page.EvaluateAsync<int?>("() => window.__pwned ?? null"));
     });
 
+    // The reply to a multipart upload: the server's own path and timestamped name, never the picked name on top.
+    private const string Stored = "/srv/work/uploads/20010203_040506_0a1b2c3d.txt";
+    private const string Uploaded = $$"""
+        {"filename":"{{Stored}}","files":[{"filename":"{{Stored}}","name":"20010203_040506_0a1b2c3d.txt","originalName":"notes.txt","size":19}]}
+        """;
+
     private static FilePayload TextFile(string name) =>
         new() { Name = name, MimeType = "text/plain", Buffer = "synthetic file body"u8.ToArray() };
 
     [BrowserFact]
     public Task Upload_PostsTheFile_AndTheNextMessageRefersToIt() => Run(async (ui, serve) =>
     {
-        serve.Api["/api/upload"] = """{"filename":"uploads/notes.txt","name":"notes.txt","size":19}""";
+        serve.Api["/api/upload"] = Uploaded;
         await ui.AttachInput.SetInputFilesAsync(TextFile("notes.txt"));
         await Expect(ui.AttachmentChips).ToContainTextAsync("notes.txt");
 
         await Say(ui, "read this");
 
-        Assert.Equal("[file: uploads/notes.txt]\nread this", await serve.Received());
+        Assert.Equal($"[file: {Stored}]\nread this", await serve.Received());
         var post = Assert.Single(serve.Requests, r => r.Path.StartsWith("/api/upload"));
         Assert.Equal("POST", post.Method);
         Assert.Contains("synthetic file body", post.Body);
         await Expect(ui.AttachmentChips).ToHaveCountAsync(0);
-        await Expect(ui.UserMessages).ToContainTextAsync("notes.txt");
+        await Expect(ui.UserMessages).ToContainTextAsync(Path.GetFileName(Stored));
         await Expect(ui.UserMessages).Not.ToContainTextAsync("[file:");
     });
 
     [BrowserFact]
     public Task Upload_RemovedAttachmentIsNotSent() => Run(async (ui, serve) =>
     {
-        serve.Api["/api/upload"] = """{"filename":"uploads/notes.txt","name":"notes.txt","size":19}""";
+        serve.Api["/api/upload"] = Uploaded;
         await ui.AttachInput.SetInputFilesAsync(TextFile("notes.txt"));
         await ui.AttachmentChips.ClickAsync();
         await Expect(ui.AttachmentChips).ToHaveCountAsync(0);
@@ -156,12 +172,12 @@ public sealed class WebConnectionTests(BrowserFixture browser) : WebTest(browser
     [BrowserFact]
     public Task Auth_AsksForTheToken_RejectsAWrongOne_ThenUsesItEverywhere() => Run(async (ui, serve) =>
     {
-        var box = ui.LoginDialog.GetByRole(AriaRole.Textbox).Or(ui.LoginDialog.Locator("input"));
+        var box = ui.LoginInput;
         await Expect(ui.LoginDialog).ToBeVisibleAsync();
         Assert.Equal(0, serve.Connections());
         await box.FillAsync("wrong");
         await box.PressAsync("Enter");
-        await Expect(ui.LoginDialog).ToContainTextAsync("Invalid token.");
+        await Expect(ui.LoginDialog).ToContainTextAsync(ui.InvalidTokenText);
         Assert.Equal(0, serve.Connections());
 
         await box.FillAsync(Token);
@@ -172,7 +188,7 @@ public sealed class WebConnectionTests(BrowserFixture browser) : WebTest(browser
         Assert.Equal("authorised", await serve.Received());
 
         // Direct resource loads cannot send a header, so the image address carries the token.
-        serve.Api["/api/upload"] = """{"filename":"uploads/notes.txt","name":"notes.txt","size":19}""";
+        serve.Api["/api/upload"] = Uploaded;
         await ui.AttachInput.SetInputFilesAsync(TextFile("notes.txt"));
         await Expect(ui.AttachmentChips).ToHaveCountAsync(1);
         await serve.Emit(new { type = "user_input", text = "[file: uploads/shot.png]\nlook" });

@@ -23,7 +23,9 @@ public sealed class WebServeSocketTests(BrowserFixture browser) : IClassFixture<
         await using var app = b.Build();
         app.UseWebSockets();
         app.Map("/ws", ServeMode.HandleWebSocket);
-        app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(FakeServe.WebRoot) });
+        var files = new PhysicalFileProvider(FakeServe.WebRoot);
+        app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
+        app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
         ServeMode.SetAuthForTests(null);
         ServeMode.UseWebInputForTests(true);
         try
@@ -31,9 +33,11 @@ public sealed class WebServeSocketTests(BrowserFixture browser) : IClassFixture<
             await app.StartAsync();
             var url = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
             await using var context = await browser.Browser.NewContextAsync();
-            WebPage ui = new ClassicWebPage(await context.NewPageAsync());
-            await ui.Page.GotoAsync(url + "/index.html" + ui.Query);
-            await Assertions.Expect(ui.ConnectionStatus).ToHaveTextAsync("connected");
+            var page = await context.NewPageAsync();
+            var errors = WebTest.WatchErrors(page);
+            var ui = WebPage.For(page);
+            await page.GotoAsync(url + "/" + ui.Query);
+            await Assertions.Expect(ui.ConnectionStatus).ToHaveTextAsync(ui.ConnectedText);
             // The replay buffer is process-wide, so earlier tests' lines may show: count only this marker.
             var marker = "REAL-" + Guid.NewGuid().ToString("N");
             var text = marker + " " + new string('a', 20_000) + " END-" + marker;
@@ -47,6 +51,7 @@ public sealed class WebServeSocketTests(BrowserFixture browser) : IClassFixture<
             await ui.Page.ReloadAsync();
             await Assertions.Expect(mine).ToHaveCountAsync(1);
             await Assertions.Expect(mine).ToContainTextAsync("END-" + marker);
+            await WebTest.AssertClean(ui, errors);
         }
         finally
         {

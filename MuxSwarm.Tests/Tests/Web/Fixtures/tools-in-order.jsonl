@@ -1,11 +1,11 @@
 {"type":"user_input","text":"Run three tools"}
 {"type":"agent_turn_start","agent":"Tester"}
 {"type":"tool_call","agent":"Tester","tool":"Filesystem_read_text_file","callId":"call_a","args":"{\"path\": \"alpha.txt\"}"}
-{"type":"tool_call","agent":"Tester","tool":"Filesystem_read_text_file","callId":"call_b","args":"{\"path\": \"bravo.txt\"}"}
+{"type":"tool_call","agent":"Tester","tool":"Filesystem_edit_file","callId":"call_b","args":"{\"path\": \"bravo.txt\"}"}
 {"type":"tool_call","agent":"Tester","tool":"Filesystem_read_text_file","callId":"call_c","args":"{\"path\": \"charlie.txt\"}"}
 {"type":"tool_result","agent":"Tester","tool":"Filesystem_read_text_file","result":"alpha failed","callId":"call_a","isError":true}
-{"type":"tool_result","agent":"Tester","tool":"Filesystem_read_text_file","result":"output-of-bravo","callId":"call_b"}
-{"type":"tool_result","agent":"Tester","tool":"Filesystem_read_text_file","result":"output-of-charlie","callId":"call_c"}
+{"type":"tool_result","agent":"Tester","tool":"Filesystem_edit_file","result":"--- a/bravo.txt\n+++ b/bravo.txt\n@@ -1 +1 @@\n-old line\n+output-of-bravo","callId":"call_b"}
+{"type":"tool_result","agent":"Tester","tool":"Filesystem_read_text_file","result":"charlie failed","callId":"call_c","isError":true}
 {"type":"stream","text":"All tools returned."}
 {"type":"stream_end"}
 {"type":"agent_turn_end","tokens":1500}

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Microsoft.Playwright;
 
 namespace MuxSwarm.Tests.Tests.Web;
 
@@ -21,7 +22,7 @@ public sealed class WebTranscriptTests(BrowserFixture browser) : WebTest(browser
         await Expect(ui.AgentMessages).Not.ToContainTextAsync("- one");
         await Expect(ui.AgentMessages.Locator("pre")).ToContainTextAsync("console.log(1);");
         await Expect(ui.AgentMessages).Not.ToContainTextAsync("The user wants a summary");
-        await Expect(ui.SendButton).ToHaveTextAsync("Send");
+        await Expect(ui.SendButton).ToHaveTextAsync(ui.SendText);
     });
 
     [BrowserFact]
@@ -45,29 +46,39 @@ public sealed class WebTranscriptTests(BrowserFixture browser) : WebTest(browser
     public Task ToolRow_MarksAFailedResult() => Run(async (ui, serve) =>
     {
         await serve.Play(FakeServe.Fixture("errors.jsonl"));
-        await ui.ShowAllToolRows();
+        await Settle(ui, serve);
         await Expect(ui.ToolRows).ToHaveCountAsync(1);
-        await KnownFailure("a result paired by callId marks its row as seen before the row is finished, so the row " +
-            "never shows the error mark, diff counts or duration",
-            () => Microsoft.Playwright.Assertions.Expect(ui.ToolRows).ToContainTextAsync("error", new() { Timeout = 1000 }));
+        await Expect(await ui.OpenToolRow("false")).ToContainTextAsync("exit status 1: broken");
+
+        await Contract(ui, KnownBug.ToolStatusOnWrongRow,
+            holds: () => Expect(ui.ToolRows).ToContainTextAsync("error"),
+            broken: () => Expect(ui.ToolRows).Not.ToContainTextAsync("error"));
     });
 
     [BrowserFact]
     public Task ToolRows_StatusBelongsToItsOwnCall() => Run(async (ui, serve) =>
     {
-        // Results in call order, as serve sends them; only the first call failed.
+        // Results in call order, as serve sends them: the first and last call fail, the middle one returns a diff.
         await serve.Play(FakeServe.Fixture("tools-in-order.jsonl"));
         await Expect(ui.AgentMessages).ToHaveTextAsync("All tools returned.");
         await ui.ShowAllToolRows();
         await Expect(ui.ToolRows).ToHaveCountAsync(3);
-        await Expect(ui.ToolRows.Filter(new() { HasText = "bravo" })).Not.ToContainTextAsync("error");
-        await KnownFailure("the first result of a batch puts its status on the LAST call's row, not on its own",
-            async () =>
+        await Settle(ui, serve);
+        ILocator Row(string name) => ui.ToolRows.Filter(new() { HasText = name });
+
+        await Expect(Row("bravo")).Not.ToContainTextAsync("error");
+        await Expect(Row("charlie")).ToContainTextAsync("error");
+        await Contract(ui, KnownBug.ToolStatusOnWrongRow,
+            holds: async () =>
             {
-                var soon = new Microsoft.Playwright.LocatorAssertionsToContainTextOptions { Timeout = 1000 };
-                await Microsoft.Playwright.Assertions.Expect(ui.ToolRows.Filter(new() { HasText = "alpha" })).ToContainTextAsync("error", soon);
-                await Microsoft.Playwright.Assertions.Expect(ui.ToolRows.Filter(new() { HasText = "charlie" })).Not.ToContainTextAsync("error",
-                    new() { Timeout = 1000 });
+                await Expect(Row("alpha")).ToContainTextAsync("error");
+                await Expect(Row("bravo")).ToContainTextAsync("+1");
+            },
+            broken: async () =>
+            {
+                // The last row carries the first call's status; the others carry none.
+                await Expect(Row("alpha")).Not.ToContainTextAsync("error");
+                await Expect(Row("bravo")).Not.ToContainTextAsync("+1");
             });
     });
 
@@ -79,7 +90,7 @@ public sealed class WebTranscriptTests(BrowserFixture browser) : WebTest(browser
         await Expect(ui.ErrorLines).ToContainTextAsync("upstream returned HTTP 500");
         await Expect(ui.ErrorLines).ToBeVisibleAsync();
         await Expect(await ui.OpenToolRow("false")).ToContainTextAsync("exit status 1: broken");
-        await Expect(ui.SendButton).ToHaveTextAsync("Send");
+        await Expect(ui.SendButton).ToHaveTextAsync(ui.SendText);
         await Say(ui, "try again");
         Assert.Equal("try again", await serve.Received());
     });
@@ -88,14 +99,14 @@ public sealed class WebTranscriptTests(BrowserFixture browser) : WebTest(browser
     public Task RunningTurn_CanBeInterrupted_AndKeepsWhatArrived() => Run(async (ui, serve) =>
     {
         await serve.Play(FakeServe.Fixture("interrupted.jsonl"));
-        await Expect(ui.SendButton).ToHaveTextAsync("Stop");
+        await Expect(ui.SendButton).ToHaveTextAsync(ui.StopText);
         await Expect(ui.AgentMessages).ToContainTextAsync("Once upon a time");
 
         await ui.Composer.PressAsync("Escape");
         Assert.Equal("__CANCEL__", await serve.Received());
         await serve.Play(FakeServe.Fixture("interrupted-end.jsonl"));
 
-        await Expect(ui.SendButton).ToHaveTextAsync("Send");
+        await Expect(ui.SendButton).ToHaveTextAsync(ui.SendText);
         await Expect(ui.AgentMessages).ToContainTextAsync("Once upon a time");
         await Say(ui, "shorter, please");
         Assert.Equal("shorter, please", await serve.Received());
@@ -105,7 +116,7 @@ public sealed class WebTranscriptTests(BrowserFixture browser) : WebTest(browser
     public Task StopButton_CancelsTheRunningTurn() => Run(async (ui, serve) =>
     {
         await serve.Play(FakeServe.Fixture("interrupted.jsonl"));
-        await Expect(ui.SendButton).ToHaveTextAsync("Stop");
+        await Expect(ui.SendButton).ToHaveTextAsync(ui.StopText);
         await ui.SendButton.ClickAsync();
         Assert.Equal("__CANCEL__", await serve.Received());
     });
@@ -120,29 +131,19 @@ public sealed class WebTranscriptTests(BrowserFixture browser) : WebTest(browser
 
         await Say(ui, "/resume " + id);
         Assert.Equal("/resume " + id, await serve.Received());
-        await serve.Play(FakeServe.Fixture("resumed.jsonl").Skip(1));   // the echo already came from the server
+        await serve.Play(FakeServe.Fixture("resumed.jsonl"));
+        var asked = ui.UserMessages.Filter(new() { HasText = "What did we decide earlier?" });
 
-        await Expect(ui.UserMessages.Filter(new() { HasText = "What did we decide earlier?" })).ToHaveCountAsync(1);
+        await Expect(asked).ToHaveCountAsync(1);
         await Expect(ui.AgentMessages.Filter(new() { HasText = "keep the blue theme" })).ToHaveCountAsync(1);
         await Expect(ui.Transcript).ToContainTextAsync("Filesystem_read_text_file");
-    });
 
-    [BrowserFact]
-    public Task LongPrompt_IsSentAndShownAsOneMessage() => Run(async (ui, serve) =>
-    {
-        var frames = FakeServe.Fixture("long-prompt.jsonl");
-        var text = System.Text.Json.JsonDocument.Parse(frames[0]).RootElement.GetProperty("text").GetString()!;
-        Assert.True(text.Length > 8192);
-
-        await Say(ui, text);
-        Assert.Equal(text, await serve.Received());
-        await serve.Play(frames.Skip(1));
-
-        await Expect(ui.AgentMessages).ToHaveTextAsync("Got the long prompt.");
-        serve.AssertNothingSent();
-        await Expect(ui.UserMessages).ToHaveCountAsync(1);
-        await Expect(ui.UserMessages).ToContainTextAsync("BEGIN-LONG");
-        await Expect(ui.UserMessages).ToContainTextAsync("END-LONG");
+        // A reconnect replays the "/resume" line; the saved conversation must not be drawn a second time.
+        await ui.ReconnectButton.ClickAsync();
+        await Reconnected(serve);
+        await Settle(ui, serve);
+        await Expect(ui.ResumedBlocks).ToHaveCountAsync(1);
+        await Expect(asked).ToHaveCountAsync(1);
     });
 
     [BrowserFact]

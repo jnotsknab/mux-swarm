@@ -67,7 +67,7 @@ public sealed class WebPromptTests(BrowserFixture browser) : WebTest(browser)
         await ui.CardButton("Pear").ClickAsync();
         await ui.CardButton("Pear").ClickAsync();   // unchecked again
         serve.AssertNothingSent();
-        await ui.CardButton("Submit").ClickAsync();
+        await ui.CardButton(ui.SubmitLabel).ClickAsync();
         Assert.Equal("1,3", await serve.Received());
     });
 
@@ -93,7 +93,7 @@ public sealed class WebPromptTests(BrowserFixture browser) : WebTest(browser)
     [BrowserFact]
     public Task Confirm_YesNoAndCancelSendTheirAnswers() => Run(async (ui, serve) =>
     {
-        foreach (var (button, sent) in new[] { ("Yes", "y"), ("No", "n"), ("Cancel", "cancel") })
+        foreach (var (button, sent) in new[] { (ui.YesLabel, "y"), (ui.NoLabel, "n"), (ui.CancelLabel, "cancel") })
         {
             await Ask(ui, serve, "confirm.jsonl");
             await Expect(ui.Card).ToContainTextAsync("Delete the sample file?");
@@ -111,7 +111,7 @@ public sealed class WebPromptTests(BrowserFixture browser) : WebTest(browser)
         Assert.Equal("river", await serve.Received());
 
         await Ask(ui, serve, "input.jsonl");
-        await ui.CardButton("Submit").ClickAsync();
+        await ui.CardButton(ui.SubmitLabel).ClickAsync();
         Assert.Equal("untitled", await serve.Received());
     });
 
@@ -142,8 +142,10 @@ public sealed class WebPromptTests(BrowserFixture browser) : WebTest(browser)
     {
         await ui.Composer.PressSequentiallyAsync("half a ");
         await Ask(ui, serve, "input.jsonl");
-        await KnownFailure("an input_request card focuses its own field even while the user is typing in the composer",
-            () => Microsoft.Playwright.Assertions.Expect(ui.Composer).ToBeFocusedAsync(new() { Timeout = 1000 }));
+        await Settle(ui, serve);
+        await Contract(ui, KnownBug.InputCardTakesFocus,
+            holds: () => Expect(ui.Composer).ToBeFocusedAsync(),
+            broken: () => Expect(ui.Card.GetByRole(Microsoft.Playwright.AriaRole.Textbox)).ToBeFocusedAsync());
     });
 
     [BrowserFact]
@@ -153,7 +155,9 @@ public sealed class WebPromptTests(BrowserFixture browser) : WebTest(browser)
         await ui.Page.Keyboard.TypeAsync("abc");
         await serve.Play(FakeServe.Fixture("turn.jsonl").Skip(1));
         await Expect(ui.AgentMessages).ToContainTextAsync("sample");
-        await KnownFailure("the end-of-turn 'prompt' event focuses the composer while the user is typing in another field",
-            () => Microsoft.Playwright.Assertions.Expect(ui.SearchSessions).ToBeFocusedAsync(new() { Timeout = 1000 }));
+        await Settle(ui, serve);
+        await Contract(ui, KnownBug.TurnEndTakesFocus,
+            holds: () => Expect(ui.SearchSessions).ToBeFocusedAsync(),
+            broken: () => Expect(ui.Composer).ToBeFocusedAsync());
     });
 }

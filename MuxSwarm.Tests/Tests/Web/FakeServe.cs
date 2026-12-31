@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -79,7 +78,6 @@ internal sealed class FakeServe : IAsyncDisposable
 
     private void Defaults(bool auth)
     {
-        SetServerVersion(PageVersion());
         Api["/api/status"] = """{"mode":"interactive","inSession":false,"agent":"Tester","model":"test-model","tokens":0}""";
         Api["/api/config"] = $$$"""{"serve":{"authRequired":{{{(auth ? "true" : "false")}}}}}""";
         Api["/api/agents"] = "[]";
@@ -94,13 +92,6 @@ internal sealed class FakeServe : IAsyncDisposable
 
     public void SetServerVersion(string version) =>
         Api["/api/health"] = JsonSerializer.Serialize(new { version, mode = "interactive", agentCount = 1, daemon = "off" });
-
-    /// <summary>The build the page says it was made for; a server reporting another one makes the page reload itself.</summary>
-    private static string PageVersion()
-    {
-        var m = Regex.Match(File.ReadAllText(Path.Combine(WebRoot, "index.html")), @"APP_VERSION\s*=\s*'([^']+)'");
-        return m.Success ? m.Groups[1].Value : "0.0.0-test";
-    }
 
     private Channel_ Get(string channel) => _channels.GetOrAdd(channel, _ => new Channel_());
 
@@ -190,6 +181,10 @@ internal sealed class FakeServe : IAsyncDisposable
         Assert.False(Get(channel).Received.Reader.TryRead(out var line), $"The page sent: {line}");
 
     public int Connections(string channel = "") => Get(channel).Connections;
+
+    /// <summary>Channels with a page connected.</summary>
+    public IEnumerable<string> OpenChannels =>
+        _channels.Where(c => { lock (c.Value) return c.Value.Sockets.Count > 0; }).Select(c => c.Key).ToArray();
 
     /// <summary>Cut every socket of a channel, as a network drop does.</summary>
     public void Drop(string channel = "")

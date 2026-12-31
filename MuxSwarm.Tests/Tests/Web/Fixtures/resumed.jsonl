@@ -1,3 +1,2 @@
-{"type":"user_input","text":"/resume 2001-02-03_04-05-06"}
-{"type":"success","message":"Session resumed."}
+{"type":"success","message":"Loaded session: 2001-02-03_04-05-06"}
 {"type":"prompt","message":">"}
