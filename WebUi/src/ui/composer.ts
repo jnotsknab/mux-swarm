@@ -13,7 +13,7 @@ import { prefs } from '../prefs.js';
 import { VoiceButtons, LiveLine } from './voice.js';
 import { fileIndex, find, size, lookup, baseName, fileUrl } from './files/common.js';
 import { openSettings } from './settings.js';
-import { send, agents, commands, toast, cur } from '../app.js';
+import { send, answer, agents, commands, toast, cur } from '../app.js';
 import { opt, onEvent, type Session } from '../session.js';
 
 const stored = (key: string, fallback: any) => { try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; } catch { return fallback; } };
@@ -96,7 +96,7 @@ export async function submit(session: Session): Promise<boolean> {
     if (command) { if (!await prepare(session, text)) return false; }
     // Another runtime cannot be asked over HTTP; its replayed history says whether a session is open there.
     else if (remoteSocket(session.id) ? !session.mode.peek() : await atMenu(session)) send('/agent', session);
-    const ok = send(full, session);
+    const question = session.ask.peek(), ok = question ? answer(question, full, session) : send(full, session);
     if (!ok && remoteSocket(session.id)) toast(`Not sent: ${remote.peek()!.label} is not connected. Sign in to it under Graph, or go back to this server.`);
     if (ok) done();
     return ok;
