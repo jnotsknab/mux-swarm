@@ -10,8 +10,6 @@ internal enum KnownBug
     ReconnectRepeatsTranscript,
     /// <summary>A replayed question that was already answered is drawn as open again.</summary>
     AnsweredQuestionReopens,
-    /// <summary>The page's version string differs from the engine's, so each new tab reloads itself once.</summary>
-    StaleVersionReload,
     /// <summary>An input_request card focuses its own field while the user is typing in the composer.</summary>
     InputCardTakesFocus,
     /// <summary>The end-of-turn 'prompt' event focuses the composer while the user is in another field.</summary>

@@ -2983,10 +2983,11 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
 <script>
 (() => {
   const $ = id => document.getElementById(id);
-  // Frontend build stamp. Compared against /api/health.version on load; a mismatch
+  // Frontend build stamp: the engine's App.Version (a test keeps them equal).
+  // Compared against /api/health.version on load; a mismatch
   // means the browser is running a cached shell against a newer backend (interactive
   // panels like /setmodel would hang), so we force a one-time cache-busting reload.
-  const APP_VERSION = '0.12.1';
+  const APP_VERSION = '0.15.6';
   const output = $('output');
   const input = $('input');
   const actionBtn = $('actionBtn');
