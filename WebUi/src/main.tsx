@@ -87,7 +87,7 @@ function entries() {
   const f = ws().focus;
   const run = (line: string) => () => { send(line); toChat(); };
   return [
-    ...catalog().map((c) => ({ group: 'Panel', text: 'Open ' + c.title, hint: c.from === 'classic' ? 'classic UI' : c.from, run: () => openPanel(c.id) })),
+    ...catalog().map((c) => ({ group: 'Panel', text: 'Open ' + c.title, hint: c.from, run: () => openPanel(c.id) })),
     { group: 'Session', text: 'New thread', run: () => { newThread(); toChat(); } },
     ...[['', 'Main'] as [string, string], ...threads.value.map((t) => [t.id, t.name || session(t.id).title.value || 'Thread ' + t.agent] as [string, string])].map(([id, name]) => ({ group: 'Thread', text: 'Switch to ' + name, run: () => { viewing.value = null; open(id); toChat(); } })),
     { group: 'Session', text: 'Stop the current turn', hint: 'Esc', run: () => cur().stop() },
@@ -107,7 +107,6 @@ function entries() {
     ...[['light', 'Light'], ['dark', 'Dark'], ['system', 'System']].map(([v, t]) => ({ group: 'Look', text: t + ' colours', run: () => { scheme.value = v; } })),
     { group: 'Engine', text: 'Check for updates', run: checkUpdate },
     { group: 'Engine', text: 'Restart serve', run: restartServe },
-    { group: 'Engine', text: 'Use the classic UI', run: () => { location.href = '/'; } },
     ...sessions.value.slice(0, 80).map((s) => ({ group: 'Resume', text: 'Resume ' + (s.tag || s.name), run: () => { viewing.value = null; resume(s.name); toChat(); } })),
   ];
 }
@@ -137,6 +136,7 @@ sidebarHooks.foot = (what) => {
 // ---- keyboard
 const DIR: Record<string, string> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', KeyH: 'left', KeyL: 'right', KeyK: 'up', KeyJ: 'down' };
 addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && (e.target as Element).closest?.('[data-keys=page]')) return; // typed into the browser panel's page
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') { e.preventDefault(); paletteOpen.value = !paletteOpen.value; return; }
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyB') { e.preventDefault(); toggleSidebar(); return; }
   if (!e.altKey || e.getModifierState('AltGraph') || paletteOpen.value) return;
@@ -169,7 +169,7 @@ const Header = register('header', StockHeader);
 function StockFooter() {
   const s = cur(), ok = state() === 'connected';
   return html`<footer data-mux="footer"><span class=${'mark ' + (ok ? (s.ask.value ? 'wait' : s.working.value ? 'run' : 'ok') : 'bad')}></span>${ok ? (s.ask.value ? 'Needs your answer' : s.working.value ? 'Working' : 'Ready') : 'Reconnecting'}
-    ${Object.entries(s.chips.value).map(([k, v]) => html`<span key=${k} class="fchip" title=${k}>${v}</span>`)}<span class="grow"></span>${graph.value.nodes.length > 1 && html`<button class="link" onClick=${() => openPanel('graph')}>${graph.value.nodes.length} runtimes</button>`}<a class="link" href="/">Classic UI</a>${health.value.version && html`<span class="fchip">${health.value.version}</span>`}<span class="keys fchip"><kbd>Ctrl K</kbd> search <kbd>Alt</kbd> + arrows to move around</span></footer>`;
+    ${Object.entries(s.chips.value).map(([k, v]) => html`<span key=${k} class="fchip" title=${k}>${v}</span>`)}<span class="grow"></span>${graph.value.nodes.length > 1 && html`<button class="link" onClick=${() => openPanel('graph')}>${graph.value.nodes.length} runtimes</button>`}${health.value.version && html`<span class="fchip">${health.value.version}</span>`}<span class="keys fchip"><kbd>Ctrl K</kbd> search <kbd>Alt</kbd> + arrows to move around</span></footer>`;
 }
 const Footer = register('footer', StockFooter);
 const Toasts = register('toast', () => html`<div class="toasts" role="status">${toasts.value.map((t) => html`<div key=${t.id} class=${'toast' + (t.leaving ? ' leaving' : '')}>${t.from && html`<b>${t.from}</b>`} ${t.text}</div>`)}</div>`);

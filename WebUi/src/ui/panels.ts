@@ -1,5 +1,5 @@
-// The built-in panels. Features that are not ported yet open today's page inside a panel, so nothing is a dead end.
-import { html, useRef, useState } from 'mux';
+// The built-in panels.
+import { html, useState } from 'mux';
 import { register } from './parts.js';
 import { Extensions, Source } from './apps.js';
 import { Chat } from './chat.js';
@@ -10,7 +10,9 @@ import { Tools, Skills, Output } from './files/catalog.js';
 import { WorkspacePanel } from './files/editor.js';
 import { GraphPanel } from './graph/panel.js';
 import { FlowsPanel } from './graph/flows.js';
-import { api, withThread } from '../api.js';
+import { BrowserPanel } from './browser.js';
+import { VoicePanel } from './voice.js';
+import { api } from '../api.js';
 import { cur, commands, toast } from '../app.js';
 
 export interface Panel { id: string; title: string; icon: string; from?: string; C: any; hidden?: boolean }
@@ -21,21 +23,6 @@ function Commands() {
   return html`<div class="pad scroll"><h2>Commands</h2><input class="field" aria-label="Filter commands" placeholder="Filter commands" value=${q} onInput=${(e: any) => set(e.target.value)}/>
     <ul class="plain d-list">${list.map((c) => html`<li key=${c.cmd}><button onClick=${() => { cur().draft.value = c.cmd + ' '; dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'chat' })); }}><b>${c.cmd}</b> <small>${c.desc}</small></button></li>`)}</ul></div>`;
 }
-
-/** Today's page inside a panel, with one of its features opened. */
-function Classic({ note, act }: { note: string; act?: (w: any) => void }) {
-  const frame = useRef<any>(null), src = withThread('/', cur().id);
-  const loaded = () => {
-    if (!act) return;
-    let tries = 0;
-    const go = () => { try { act(frame.current.contentWindow); } catch { if (++tries < 10) setTimeout(go, 400); } };
-    setTimeout(go, 700);
-  };
-  return html`<div class="frame-host"><p>${note} This part is still the classic UI. <a class="link" href=${src} target="_blank" rel="noopener">Open it in its own tab</a></p>
-    <iframe ref=${frame} src=${src} title=${note} onLoad=${loaded}></iframe></div>`;
-}
-const classic = (id: string, title: string, icon: string, act?: (w: any) => void): Panel =>
-  ({ id: 'classic:' + id, title, icon, from: 'classic', C: () => html`<${Classic} note=${title + '.'} act=${act}/>` });
 
 const own = (id: string, title: string, icon: string, C: any, extra: Partial<Panel> = {}): Panel => ({ id, title, icon, C: register('panel:' + id, C), ...extra });
 
@@ -53,9 +40,8 @@ export const panels: Panel[] = [
   own('settings', 'Settings', 'gauge', Settings),
   own('graph', 'Node graph', 'grid', GraphPanel),
   own('workflows', 'Workflows', 'activity', FlowsPanel),
-  classic('browser', 'Browser panel', 'columns', (w) => w.MuxBrowser.open()),
-  classic('voice', 'Voice input and live voice', 'activity'),
-  classic('page', 'The whole classic page', 'layout'),
+  own('browser', 'Browser', 'globe', BrowserPanel),
+  own('voice', 'Voice', 'mic', VoicePanel),
 ];
 
 export async function restartServe() {

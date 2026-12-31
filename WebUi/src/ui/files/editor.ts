@@ -90,7 +90,7 @@ function Body({ d }: { d: docs.Doc }) {
     return html`<div class="ws-note"><span>A site that refuses to be framed stays blank.</span><a class="link" href=${url} target="_blank" rel="noopener noreferrer">Open in a new tab</a>
         <button class="link" onClick=${() => {
           // For the browser panel: kept for when it opens, and announced in case it is open already.
-          sessionStorage.setItem('muxui.browse', url); dispatchEvent(new CustomEvent('mux:browse', { detail: url })); dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'browser' })); }}>Open in the browser panel</button></div>
+          (window as any).MuxBrowser.open(url); }}>Open in the browser panel</button></div>
       <${UrlView} url=${url} version=${d.version}/>`;
   }
   if (d.error) return html`<p class="pad note error">${d.error}</p>`;

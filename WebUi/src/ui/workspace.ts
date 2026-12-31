@@ -67,7 +67,7 @@ export function openPanel(id: string) {
   if (side) { if (id === 'sessions') collapsed.value = false; if (isPhone()) drawer.value = side; }
   else drawer.value = null;
   // Today's page needs room: it opens filling the workspace.
-  if ((id === 'settings' || id.startsWith('classic:')) && ws().max !== id && !side) act('max', id);
+  if (id === 'settings' && ws().max !== id && !side) act('max', id);
   grab(id);
 }
 export function closePanel(id: string) {

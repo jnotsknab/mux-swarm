@@ -3,8 +3,9 @@ import { html, signal, useLayoutEffect, useRef, useState } from 'mux';
 import { Icon } from './icons.js';
 import { register } from './parts.js';
 import { Slot } from './ext.js';
+import { VoiceButtons, LiveLine } from './voice.js';
 import { api } from '../api.js';
-import { send, agents, commands, status, toast } from '../app.js';
+import { send, agents, commands, status, toast, cur } from '../app.js';
 import { fileIndex, find, size, lookup, baseName, fileUrl } from './files/common.js';
 import type { Session } from '../session.js';
 import { pref } from '../prefs.js';
@@ -240,6 +241,7 @@ function StockComposer({ session }: { session: Session }) {
   return html`<div class="composer" data-mux="composer" onDragOver=${(e: any) => e.preventDefault()} onDrop=${(e: any) => { e.preventDefault(); if (e.dataTransfer.files.length) upload(session, e.dataTransfer.files); }}>
     ${list.length > 0 && html`<div class="suggest" role="listbox" aria-label="Suggestions">${list.map((c, i) => html`<button key=${c.key} role="option" aria-selected=${i === sel % list.length} ref=${(n: any) => i === sel % list.length && n?.scrollIntoView({ block: 'nearest' })} onClick=${() => take(c)}><b>${c.label}</b><span>${c.text}</span><small>${c.from}</small></button>`)}</div>`}
     ${session.files.value.length > 0 && html`<div class="files-strip">${session.files.value.map((f, i) => html`<span key=${f.path}>${/\.(png|jpe?g|gif|webp|bmp|avif|svg)$/i.test(f.name) ? html`<img class="f-thumb" src=${fileUrl(f.path)} alt=""/>` : html`<${Icon} name="file" size=${14}/>`}${f.name}<button class="ib" aria-label=${'Remove ' + f.name} onClick=${() => { session.files.value = session.files.value.filter((_, j) => j !== i); }}><${Icon} name="x" size=${14}/></button></span>`)}</div>`}
+    <${LiveLine}/>
     <textarea ref=${el} data-autofocus data-mux="composer-input" rows="1" aria-label="Message" placeholder=${(working ? 'Steer while it works. Esc stops.' : 'Ask anything. / for commands, @ for files') + (ctrl ? ' Ctrl+Enter sends.' : '')} value=${v}
       onPaste=${(e: any) => { if (e.clipboardData.files.length) { e.preventDefault(); upload(session, e.clipboardData.files); } }}
       onInput=${(e: any) => { session.draft.value = e.target.value; setSel(0); setDismissed(''); }} onKeyDown=${key}></textarea>
@@ -248,8 +250,11 @@ function StockComposer({ session }: { session: Session }) {
       <input ref=${pick} type="file" multiple hidden onChange=${(e: any) => { upload(session, e.target.files); e.target.value = ''; }}/>
       ${pref('showUpload') && html`<button class="ib" title="Attach files" aria-label="Attach files" onClick=${() => pick.current.click()}><${Icon} name="paperclip"/></button>`}
       <${Toolbar} session=${session}/><${ActionMenu} session=${session}/><span class="grow"></span>
+      <${VoiceButtons} session=${session} send=${() => submit(session)}/>
       <button type="button" class="ib fold-composer" title="Fold the message box (Ctrl+Shift+Space)" aria-label="Fold the message box" onClick=${() => fold(true)}><${Icon} name="chevron" size=${14}/></button>
       ${working && html`<button class="btn" onClick=${() => session.stop()}><${Icon} name="stop" size=${14}/> Stop</button>`}
       ${(!working || v.trim() || session.files.value.length > 0) && html`<button class="btn main" disabled=${(!v.trim() && !session.files.value.length) || session.conn.value !== 'open'} onClick=${() => submit(session)}><${Icon} name="send" size=${14}/> ${working ? 'Steer' : 'Send'}</button>`}</div></div>`;
 }
 export const Composer = register('composer', StockComposer);
+// the Voice panel has no message box of its own to send from
+addEventListener('mux:submit', (e: any) => { if (e.detail === cur().id) submit(cur()); });

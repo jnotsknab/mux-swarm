@@ -1,0 +1,40 @@
+/* The browser panel and the voice controls. */
+.bv { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.bv-tabs { display: flex; align-items: center; gap: 2px; padding: 4px 8px 0; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; border-bottom: 1px solid var(--border); flex: none; }
+.bv-tab { display: flex; align-items: center; flex: 0 1 180px; min-width: 92px; border-bottom: 2px solid transparent; color: var(--muted); }
+.bv-tab[data-active="true"] { border-bottom-color: var(--accent); color: var(--text); }
+.bv-tab > button { min-height: 30px; }
+.bv-tab > button:first-child { flex: 1; min-width: 0; padding: 0 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; font-size: var(--small); }
+.bv-x { display: grid; place-items: center; width: 24px; opacity: .6; } .bv-x:hover { opacity: 1; }
+.bv-bar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--border); flex: none; }
+.bv-bar .field { flex: 1; width: 0; }
+.bv-view { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #fff; }
+.bv-view:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.bv-view canvas { display: block; width: 100%; height: 100%; object-fit: contain; touch-action: none; }
+.bv-msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; text-align: center; background: var(--bg); color: var(--muted); }
+.bv-msg p { margin: 0; max-width: 46ch; } .bv-msg progress { width: min(240px, 80%); accent-color: var(--accent); }
+.bv-note { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); max-width: 80%; padding: 4px 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; background: var(--input); border: 1px solid var(--edge); border-radius: var(--radius); color: var(--muted); font-size: var(--small); }
+@container (max-width: 460px) { .bv-bar .btn { display: none; } }
+.bv { container-type: inline-size; }
+
+.voice-b[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.voice-b[data-state="recording"], .voice-b[data-state="hearing"], .voice-b[data-state="speaking"] { animation: voice-pulse 1.2s infinite; }
+.voice-b[data-state="transcribing"] { color: var(--amber); animation: voice-blink 1s infinite; }
+.voice-b[data-state="working"] { outline: 1px dashed var(--accent); }
+@keyframes voice-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); } 70% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+@keyframes voice-blink { 50% { opacity: .45; } }
+.live-line { display: flex; align-items: center; gap: 8px; min-height: 30px; margin-bottom: 4px; font-size: var(--small); }
+.live-line b { font-weight: 500; white-space: nowrap; }
+.live-note { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-style: italic; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
+.live-line[data-state="hearing"] .live-dot, .live-line[data-state="speaking"] .live-dot { animation: voice-pulse 1.2s infinite; }
+.live-line[data-state="connecting"] .live-dot, .live-line[data-state="working"] .live-dot { animation: voice-blink 1s infinite; }
+.voice-panel h3 { margin: 20px 0 4px; } .voice-panel > p { margin: 0 0 8px; }
+.voice-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 8px 0; border-top: 1px solid var(--border); }
+.voice-row > span { flex: 1 1 180px; } .voice-row small { display: block; color: var(--muted); }
+.voice-row > .field, .voice-row > form { flex: 0 1 260px; }
+.voice-switch { flex: 0 1 260px; }
+.voice-draft { padding: 8px 10px; border-left: 2px solid var(--edge); white-space: pre-wrap; }
+:root[data-motion="less"] .voice-b, :root[data-motion="less"] .live-dot { animation: none !important; }
+/* In a narrow message box the two voice buttons must not squeeze the model's name. */
+@container (max-width: 420px) { .composer .row > .voice-b { width: 32px; margin-left: -6px; } .toolbar > .ctx { margin-left: 0; } .toolbar > .ctx i { display: none; } }
