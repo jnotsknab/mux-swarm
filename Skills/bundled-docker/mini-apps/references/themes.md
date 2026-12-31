@@ -63,7 +63,7 @@ between versions: `.logo`, `.frame` (a tile) and `.frame.focused`, `.bar` (its t
   No glow on bold or small text, it smears. Small text (`--small`, times, session names) must stay readable too: a narrow pixel font needs
   `fontSize` 16 or more.
 - Movement only inside `:root:not([data-motion="less"])`, slow, and never on text that is being read.
-- Never hide or cover the top bar or the message box. The page checks this and takes such a theme off by itself. `?safe=1`
+- Never hide or cover the top bar, the message box, a question of the agent or the "Look and motion" menu. The page checks this and takes such a theme (or an app's style) off by itself. `?safe=1`
   behind the address opens the page in the standard look.
 - `web.css` (beside `themes`) is always on while the app is open, whatever theme is chosen. For a look use the theme's `css`.
 - Mini apps follow the theme by themselves as long as they use the tokens.

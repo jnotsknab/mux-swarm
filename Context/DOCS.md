@@ -2039,6 +2039,9 @@ with the bundled `mini-apps` skill (part `references/themes.md`, with a complete
 - When the app or extension of the chosen theme is closed, turned off or deleted, the look from before comes back.
 - A theme that hides or covers the top bar or the message box is taken off by the page, with a notice. `?safe=1` behind the address opens the page with the
   standard look and layout, without extension styles and replaced parts; nothing is forgotten.
+- While the page runs it watches the styles of apps and themes. One that takes away a question of the agent or the button and menu
+  "Look and motion" (hidden, covered, not clickable, unreadable, also when it happens later) is turned off with a notice; an app's style
+  comes back when its file changes. The sign-in form never has styles of apps. This covers styles, not an app's own script.
 - `ui_look` measures the contrast of the text on screen and names what is below 4.5 to 1.
 
 | Token | What |
