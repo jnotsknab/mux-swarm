@@ -14,7 +14,7 @@ const secs = (ms: number | null) => (ms == null ? '' : ms < 1000 ? `${ms} ms` : 
 const Fold = ({ open, children }: any) => html`<div class="fold" data-open=${open}><div inert=${!open}>${children}</div></div>`;
 
 const isDiff = (t: string) => /^@@ |\n@@ /.test(t) || /(^|\n)--- .*\n\+\+\+ /.test(t) || /(^|\n)\s*\d* ?[+-] .*\n\s*\d* ?[+-] /.test(t) && /(^|\n)(diff|Index:|Edited|Updated|Applied)/i.test(t);
-const Diff = ({ text }: { text: string }) => html`<div class="diff scroll">${text.split('\n').slice(0, 600).map((l) =>
+const Diff = ({ text }: { text: string }) => html`<div class="diff">${text.trimEnd().split('\n').slice(0, 600).map((l) =>
   html`<span class=${/^\+(?!\+\+)/.test(l) ? 'add' : /^-(?!--)/.test(l) ? 'del' : l.startsWith('@@') ? 'hunk' : ''}>${l || ' '}</span>`)}</div>`;
 
 /** What an edit changed, from the call's own arguments, when the result carries no diff. */
@@ -25,16 +25,18 @@ function editDiff(tool: string, a: any): string | null {
   return [...before.split('\n').map((l) => '-' + l), ...after.split('\n').map((l) => '+' + l)].join('\n');
 }
 
+/** The server a tool comes from is in the row's tooltip: the name alone says what happened. */
+const short = (tool: string) => tool.replace(/^[A-Z][A-Za-z0-9-]*_(?=[a-z])/, '');
 const Tool = register('tool.card', function StockTool({ tool, args, result, sub }: any) {
   const [open, set] = useState(false), r = result;
   const text: string = r ? r.text : '';
   const diff = r && !r.error ? (isDiff(text) ? text : editDiff(tool, args)) : null;
   const hasCode = typeof args.code === 'string';
-  return html`<div class=${'tool' + (sub ? ' sub' : '')} data-mux="tool"><button class="tool-row" aria-expanded=${open} onClick=${() => set(!open)}>
-      <span class=${'mark ' + (!r ? 'run' : r.error ? 'bad' : 'ok')} role="img" aria-label=${!r ? 'running' : r.error ? 'failed' : 'done'}></span><b>${tool}</b><span class="target">${targetOf(args)}</span>
+  return html`<div class=${'tool' + (sub ? ' sub' : '')} data-mux="tool"><button class="tool-row" aria-expanded=${open} title=${tool} onClick=${() => set(!open)}>
+      <span class=${'mark ' + (!r ? 'run' : r.error ? 'bad' : 'ok')} role="img" aria-label=${!r ? 'running' : r.error ? 'failed' : 'done'}></span><b>${short(tool)}</b><span class="target">${targetOf(args)}</span>
       <small>${sub ? sub + ' · ' : ''}${!r ? 'running' : r.error ? 'failed' : secs(r.ms)}</small><${Icon} name="chevron" size=${14}/></button>
     ${diff && html`<${Diff} text=${diff}/>`}
-    <${Fold} open=${open}>${open && html`<pre class="args">${hasCode ? args.code : JSON.stringify(args, null, 2)}</pre>`}
+    <${Fold} open=${open}>${open && Object.keys(args).length > 0 && html`<pre class="args">${hasCode ? args.code : JSON.stringify(args, null, 2)}</pre>`}
       ${open && r && html`<pre class=${'out' + (r.error ? ' bad' : '')}>${text.length > 20000 ? text.slice(0, 20000) + '\n... ' + (text.length - 20000) + ' more characters' : text}</pre>`}<//></div>`;
 });
 
@@ -83,9 +85,13 @@ const Ask = register('prompt.card', function StockAsk({ it, session }: { it: Ite
       ${bailout && html`<button class="btn quiet" onClick=${() => reply('cancel')}>Cancel</button>`}</div></div>`;
 });
 
-const UserMessage = register('message.user', ({ it }: { it: Item }) => html`<div class="user" data-mux="msg-user"><p>${it.text}</p>${it.steer && html`<span class="steer">sent while the agent was working</span>`}</div>`);
+const UserMessage = register('message.user', function StockUser({ it }: { it: Item }) {
+  const long = it.text.length > 900 || it.text.split('\n').length > 14, [all, set] = useState(false);
+  return html`<div class="user" data-mux="msg-user"><p class=${long && !all ? 'cut' : ''}>${it.text}</p>
+    ${long && html`<button class="link" onClick=${() => set(!all)}>${all ? 'Show less' : 'Show all'}</button>`}${it.steer && html`<span class="steer">sent while the agent was working</span>`}</div>`;
+});
 const AgentMessage = register('message.agent', ({ it }: { it: Item }) => html`<div class=${it.done.value ? '' : 'streaming'} data-mux="msg-agent"><${Markdown} text=${it.text.value}/></div>`);
-const time = (d: Date) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const time = (d: Date) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 function View({ it, session, lead }: { it: any; session?: Session; lead?: string }) {
   switch (it.kind) {
@@ -93,9 +99,11 @@ function View({ it, session, lead }: { it: any; session?: Session; lead?: string
     case 'turn': return html`<div class="dateline"><b>${it.agent}</b><time>${time(it.at)}</time></div>`;
     case 'text': return html`<${AgentMessage} it=${it}/>`;
     case 'reasoning': return html`<${Reasoning} it=${it}/>`;
-    case 'tool': return html`<${Tool} tool=${it.tool} args=${it.args} result=${it.result.value} sub=${it.agent && lead && it.agent !== lead ? it.agent : ''}/>`;
+    // The question card says it all; only a failed ask is worth a row. A saved session has no card, so it keeps the row.
+    case 'tool': if (it.tool === 'ask_user' && it.at && !it.result.value?.error) return null; return html`<${Tool} tool=${it.tool} args=${it.args} result=${it.result.value} sub=${it.agent && lead && it.agent !== lead ? it.agent : ''}/>`;
     case 'ask': return html`<${Ask} it=${it} session=${session}/>`;
     case 'note': return html`<p class=${'note ' + it.level}>${it.text}</p>`;
+    case 'divider': return html`<p class="divider"><span>${it.text}</span></p>`;
     case 'command': return html`<p class="command">${it.text}</p>`;
     case 'delegation': return html`<p class="delegation"><b>${it.from}</b> asked <b>${it.to}</b>: ${String(it.task).slice(0, 400)}</p>`;
     case 'out': return html`<div class="out">${it.title && html`<h3>${it.title}</h3>`}<pre>${it.text}</pre></div>`;
@@ -103,7 +111,7 @@ function View({ it, session, lead }: { it: any; session?: Session; lead?: string
     case 'history': {
       const parts = it.parts.value;
       if (!parts) return html`<p class="note info">Loading the saved conversation…</p>`;
-      return html`<div>${parts.map((p: any) => html`<div class="item" key=${p.key}><${View} it=${p}/></div>`)}<p class="note info">Resumed. The earlier conversation is above.</p></div>`;
+      return html`<div>${parts.map((p: any) => html`<div class="item" key=${p.key}><${View} it=${p}/></div>`)}<p class="divider"><span>Resumed here</span></p></div>`;
     }
   }
   return null;
@@ -111,10 +119,10 @@ function View({ it, session, lead }: { it: any; session?: Session; lead?: string
 const Row = ({ it, session, lead }: any) => html`<div class=${'item' + (it.fresh ? ' fresh' : '')}><${View} it=${it} session=${session} lead=${lead}/></div>`;
 
 const STARTERS = [['What is in this workspace?', 'The agent reads the folder and tells you'],
-  ['Write a small script, run it, and show me the output', 'Tool calls, a file, a result'], ['Ask me a question with three choices', 'Try a prompt card']];
+  ['Write a small script, run it, and show me the output', 'Tool calls, a file, a result'], ['Summarize every file here in one table', 'Reading, then a formatted answer']];
 function Welcome({ session }: { session: Session }) {
   return html`<div class="welcome" data-mux="splash"><h1 data-mux="splash-title">What are we working on?</h1>
-    <p>${session.mode.value ? 'This session is ready.' : 'Type a message to start a session with the lead agent, or pick a mode below the box.'}</p>
+    <p>${session.mode.value ? 'This session is ready.' : 'Type a message to start a session with the lead agent. Mode, agent and model are in the message box.'}</p>
     <div class="starters">${STARTERS.map(([t, s]) => html`<button key=${t} onClick=${() => { session.draft.value = t; submit(session); }}><b>${t}</b><small>${s}</small></button>`)}</div></div>`;
 }
 
@@ -130,7 +138,11 @@ function Saved() {
 const PAGE = 150;
 function Transcript() {
   const session = cur();
-  const box = useRef<any>(null), col = useRef<any>(null), stick = useRef(true), last = useRef(0), [away, setAway] = useState(false), [shown, setShown] = useState(PAGE);
+  const box = useRef<any>(null), col = useRef<any>(null), stick = useRef(true), last = useRef(0), [away, setAway] = useState(false), [shown, setShown] = useState(PAGE), hold = useRef<any>(null);
+  // Earlier items are added above: what was being read stays where it is.
+  useLayoutEffect(() => { const h = hold.current; if (!h) return; hold.current = null;
+    // Rows above get their real height only when drawn, so the correction runs for a few frames.
+    let n = 0; const fix = () => { if (!box.current) return; box.current.scrollTop += h.el.getBoundingClientRect().top - h.y; if (++n < 6) requestAnimationFrame(fix); }; fix(); }, [shown]);
   useLayoutEffect(() => {
     const b = box.current, ro = new ResizeObserver(() => { if (stick.current) b.scrollTop = b.scrollHeight; });
     ro.observe(col.current); ro.observe(b);
@@ -149,11 +161,11 @@ function Transcript() {
   const from = Math.max(0, n - shown), lead = session.info.value.agent || session.agent.value;
   return html`<div class="transcript" ref=${box} onScroll=${scroll} role="log" aria-label="Conversation" data-mux="transcript"><div class="column" ref=${col}>
       ${fresh && html`<${Welcome} session=${session}/>`}
-      ${from > 0 && html`<button class="btn quiet" onClick=${() => { stick.current = false; setShown(shown + PAGE); }}>Show ${Math.min(PAGE, from)} earlier items</button>`}
+      ${from > 0 && html`<button class="btn quiet" onClick=${() => { const el = col.current.querySelector('.item'); hold.current = { el, y: el.getBoundingClientRect().top }; stick.current = false; setShown(shown + PAGE); }}>Show ${Math.min(PAGE, from)} earlier items</button>`}
       ${!fresh && items.slice(from).map((it) => html`<${Row} key=${it.key} it=${it} session=${session} lead=${lead}/>`)}
       ${session.working.value && html`<p class="status" role="status"><span class="mark run"></span>${session.status.value || 'Working'}</p>`}
     </div></div>
-    ${away && html`<button class="btn latest" onClick=${() => { stick.current = true; box.current.scrollTo({ top: box.current.scrollHeight }); }}>Jump to latest</button>`}`;
+    ${away && html`<div class="latest-at"><button class="btn latest" onClick=${() => { stick.current = true; box.current.scrollTo({ top: box.current.scrollHeight }); }}>Jump to latest</button></div>`}`;
 }
 const Body = register('transcript', Transcript);
 

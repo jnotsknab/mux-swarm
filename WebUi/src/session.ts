@@ -17,7 +17,14 @@ function short(t: string): string {
   const parts = t.split(/[\\/]/).filter(Boolean);
   return parts.length > 3 ? '…/' + parts.slice(-2).join('/') : t;
 }
+/** The latest line of a reply as plain words, for the sidebar: no list signs, table rows or code. */
+const gist = (buf: string) => {
+  const lines = buf.replace(/```[^]*?(```|$)/g, '').split('\n').map((l) => l.trim()).filter((l) => /[a-z0-9]{2}/i.test(l) && !/^[|>]/.test(l));
+  return (lines.reverse().find((l) => !/^([-*+]|\d+[.)])\s/.test(l)) || lines[0] || 'Writing').replace(/^([-*+]|\d+[.)])\s+|^#+\s*|\*\*|`/g, '').slice(0, 160);
+};
 const plain = (s: string) => String(s || '').replace(/\[\/?[a-z0-9 #_]*\]/gi, '');
+/** Serve's own start-up lines: true on a terminal, noise at the top of every conversation here. */
+const NOISE = /^(Web UI available at |\S+ has \d+ tools available$|Exited from .* interface successfully|Loaded session: )/;
 const MODES = ['/agent', '/swarm', '/pswarm', '/stateless'];
 
 export class Session {
@@ -36,6 +43,8 @@ export class Session {
   files = signal<{ path: string; name: string }[]>([]);
   mode = signal('');
   resumed = signal('');
+  /** The folder name this conversation is saved under, once serve has written it. */
+  saved = signal('');
   decl = signal<Record<string, any>>({});
   chips = signal<Record<string, string>>({});
   subs = signal<{ agent: string; now: string; done: boolean }[]>([]);
@@ -48,6 +57,7 @@ export class Session {
   private seq = 0;
   private dirty = false;
   private replaying = false;
+  private said = 0;
   private touched = new Set<Item>();
   private queue: any[] = [];
   private scheduled = false;
@@ -128,12 +138,14 @@ export class Session {
     return it;
   }
   private endText() {
-    if (this.cur) { this.cur.done.value = true; this.cur = null; }
+    if (!this.cur) return;
+    if (this.cur.kind === 'text') { this.line(gist(this.cur.buf)); this.said = 0; }
+    this.cur.done.value = true; this.cur = null;
   }
   private reset() {
     this.list = []; this.cur = null; this.calls = new Map(); this.dirty = true; this.historyFor = [];
     this.ask.value = null; this.working.value = false; this.status.value = ''; this.title.value = '';
-    this.now.value = ''; this.failed.value = false; this.decl.value = {}; this.subs.value = []; this.resumed.value = '';
+    this.now.value = ''; this.failed.value = false; this.decl.value = {}; this.subs.value = []; this.resumed.value = ''; this.saved.value = '';
   }
   private line(text: string) {
     this.now.value = text;
@@ -153,7 +165,12 @@ export class Session {
         return;
       case 'agent_turn_end': this.endText(); return;
       case 'thinking_start': this.working.value = true; this.status.value = 'Thinking'; return;
-      case 'thinking_update': this.status.value = plain(String(ev.status || 'Thinking')).replace(/^\[|\]$/g, ''); return;
+      case 'thinking_update': {
+        // "calling: a, b, c" lists every call of the turn; the tool rows already show them, with their results.
+        const t = plain(String(ev.status || 'Thinking')).replace(/^\[|\]$/g, '');
+        if (!/^calling:/i.test(t)) this.status.value = t;
+        return;
+      }
       case 'thinking_end': return;
       case 'stream': {
         const kind = ev.reasoning ? 'reasoning' : 'text';
@@ -166,7 +183,9 @@ export class Session {
         this.touched.add(this.cur);
         this.working.value = true;
         this.status.value = ev.reasoning ? 'Thinking' : 'Writing';
-        this.line(ev.reasoning ? 'Thinking' : (this.cur.buf.trim().split('\n').pop() || 'Writing').replace(/\*\*|`|^#+\s*/g, '').slice(-120));
+        // The sidebar line changes with each finished sentence, at most every 1.5 s: per token it would only flicker.
+        if (ev.reasoning) { if (this.now.peek() !== 'Thinking') this.line('Thinking'); }
+        else if (Date.now() - this.said > 1500) { const g = gist(this.cur.buf.replace(/[^.!?:\n]*$/, '')); if (g !== this.now.peek()) { this.said = Date.now(); this.line(g); } }
         return;
       }
       case 'stream_end': this.endText(); return;
@@ -209,12 +228,13 @@ export class Session {
         return;
       case 'success': case 'info': case 'warning': case 'error':
         if (ev.type === 'error' && ev.message) { this.failed.value = true; this.line(plain(ev.message)); }
-        if (!ev.muted && ev.message) { this.endText(); this.add({ kind: 'note', level: ev.type, text: plain(ev.message) }); }
+        if (!ev.muted && ev.message && !NOISE.test(ev.message)) { this.endText(); this.add({ kind: 'note', level: ev.type, text: plain(ev.message) }); }
         return;
       case 'body': case 'markup': if (String(ev.text || '').trim()) { this.endText(); this.add({ kind: 'out', text: ev.type === 'markup' ? plain(ev.text) : String(ev.text) }); } return;
       case 'panel': this.endText(); this.add({ kind: 'out', title: plain(ev.title), text: plain(ev.content) }); return;
       case 'table': this.endText(); this.add({ kind: 'table', columns: ev.columns || [], rows: ev.rows || [] }); return;
       case 'step': this.endText(); this.add({ kind: 'note', level: 'info', text: `${ev.number ?? ''} ${plain(ev.title)}` }); return;
+      case 'debug': { const m = /\[AGENT SESSION\] Saved to .*[\\/]([^\\/\s]+)\s*$/.exec(String(ev.message || '')); if (m) this.saved.value = m[1]; return; }
       case 'compaction_start': this.status.value = 'Compacting'; return;
       case 'compaction_done': this.endText(); this.add({ kind: 'note', level: 'info', text: 'Context compacted.' }); return;
       case 'ext_panel': {
@@ -238,33 +258,41 @@ export class Session {
     if (!text || text === '__CANCEL__') return;
     const ask = this.ask.value;
     if (ask) { ask.answer.value = text; this.ask.value = null; this.working.value = true; return; }
-    this.endText();
+    // A steering message lands after the text being written, which goes on in its own place.
+    if (!ev.steer) this.endText();
     const [cmd, arg] = text.split(/\s+/);
     if (cmd.startsWith('/') && !text.includes('\n')) {
       const c = cmd.toLowerCase();
       if (MODES.includes(c)) { this.mode.value = c.slice(1); this.title.value = ''; this.resumed.value = ''; }
       if (c === '/qc' || c === '/exit') { this.mode.value = ''; this.title.value = ''; this.resumed.value = ''; }
+      if (MODES.includes(c)) { this.saved.value = ''; if (this.list.some((i) => i.kind !== 'note')) this.add({ kind: 'divider', text: 'New session' }); return; }
+      if (c === '/qc' || c === '/exit') { this.saved.value = ''; this.add({ kind: 'divider', text: 'Session ended. It is saved in the sidebar.' }); return; }
       this.add({ kind: 'command', text });
       if (c === '/resume' && arg) this.history(arg);
       return;
     }
     this.add({ kind: 'user', text, steer: !!ev.steer, at: Date.now() });
-    if (!this.title.value) this.title.value = text.replace(/\[file:[^\]]*\]\s*/g, '').split('\n')[0].slice(0, 80);
+    if (!this.title.value) this.title.value = text.replace(/\[file:[^\]]*\]\s*/g, '').split('\n')[0].slice(0, 300);
     this.failed.value = false;
     if (!ev.steer) { this.working.value = true; this.line('Starting'); }
   }
 
   /** The saved conversation of a resumed session, drawn where the /resume happened. */
   private history(id: string) {
-    this.resumed.value = id;
+    this.resumed.value = id; this.saved.value = id;
     this.mode.value = 'agent';
     if (this.historyFor.includes(id)) return;
     this.historyFor.push(id);
     const box = this.add({ kind: 'history', id, parts: signal(null) });
     loadHistory(id, this.id).then((parts) => {
+      // After a reload the saved file also holds what was said since the resume, which the replay adds below: cut it here.
+      const later: string[] = [];
+      for (const i of this.list.slice(this.list.indexOf(box) + 1)) { if (i.kind === 'divider') break; if (i.kind === 'user') later.push(i.text.trim()); }
+      const asked = parts.map((p, i) => (p.kind === 'user' ? i : -1)).filter((i) => i >= 0), from = asked[asked.length - later.length];
+      if (later.length && from !== undefined && parts[from].text.trim() === later[0]) parts = parts.slice(0, from);
       box.parts.value = parts;
       const first = parts.find((p) => p.kind === 'user');
-      if (first) this.title.value = first.text.split('\n')[0].slice(0, 80);
+      if (first) this.title.value = first.text.split('\n')[0].slice(0, 300);
     }, (e) => { box.parts.value = [{ kind: 'note', level: 'warning', text: 'Could not load the saved conversation: ' + e.message, key: 1 }]; });
   }
 }
