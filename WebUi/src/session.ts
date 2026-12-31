@@ -36,7 +36,8 @@ function short(t: string): string {
 /** The latest line of a reply as plain words, for the sidebar: no list signs, table rows or code. */
 const gist = (buf: string) => {
   const lines = buf.replace(/```[^]*?(```|$)/g, '').split('\n').map((l) => l.trim()).filter((l) => /[a-z0-9]{2}/i.test(l.replace(/^([-*+]|\d+[.)]?)(\s+|$)/, '')) && !/^[|>]/.test(l));
-  return (lines.reverse().find((l) => !/^([-*+]|\d+[.)])\s/.test(l)) || lines[0] || '').replace(/^([-*+]|\d+[.)])\s+|^#+\s*|\*\*|`/g, '').slice(0, 160);
+  return (lines.reverse().find((l) => !/^([-*+]|\d+[.)])\s/.test(l)) || lines[0] || '').replace(/^([-*+]|\d+[.)])\s+|^#+\s*|`/g, '')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/(\*{1,3}|~~)(?=\S)(.*?\S)\1/g, '$2').replace(/(^|[^\w])_{1,2}(?=\S)([^_]*[^_\s])_{1,2}(?!\w)/g, '$1$2').replace(/\*\*/g, '').slice(0, 160);
 };
 const plain = (s: string) => String(s || '').replace(/\[\/?[a-z0-9 #_]*\]/gi, '');
 /** Serve's own start-up lines: true on a terminal, noise at the top of every conversation here. */

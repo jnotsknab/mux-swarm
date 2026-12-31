@@ -139,6 +139,8 @@ public class WebNextLookTests(BrowserFixture browser) : IClassFixture<BrowserFix
     [BrowserFact]
     public Task EveryThreadHasItsOwnFace_AndKeepsIt() => Run(async (page, _) =>
     {
+        // A thread that has said nothing yet has one line; its face still fits in the row.
+        Assert.True(await page.EvaluateAsync<bool>("() => [...document.querySelectorAll('.thr')].every((e) => e.querySelector('.face').getBoundingClientRect().bottom < e.getBoundingClientRect().bottom)"));
         var first = await Faces(page);
         Assert.Equal(first.Length, first.Select(f => f.Split(' ')[1]).Distinct().Count());
 
@@ -178,6 +180,9 @@ public class WebNextLookTests(BrowserFixture browser) : IClassFixture<BrowserFix
         }
         var shapes = await page.EvaluateAsync<string[]>("() => [...document.querySelectorAll('.thr .face')].map((f) => f.querySelector('.tell')?.innerHTML || 'none')");
         Assert.Equal(shapes.Length, shapes.Distinct().Count());
+        // Told apart by the expression alone as well: which shapes the eyes and the mouth are made of.
+        var looks = await page.EvaluateAsync<string[]>("() => [...document.querySelectorAll('.thr .face')].map((f) => [...f.querySelectorAll('.eyes *')].map((e) => e.tagName + (e.getAttribute('d') || '').replace(/[-\\d. ]+/g, '') + (e.getAttribute('ry') || '')).join())");
+        Assert.NotEqual(looks[2], looks[5]);
 
         // Read: the reply is no longer new. A new message: no longer done.
         await page.Locator(".thr[data-row='3e8a5c67']").ClickAsync();
@@ -193,7 +198,7 @@ public class WebNextLookTests(BrowserFixture browser) : IClassFixture<BrowserFix
     public Task TheMarkMovesNothing() => Run(async (page, _) =>
     {
         const string boxes = "(s) => [...document.querySelectorAll(s)].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join(); })";
-        const string marked = "(s) => [...document.querySelectorAll(s)].filter((e) => getComputedStyle(e, '::after').content !== 'none').map((e) => e.textContent)";
+        const string marked = "(s) => [...document.querySelectorAll(s)].filter((e) => getComputedStyle(e).clipPath !== 'none').map((e) => e.textContent)";
         var before = await page.EvaluateAsync<string[]>(boxes, ".thr, .thr .name, .ses, .ses .name");
         Assert.Equal(["Main"], await page.EvaluateAsync<string[]>(marked, ".thr .marked, .ses .marked"));
         await page.Locator(".ses").ClickAsync();
@@ -209,6 +214,47 @@ public class WebNextLookTests(BrowserFixture browser) : IClassFixture<BrowserFix
         await Expect(nav.Nth(3)).ToHaveAttributeAsync("aria-current", "true");
         Assert.Equal(before, await page.EvaluateAsync<string[]>(boxes, ".set-body nav button, .set-body nav span"));
         Assert.Single(await page.EvaluateAsync<string[]>(marked, ".set-body nav .marked"));
+    });
+
+    /// <summary>Contrast of the words of every selected thing against the plate behind them, also under the pointer.</summary>
+    [BrowserFact]
+    public async Task WhatIsSelected_IsReadableOnItsPlate()
+    {
+        foreach (var (theme, scheme) in new[] { ("", "light"), ("", "dark"), ("bench", "dark"), ("latte", "light"), ("gruvbox", "dark") }) await Readable(theme, scheme);
+    }
+
+    private Task Readable(string theme, string scheme) => Run(async (page, _) =>
+    {
+        await page.EvaluateAsync("([t, s]) => { if (t) localStorage.setItem('mux-theme-state', JSON.stringify({ id: t, overrides: {} })); localStorage.setItem('muxui.scheme', JSON.stringify(s)); }", new[] { theme, scheme });
+        await page.EmulateMediaAsync(new() { ColorScheme = scheme == "dark" ? ColorScheme.Dark : ColorScheme.Light });
+        await page.ReloadAsync();
+        await Expect(page.Locator(".thr")).ToHaveCountAsync(Threads.Length + 1);
+        await page.EvaluateAsync("dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'settings' }))");
+        await Expect(page.Locator(".set-body nav button").First).ToBeVisibleAsync();
+
+        foreach (var selector in new[] { ".thr[aria-current=true] .marked", ".set-body nav [aria-current=true] .marked", ".set-page .seg > [aria-pressed=true]", ".spaces > [aria-current=true]" })
+        {
+            var it = page.Locator(selector).First;
+            await it.HoverAsync();
+            var contrast = await it.EvaluateAsync<double>("""
+                (e) => {
+                  const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+                  const lum = (v) => { c.clearRect(0, 0, 1, 1); c.fillStyle = v; c.fillRect(0, 0, 1, 1); const f = (n) => { n /= 255; return n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4; }; const [r, g, b] = c.getImageData(0, 0, 1, 1).data; return .2126 * f(r) + .7152 * f(g) + .0722 * f(b); };
+                  const own = getComputedStyle(e), plate = own.clipPath !== 'none' ? own : getComputedStyle(e, '::before');
+                  if (plate.clipPath === 'none') return 0;
+                  const a = lum(own.color), b = lum(plate.backgroundColor);
+                  return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+                }
+                """);
+            Assert.True(contrast >= 4.5, $"{theme} {scheme} {selector}: {contrast:0.0}");
+        }
+    });
+
+    [BrowserFact]
+    public Task TheSidebarLine_ShowsNoMarkup() => Run(async (page, send) =>
+    {
+        await send("5be2d718", [Start, new { type = "stream", agent = "MuxAgent", text = "The *second* one is **much** better, _really_: see [the notes](https://example.com/a_b), keep `my_file_name` and 2 * 3 * 4." }, .. End]);
+        await Expect(page.Locator(".thr[data-row='5be2d718'] .l2")).ToHaveTextAsync("New: The second one is much better, really: see the notes, keep my_file_name and 2 * 3 * 4.");
     });
 
     [BrowserFact]

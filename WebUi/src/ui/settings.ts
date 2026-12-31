@@ -98,7 +98,7 @@ addSettings('look', 'Theme and colours', 10, [
   { key: 'scheme', label: 'Light or dark', C: Scheme },
   { key: 'colours', label: 'Your own colours', hint: 'Background, text and accent over the theme.', words: 'custom color', C: Colours, wide: true },
   { key: 'motion', label: 'Motion', words: 'animation reduce', C: Motion },
-  { key: 'hideHeader', label: 'Hide the top bar', hint: 'A small button at the top right brings it back.', words: 'header collapse', def: false },
+  { key: 'hideHeader', label: 'Hide the top bar', hint: 'A small button in the middle of the top edge brings it back.', words: 'header collapse', def: false },
   { key: 'noGlass', label: 'Flat surfaces', hint: 'No shadows or frosted glass under menus and pop-ups.', def: false },
   { key: 'menuOpacity', label: 'Menu opacity', hint: 'How solid menus are. 100% is easiest to read.', def: 1, min: 0.6, max: 1, step: 0.05, unit: percent },
 ]);
