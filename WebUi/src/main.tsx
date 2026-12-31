@@ -17,7 +17,7 @@ import { applyPrefs } from './ui/apply.js';
 import { pref, setPref } from './prefs.js';
 import { Slot, startExts } from './ui/ext.js';
 import { graph } from './ui/graph/store.js';
-import { rects, panelsOf, leaves, clone } from './core/layout.js';
+import { rects, readSpace, panelsOf, leaves, clone } from './core/layout.js';
 
 const LABELS = { connecting: 'connecting', connected: 'connected', offline: 'disconnected', signin: 'sign in' };
 const state = () => (connection.value === 'connected' && cur().conn.value === 'closed' ? 'offline' : connection.value);
@@ -51,6 +51,7 @@ function Menu({ id, icon, title, children }: any) {
 
 // ---- layouts
 const savedLayouts = stored<{ name: string; layout: any }[]>('layouts', []);
+savedLayouts.value = [savedLayouts.peek()].flat().flatMap((l) => { const layout = readSpace(l?.layout); return layout && typeof l.name === 'string' ? [{ name: l.name, layout }] : []; });
 const leaf = (id: string, ...tabs: string[]) => ({ id, tabs, active: tabs[0] });
 const TEMPLATES = [
   { name: 'Focus', hint: 'the conversation alone', layout: { root: leaf('a', 'chat'), floats: [] } },

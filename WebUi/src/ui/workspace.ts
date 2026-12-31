@@ -8,7 +8,7 @@ import { SidebarPanel, collapsed, sidebarHooks } from './sidebar.js';
 import { DeclView } from './decl.js';
 import { ExtPanel, exts, layoutHook } from './ext.js';
 import { api } from '../api.js';
-import { empty, ops, read, rects, go, leaves, panelsOf, floatOf, dockOf, clone, SIDES, DOCK_MIN, type Layout, type Side } from '../core/layout.js';
+import { empty, ops, read, readSpace, rects, go, leaves, panelsOf, floatOf, dockOf, clone, SIDES, DOCK_MIN, type Layout, type Side } from '../core/layout.js';
 import { cur, stored } from '../app.js';
 
 const GAP = 8, HEAD = 34, RAIL = 52;
@@ -26,8 +26,7 @@ export function startLayout(): Layout {
 }
 const saved = stored<any>('layout', null);
 function restore(): Layout {
-  try { const s = read(saved.peek()); if (s && s.ws.every((w) => w.root === null || leaves(w.root).length >= 0)) return s; } catch { /* a broken saved layout: start fresh */ }
-  return startLayout();
+  try { return read(saved.peek()) || startLayout(); } catch { return startLayout(); }
 }
 export const lay = signal<Layout>(location.search.includes('safe=1') ? startLayout() : restore());
 lay.subscribe((s) => { saved.value = s; });
@@ -83,6 +82,7 @@ function roomFor(s: Layout, id: string): Layout {
   return ops.move(beside, id, into.leaf.id, 'center');
 }
 export function openPanel(id: string) {
+  if (typeof id !== 'string' || !id) return;
   lay.value = roomFor(lay.value, id);
   const side = dockOf(lay.value, id);
   if (side) { if (id === 'sessions') collapsed.value = false; if (isPhone()) drawer.value = side; }
@@ -163,13 +163,24 @@ const DO: Record<string, (s: Layout, o: any) => Layout> = {
   },
   dock: (s, o) => ops.dock(s, o.panel, o.side), toggleDock: (s, o) => ops.toggleDock(s, o.side, o.open), dockSize: (s, o) => ops.dockSize(s, o.side, o.size),
   workspace: (s, o) => ops.workspace(s, o.n), send: (s, o) => ops.send(s, o.panel, o.n), arrange: (s, o) => ops.arrange(s, o.preset),
-  apply: (s, o) => (o.layout ? read(o.layout) || s : ops.apply(s, o.space)),
+  apply: (s, o) => {
+    const layout = o.layout ? read(o.layout) : null, space = o.layout ? null : readSpace(o.space);
+    if (!layout && !space) throw new Error('not a layout');
+    return layout || ops.apply(s, space);
+  },
 };
+/** These work on a tile, a dock or the workspace; every other one needs the name of a panel. */
+const NO_PANEL = ['swap', 'toggleDock', 'dockSize', 'workspace', 'arrange', 'apply'];
 layoutHook.read = () => lay.peek();
 layoutHook.apply = (list) => {
   let s = lay.peek();
   // One bad operation must not lose the others or leave a broken layout behind.
-  for (const o of list) try { const n = DO[o.op]?.(s, o); if (n && read(n)) s = n; } catch (e) { console.warn('layout', o, e); }
+  for (const o of list) try {
+    if (!NO_PANEL.includes(o.op) && !(o.op === 'resize' && o.path) && (typeof o.panel !== 'string' || !o.panel)) throw new Error('panel must be the name of a panel');
+    if ((o.op === 'resize' || o.op === 'dockSize') && !Number.isFinite(o.path ? o.delta : o.size)) throw new Error('the size must be a number');
+    const n = DO[o.op]?.(s, o);
+    s = (n && read(n)) || s;
+  } catch (e) { console.warn('layout', o, e); }
   lay.value = s;
 };
 let saving: any;

@@ -31,13 +31,45 @@ export function empty(): Layout {
   return { v: 1, next: 1, cur: 0, ws: [0, 1, 2, 3].map(() => ({ root: null, floats: [], max: null, focus: null })),
     docks: { left: newDock('left'), right: newDock('right'), bottom: newDock('bottom') } };
 }
-/** A saved layout from anywhere: null when it is not usable, with missing docks filled in. */
+const within = (v: any, min: number, max: number, or: number) => (!Number.isFinite(v) ? or : v < min ? min : v > max + 1e-6 ? max : v);
+/** Every layout from outside comes through here (saved in the browser, sent by an extension or the agent, a template).
+ *  A sound one is returned unchanged. From a damaged one the panels that are named stay, each in one place, and what is
+ *  missing is filled in; null when no panel is left. */
 export function read(value: any): Layout | null {
   if (!value || value.v !== 1 || !Array.isArray(value.ws) || value.ws.length !== 4) return null;
-  const s = clone(value);
-  s.docks = s.docks || {};
-  SIDES.forEach((side) => { s.docks[side] = { ...newDock(side), ...(s.docks[side] || {}) }; });
-  return s;
+  const v = clone(value), panels = new Set<string>(), ids = new Set<string>(), s = empty();
+  const names = (list: any): string[] => (Array.isArray(list) ? list.filter((p) => typeof p === 'string' && p && !panels.has(p) && panels.add(p)) : []);
+  const number = (id: any) => (/^n\d+$/.test(id) ? +id.slice(1) : 0);
+  s.next = Math.max(Number.isSafeInteger(v.next) ? v.next : 1, 1, ...v.ws.flatMap((w: any) => nodes(w?.root)).map((n: any) => number(n.id) + 1));
+  const node = (n: any): any => {
+    if (Array.isArray(n?.tabs)) {
+      const tabs = names(n.tabs), id = typeof n.id === 'string' && n.id && !ids.has(n.id) ? n.id : 'n' + s.next++;
+      ids.add(id);
+      return tabs.length ? { id, tabs, active: tabs.includes(n.active) ? n.active : tabs[tabs.length - 1] } : null;
+    }
+    if (!Array.isArray(n?.kids)) return null;
+    const all = n.kids.map(node), kids = all.filter(Boolean), good = kids.length === all.length && Array.isArray(n.sizes) && n.sizes.length === all.length && n.sizes.every((x: any) => Number.isFinite(x) && x > 0);
+    return kids.length < 2 ? kids[0] || null : { split: n.split === 'col' ? 'col' : 'row', sizes: good ? n.sizes : kids.map(() => r4(1 / kids.length)), kids };
+  };
+  s.ws = v.ws.map((w: any) => ({ root: node(w?.root), max: w?.max, focus: w?.focus,
+    floats: (Array.isArray(w?.floats) ? w.floats : []).filter((f: any) => names([f?.panel]).length).map((f: any) => {
+      const fw = within(f.w, 0.05, 1, 0.5), fh = within(f.h, 0.05, 1, 0.6);
+      return { panel: f.panel, x: within(f.x, 0, 1 - fw, (1 - fw) / 2), y: within(f.y, 0, 1 - fh, (1 - fh) / 2), w: fw, h: fh };
+    }) }));
+  for (const side of SIDES) {
+    const d = v.docks?.[side], tabs = names(d?.tabs);
+    s.docks[side] = { tabs, active: tabs.includes(d?.active) ? d.active : tabs[tabs.length - 1] || null, size: within(d?.size, DOCK_MIN, DOCK_MAX, dockSize[side]), open: d?.open === true && tabs.length > 0 };
+  }
+  s.ws = s.ws.map((w) => ({ root: w.root, floats: w.floats, max: panelsOf(w).includes(w.max!) ? w.max : null, focus: w.focus == null || panels.has(w.focus) ? w.focus ?? null : firstPanel(w) }));
+  s.cur = s.ws[v.cur] && Number.isInteger(v.cur) ? v.cur : 0;
+  // Nothing open is a layout too, when it says so in full.
+  return panels.size || v.ws.every((w: any) => w?.root === null && Array.isArray(w.floats)) ? s : null;
+}
+const nodes = (n: any): any[] => (n ? [n, ...(Array.isArray(n.kids) ? n.kids.flatMap(nodes) : [])] : []);
+/** One workspace of its own: a template, a layout saved by name. */
+export function readSpace(value: any): Workspace | null {
+  const none = { root: null, floats: [] };
+  return read({ v: 1, ws: [value, none, none, none] })?.ws[0] || null;
 }
 export const dockOf = (s: Layout, panel: string): Side | null => SIDES.find((side) => s.docks[side].tabs.includes(panel)) || null;
 

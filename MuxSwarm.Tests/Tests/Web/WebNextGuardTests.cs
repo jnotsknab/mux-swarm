@@ -99,4 +99,58 @@ public sealed class WebNextGuardTests(BrowserFixture browser) : IClassFixture<Br
         await ui.Page.WaitForTimeoutAsync(200);
         Assert.Equal(["y"], ui.Sent);
     });
+
+    [BrowserTheory]
+    [InlineData("""[{"op":"open"}]""")]
+    [InlineData("""[{"op":"dock","side":"left"}]""")]
+    [InlineData("""[{"op":"dock","panel":5,"side":"right"}]""")]
+    [InlineData("""[{"op":"apply","layout":{"v":1,"cur":0,"next":1,"ws":[{"root":null},{},{},{}]}}]""")]
+    [InlineData("""[{"op":"apply","space":{"root":{"split":"row","kids":[{"tabs":["chat"]},{"tabs":[null]}]}}}]""")]
+    [InlineData("""[{"op":"max","panel":"nowhere"}]""")]
+    public Task ADamagedLayoutOperation_LeavesThePageUsable_AlsoAfterAReload(string ops) => Run(async ui =>
+    {
+        ui.Emit(new { type = "ext_layout", ops = JsonSerializer.Deserialize<JsonElement>(ops) });
+        ui.Emit(new { type = "ext_layout", ops = new[] { new { op = "open", panel = "log" } } });
+        await Expect(ui.Page.Locator(".pane[data-panel=log]")).ToBeVisibleAsync();
+        await Expect(ui.Box).ToBeVisibleAsync();
+        await ui.Open();
+        await Expect(ui.Box).ToBeVisibleAsync();
+        await Expect(ui.Page.Locator(".pane[data-panel=log]")).ToBeVisibleAsync();
+    });
+
+    [BrowserTheory]
+    [InlineData("s => { delete s.ws[0].floats; }")]
+    [InlineData("s => { s.cur = 9; }")]
+    [InlineData("s => { s.ws[0].root = { split: 'row', kids: [s.ws[0].root, { id: 'n9', tabs: null }] }; }")]
+    [InlineData("s => { s.docks.left.tabs.push(null); s.docks.right = { tabs: null, open: true }; }")]
+    [InlineData("s => { s.ws[0].floats = [{ panel: null }, { panel: 'log', x: 'a' }]; s.ws[0].max = 'gone'; }")]
+    [InlineData("s => { s.ws[0].root = { split: 'row', kids: [s.ws[0].root, { id: 'n9', tabs: ['log'], active: 'log' }] }; }")]
+    public Task ADamagedSavedLayout_StillShowsTheMessageBox(string damage) => Run(async ui =>
+    {
+        await ui.Page.EvaluateAsync($"() => {{ const s = JSON.parse(localStorage.getItem('muxui.layout')); ({damage})(s); window.__damaged = JSON.stringify(s); addEventListener('pagehide', () => localStorage.setItem('muxui.layout', window.__damaged)); }}");
+        await ui.Open();
+        await Expect(ui.Box).ToBeVisibleAsync();
+        Assert.True((await ui.Box.BoundingBoxAsync())!.Width > 100);
+    });
+
+    [BrowserFact]
+    public Task ReadingASoundLayout_ChangesNothing() => Run(async ui =>
+    {
+        var vectors = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "layout-vectors.json"));
+        var result = await ui.Page.EvaluateAsync<string>("""
+            async (text) => {
+              const L = await import(document.querySelector('script[type=module]').src.replace('main.js', 'core/layout.js'));
+              const plain = (v) => Array.isArray(v) ? v.map(plain) : v && typeof v === 'object'
+                ? Object.fromEntries(Object.entries(v).filter(([, x]) => x != null).sort().map(([k, x]) => [k, plain(x)])) : v;
+              let steps = 0;
+              for (const run of JSON.parse(text)) for (const { op, state } of run) {
+                const a = JSON.stringify(plain(L.read(state))), b = JSON.stringify(plain(state));
+                if (a !== b) return `step ${steps} ${op}: ${b} became ${a}`;
+                steps++;
+              }
+              return steps >= 900 ? 'same' : 'only ' + steps;
+            }
+            """, vectors);
+        Assert.Equal("same", result);
+    });
 }
