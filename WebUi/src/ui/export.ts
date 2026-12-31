@@ -26,6 +26,7 @@ export function toMarkdown(title: string, parts: any[]): string {
 const STYLE = 'body{margin:0 auto;max-width:46rem;padding:2rem 1rem;font:16px/1.6 Georgia,serif;color:#1d1c1a;background:#fbfaf7}'
   + 'h2{font:600 .8rem/1.6 system-ui,sans-serif;text-transform:uppercase;letter-spacing:.06em;color:#6b675f;margin:2rem 0 .5rem;border-top:1px solid #ddd8ce;padding-top:1rem}'
   + '.you{white-space:pre-wrap;overflow-wrap:anywhere}.tool,pre,code{font:.85rem/1.5 ui-monospace,monospace}.tool{color:#6b675f}'
+  + '.code-head{font:600 .72rem/1.6 system-ui,sans-serif;color:#6b675f;margin-bottom:-.6rem}'
   + 'pre{overflow:auto;background:#f1eee7;padding:.7rem;border-radius:6px}table{border-collapse:collapse}td,th{border:1px solid #ddd8ce;padding:.25rem .6rem}'
   + 'blockquote{margin:0;padding-left:1rem;border-left:3px solid #ddd8ce}@media(prefers-color-scheme:dark){body{color:#e8e4dc;background:#171614}pre{background:#232120}}';
 

@@ -162,10 +162,12 @@ function view(n: Node) {
 function SignIn({ n }: { n: Node }) {
   const [value, set] = useState(''), [keep, setKeep] = useState(peerKept(n.url));
   peersChanged.value;
-  const state = statuses.value[n.id], held = !!peerToken(n.url);
+  const state = statuses.value[n.id], held = !!peerToken(n.url), box = useRef<any>(null);
+  // In a low tile the form would sit below the fold.
+  useEffect(() => { if (state === 'needs sign-in') box.current?.scrollIntoView({ block: 'nearest' }); }, [state]);
   if (n.url === location.host || (state !== 'needs sign-in' && !held)) return null;
   const use = (e: any) => { e.preventDefault(); if (!value.trim()) return; setPeerToken(n.url, value.trim(), keep); set(''); statuses.value = { ...statuses.peek(), [n.id]: 'unknown' }; void probe(n); };
-  return html`<form class="g-signin" onSubmit=${use}>
+  return html`<form class="g-signin" ref=${box} onSubmit=${use}>
     ${state === 'needs sign-in' && html`<p class="set-hint" role="alert">${held ? 'It did not accept the token. Enter it again.' : 'It runs, but asks for sign-in. Enter its access token.'} The token is sent to ${n.url} only.</p>`}
     ${state === 'needs sign-in' && html`<div class="row"><input class="field grow" type="password" autocomplete="off" aria-label=${'Access token of ' + n.label} placeholder="Access token" value=${value} onInput=${(e: any) => set(e.target.value)}/><button class="btn main">Sign in</button></div>
       <label class="g-keep"><input type="checkbox" checked=${keep} onChange=${(e: any) => setKeep(e.target.checked)}/> Keep it in this browser (otherwise until the tab closes)</label>`}
