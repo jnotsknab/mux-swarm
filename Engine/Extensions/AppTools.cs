@@ -41,24 +41,59 @@ internal static class AppTools
         if (!string.IsNullOrWhiteSpace(arguments))
             try { using var doc = JsonDocument.Parse(arguments); args = doc.RootElement.Clone(); }
             catch (JsonException ex) { return "FAILED: arguments is not JSON: " + ex.Message; }
-        return ServeThreads.IsChild ? await ExtensionLink.UseAsync(app, tool, args, cancellationToken) : await UseHere(app, tool, args, cancellationToken);
+        var open = ServeThreads.IsChild ? await ExtensionLink.ToolsAsync(app, cancellationToken) : OpenTools(app);
+        if (open is null) return "FAILED: the main process did not answer";
+        var allowed = open.Tools.Select(row => (row.Extension, row.Spec, Tool: Bind(row))).Where(t => Allowed(t.Tool, open.Apps.Contains(t.Extension))).ToList();
+        var mine = allowed.Where(t => t.Extension == app).ToList();
+        if (mine.Count == 0)
+            return $"FAILED: {app} is not open, has no tools, or is not available to you.{open.Note} Open apps with tools: "
+                + string.Join(", ", allowed.Select(t => t.Extension).Distinct().DefaultIfEmpty("none")) + ".";
+        var chosen = mine.FirstOrDefault(t => t.Spec.Name == tool);
+        if (chosen.Tool is null)
+            return string.Join("\n", mine.Select(t => $"{t.Spec.Name}: {t.Spec.Description} Arguments: {(t.Spec.Parameters.ValueKind == JsonValueKind.Object ? t.Spec.Parameters.GetRawText() : "{}")}"));
+        // Under its own name and through the same gates as a direct call, in the process where this agent runs.
+        var values = args.ValueKind == JsonValueKind.Object ? args.EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value) : [];
+        var context = new FunctionInvocationContext { Function = chosen.Tool, Arguments = new AIFunctionArguments(values) };
+        return (await ToolInterceptor.InvokeAsync(context, cancellationToken))?.ToString() ?? "";
     }
 
-    /// <summary>Run a tool of <paramref name="app"/>, or describe its tools.</summary>
-    internal static async Task<string> UseHere(string app, string? tool, JsonElement args, CancellationToken ct)
+    /// <summary>A tool of a running extension.</summary>
+    internal sealed record Row(string Extension, ExtensionToolSpec Spec);
+
+    /// <summary>Every tool that runs in this process, which extensions are mini apps, and what to say when <c>app</c> has none.</summary>
+    internal sealed record OpenSet(List<Row> Tools, HashSet<string> Apps, string Note);
+
+    internal static OpenSet OpenTools(string app)
     {
-        var tools = ExtensionRegistry.Loaded.Extensions.FirstOrDefault(e => e.Name == app)?.Tools ?? [];
-        if (ExtensionHost.Running.FirstOrDefault(p => p.Name == app && p.IsRunning) is not { } process || tools.Count == 0)
-            return $"FAILED: {app} is not open or has no tools.{(ExtensionHub.Find(app) is { Errors.Count: > 0 } row ? " " + string.Join("; ", row.Errors) + "." : "")} Open apps with tools: "
-                + string.Join(", ", ExtensionRegistry.Loaded.Extensions.Where(e => e.Tools.Count > 0 && ExtensionHost.Running.Any(p => p.Name == e.Name && p.IsRunning)).Select(e => e.Name).DefaultIfEmpty("none")) + "." + ExtensionHub.Known();
-        if (tools.FirstOrDefault(t => t.Name == tool) is not { } spec)
-            return string.Join("\n", tools.Select(t => $"{t.Name}: {t.Description} Arguments: {(t.Parameters.ValueKind == JsonValueKind.Object ? t.Parameters.GetRawText() : "{}")}"));
-        var reply = await process.RequestAsync("tool/call", new { name = spec.Name, arguments = args.ValueKind == JsonValueKind.Object ? args : JsonSerializer.SerializeToElement(new { }) },
-            TimeSpan.FromSeconds(spec.TimeoutSeconds ?? ExtensionRegistry.DefaultToolTimeoutSeconds), ct);
-        if (reply.ValueKind != JsonValueKind.Object) return "FAILED: no answer" + (process.LastOutput is { Length: > 0 } said ? ". Last output: " + said : "");
-        if (reply.TryGetProperty("error", out var error)) return "FAILED: " + (error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message", out var m) ? m.ToString() : error.ToString());
-        return reply.TryGetProperty("result", out var result) && result.ValueKind == JsonValueKind.Object && result.TryGetProperty("content", out var content)
-            ? content.ValueKind == JsonValueKind.String ? content.GetString()! : content.GetRawText() : "FAILED: the answer has no content";
+        var loaded = ExtensionRegistry.Loaded.Extensions.Where(e => ExtensionHost.Running.Any(p => p.Name == e.Name && p.IsRunning)).ToList();
+        var errors = ExtensionHub.Find(app) is { Errors.Count: > 0 } row ? " " + string.Join("; ", row.Errors) + "." : "";
+        return new([.. loaded.SelectMany(e => e.Tools.Select(t => new Row(e.Name, t)))],
+            [.. loaded.Where(e => ExtensionHub.IsApp(e.Name, e.Dir)).Select(e => e.Name)], errors + ExtensionHub.Known());
+    }
+
+    private static ExtensionTool Bind(Row row)
+    {
+        var process = ExtensionHost.Running.FirstOrDefault(p => p.Name == row.Extension && p.IsRunning);
+        if (process is null)                                    // a thread: opened in the main process after this one started
+        {
+            process = ExtensionProcess.Remote(row.Extension);
+            process.Scope = ExtensionHost.ScopeOf(row.Extension, ExtensionHub.Config().Extensions.Agents);
+        }
+        return new ExtensionTool(process, row.Spec);
+    }
+
+    /// <summary>What a direct call would need: the agent is in the extension's scope, and has the tool by its own settings
+    /// or by the manifest. Listing <c>Apps</c> stands for the mini apps, which have no entry there.</summary>
+    private static bool Allowed(ExtensionTool tool, bool app)
+    {
+        var agent = State.HookWorker.Caller().Agent;
+        if (ExtensionTool.InScopeFor([tool], agent).Count == 0) return false;
+        if (app || ExtensionTool.IsGranted(tool, agent)) return true;
+        if (agent is null || App.SwarmConfig is not { } swarm) return false;
+        bool Has(string? name, List<string> servers, List<string> patterns) =>
+            string.Equals(name, agent, StringComparison.OrdinalIgnoreCase) && Common.ApplyToolFilter([tool], servers, patterns, agentName: agent).Count > 0;
+        return (swarm.SingleAgent is { } single && Has(single.Name, single.McpServers, single.ToolPatterns))
+            || swarm.Agents.Any(a => Has(a.Name, a.McpServers, a.ToolPatterns));
     }
 
     private static string Layout([Description("JSON array of operations; omit to read")] string? ops = null)

@@ -111,7 +111,7 @@ export function BrowserPanel() {
   const nav = (icon: string, title: string, fn: () => void) => html`<button type="button" class="ib" title=${title} aria-label=${title} onClick=${fn}><${Icon} name=${icon}/></button>`;
   return html`<div class="bv" data-mux="browser">
     <div class="bv-tabs" role="tablist">${tabs.map((t) => html`<span key=${t.id} class="bv-tab" data-active=${t.id === active}>
-        <button type="button" role="tab" aria-selected=${t.id === active} title=${t.url} onClick=${() => send({ op: 'activate', id: t.id })}>${t.title || t.url || 'New tab'}</button>
+        <button type="button" role="tab" aria-selected=${t.id === active} title=${t.url} onClick=${() => send({ op: 'activate', id: t.id })}><span class="marked ell">${t.title || t.url || 'New tab'}</span></button>
         <button type="button" class="bv-x" title="Close tab" aria-label=${'Close ' + (t.title || 'tab')} onClick=${() => send({ op: 'close', id: t.id })}><${Icon} name="x" size=${14}/></button></span>`)}
       <button type="button" class="ib" title="New tab" aria-label="New tab" onClick=${() => { send({ op: 'open', url: '' }); setTimeout(() => address.current?.select(), 50); }}><${Icon} name="plus" size=${14}/></button></div>
     <form class="bv-bar" onSubmit=${go}>

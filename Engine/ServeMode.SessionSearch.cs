@@ -41,7 +41,7 @@ public static partial class ServeMode
             {
                 if (Snippet(File.ReadAllBytes(file.FullName), words) is { } snippet) items.Add((dir.Name, snippet));
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { /* unreadable: not a hit */ }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { /* unreadable or damaged: not a hit */ }
         }
         return (items, true);
     }

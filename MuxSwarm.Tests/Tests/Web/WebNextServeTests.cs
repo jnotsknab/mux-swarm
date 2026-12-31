@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace MuxSwarm.Tests.Tests.Web;
 
-/// <summary>What serve sends for the new web UI, and that nothing else changes.</summary>
+/// <summary>What serve sends for the web UI, and how the classic page is still reached.</summary>
 [Collection("ConsoleState")]
 public sealed class WebNextServeTests
 {
@@ -13,11 +13,12 @@ public sealed class WebNextServeTests
         r.Headers.TryGetValues(name, out var v) || r.Content.Headers.TryGetValues(name, out v) ? string.Join(",", v) : "";
 
     [Theory]
-    [InlineData("/")]
-    [InlineData("/index.html")]
     [InlineData("/?ui=classic")]
+    [InlineData("/index.html?ui=classic")]
+    [InlineData("/?ui=classic&host=tauri-win")]
+    [InlineData("/?thread=0a1b")]           // how the classic page opens its threads
     [InlineData("/anything?ui=next")]
-    public async Task OtherRequests_StillGetTheClassicPage_ByteForByte_WithoutAPolicy(string path)
+    public async Task TheClassicPage_IsStillServed_ByteForByte_WithoutAPolicy(string path)
     {
         await using var serve = await WebNextServe.StartAsync();
 
@@ -28,6 +29,11 @@ public sealed class WebNextServeTests
     }
 
     [Theory]
+    [InlineData("/")]
+    [InlineData("/index.html")]
+    [InlineData("/?host=tauri-win")]        // the desktop shell
+    [InlineData("/?token=abc")]
+    [InlineData("/?safe=1")]
     [InlineData("/?ui=next")]
     [InlineData("/index.html?ui=next")]
     public async Task NextPage_CarriesAPolicy_ThatAllowsOnlyItsOwnScripts_AndItsOneInlineOne(string path)
@@ -117,7 +123,21 @@ public sealed class WebNextServeTests
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.Contains("The new web UI is not built", page);
-        Assert.Contains("<a href=\"/\">", page);
+        Assert.Contains("<a href=\"/?ui=classic\">", page);
+    }
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/index.html")]
+    [InlineData("/?host=webkitgtk-linux")]
+    public async Task WithoutTheBuiltFiles_TheDefaultIsTheClassicPage(string path)
+    {
+        await using var serve = await WebNextServe.StartAsync(root: Path.Combine(Path.GetTempPath(), "mux-no-web-ui"));
+
+        var response = await serve.Http.GetAsync(path);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(File.ReadAllBytes(Path.Combine(FakeServe.WebRoot, "index.html")), await response.Content.ReadAsByteArrayAsync());
     }
 
     [Fact]

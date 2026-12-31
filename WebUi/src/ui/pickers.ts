@@ -4,7 +4,7 @@ import { html, signal, useEffect, useState } from 'mux';
 import { Icon } from './icons.js';
 import { Popover, Menu, ask } from './pop.js';
 import { api } from '../api.js';
-import { send, agents, status, toast } from '../app.js';
+import { send, asking, agents, status, toast } from '../app.js';
 import { opt, type Session } from '../session.js';
 import { setPref } from '../prefs.js';
 
@@ -48,6 +48,7 @@ export async function sure(title: string, text: string): Promise<boolean> {
 }
 /** End the open session, if any. True when serve is back at its main menu. */
 export async function leave(session: Session): Promise<boolean> {
+  if (asking(session)) return false;
   if (await atMenu(session)) return true;
   session.sendQuietly('/qc');
   return until(session, (s) => s.mode === 'interactive');

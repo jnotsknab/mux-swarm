@@ -36,7 +36,8 @@ function short(t: string): string {
 /** The latest line of a reply as plain words, for the sidebar: no list signs, table rows or code. */
 const gist = (buf: string) => {
   const lines = buf.replace(/```[^]*?(```|$)/g, '').split('\n').map((l) => l.trim()).filter((l) => /[a-z0-9]{2}/i.test(l.replace(/^([-*+]|\d+[.)]?)(\s+|$)/, '')) && !/^[|>]/.test(l));
-  return (lines.reverse().find((l) => !/^([-*+]|\d+[.)])\s/.test(l)) || lines[0] || '').replace(/^([-*+]|\d+[.)])\s+|^#+\s*|\*\*|`/g, '').slice(0, 160);
+  return (lines.reverse().find((l) => !/^([-*+]|\d+[.)])\s/.test(l)) || lines[0] || '').replace(/^([-*+]|\d+[.)])\s+|^#+\s*|`/g, '')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/(\*{1,3}|~~)(?=\S)(.*?\S)\1/g, '$2').replace(/(^|[^\w])_{1,2}(?=\S)([^_]*[^_\s])_{1,2}(?!\w)/g, '$1$2').replace(/\*\*/g, '').slice(0, 160);
 };
 const plain = (s: string) => String(s || '').replace(/\[\/?[a-z0-9 #_]*\]/gi, '');
 /** Serve's own start-up lines: true on a terminal, noise at the top of every conversation here. */
@@ -50,6 +51,8 @@ export class Session {
   working = signal(false);
   status = signal('');
   ask = signal<Item | null>(null);
+  /** When a question was last answered here. */
+  answeredAt = 0;
   conn = signal('connecting');
   title = signal('');
   agent = signal('');
@@ -57,6 +60,8 @@ export class Session {
   since = signal(Date.now());
   failed = signal(false);
   unread = signal(false);
+  /** A turn ended while its thread was on screen, and nothing was sent since: its face says "done". */
+  finished = signal(false);
   draft = signal('');
   log = signal<Entry[]>([]);
   /** Warnings and errors that arrived since the Log panel was last open. */
@@ -87,6 +92,8 @@ export class Session {
   /** True from a command the user sent until the next prompt: what comes is its answer and always shows. */
   private reply = false;
   private turnAt = 0;
+  /** The running turn was stopped by hand: it did not finish. */
+  private halted = false;
   private roster: Item | null = null;
   private rows = new Map<string, SubRow>();
   /** Lines the page sent on its own; their echo is not shown. */
@@ -210,7 +217,7 @@ export class Session {
     this.list = []; this.cur = null; this.calls = new Map(); this.dirty = true; this.historyFor = [];
     this.lines = []; this.logged = true; this.reply = false; this.turnAt = 0; this.roster = null; this.rows = new Map(); this.quiet.clear();
     this.ask.value = null; this.working.value = false; this.status.value = ''; this.title.value = ''; this.compacting.value = false;
-    this.now.value = ''; this.failed.value = false; this.decl.value = {}; this.subs.value = []; this.resumed.value = ''; this.saved.value = '';
+    this.now.value = ''; this.failed.value = false; this.finished.value = false; this.decl.value = {}; this.subs.value = []; this.resumed.value = ''; this.saved.value = '';
   }
   private line(text: string) {
     this.now.value = text;
@@ -248,7 +255,7 @@ export class Session {
       case 'banner': this.reply = false; return;
       case 'agent_turn_start':
         if (this.rows.has(ev.agent)) return this.update(ev.agent, 'running', 'working');
-        this.endText(); this.working.value = true; this.failed.value = false; this.since.value = Date.now(); this.reply = false;
+        this.endText(); this.working.value = true; this.failed.value = false; this.finished.value = false; this.since.value = Date.now(); this.reply = false;
         this.turnAt = this.replaying ? 0 : Date.now();
         this.agent.value = this.info.peek().agent || this.agent.peek() || ev.agent || '';
         this.add({ kind: 'turn', agent: ev.agent || 'Agent', at: ev.timestamp ? new Date(ev.timestamp) : this.replaying ? null : new Date() });
@@ -353,7 +360,7 @@ export class Session {
         return;
       case 'confirm_request': case 'select_request': case 'multiselect_request': case 'input_request': {
         this.endText();
-        const it = this.add({ kind: 'ask', ev, answer: signal(null) });
+        const it = this.add({ kind: 'ask', ev, answer: signal(null), sent: signal(false) });
         this.ask.value = it;
         this.working.value = false;
         this.line(plain(ev.prompt || 'Needs an answer').split('\n')[0]);
@@ -364,6 +371,8 @@ export class Session {
         // A question asked at the idle prompt closes when the next prompt opens.
         if (this.ask.value) { this.ask.value.answer.value = '(closed)'; this.ask.value = null; }
         if (this.working.value && !this.visible && !this.replaying) this.unread.value = true;
+        if (this.working.value && !this.replaying && !this.failed.value && !this.halted) this.finished.value = true;
+        this.halted = false;
         this.working.value = false; this.status.value = ''; this.subs.value = []; this.reply = false;
         if (this.compacting.peek()) this.compacted(null);
         for (const r of this.rows.values()) if (r.state !== 'done') { r.state = 'done'; r.label = 'ended'; if (this.roster) this.changed.add(this.roster); }
@@ -377,7 +386,7 @@ export class Session {
         this.write(level, text);
         if (ev.type === 'error') { this.failed.value = true; this.line(text); }
         if (ev.muted || /^\[Daemon(:[^\]]+)?\]/.test(text.trim())) return;
-        if (/Cancelled by client|Turn cancelled by user/.test(text)) return this.note('stopped', 'info', 'Stopped.');
+        if (/Cancelled by client|Turn cancelled by user/.test(text)) { this.halted = true; return this.note('stopped', 'info', 'Stopped.'); }
         if (/^Undid last exchange/.test(text)) this.undone();
         // The compaction card says what these lines say.
         if (ev.type !== 'error' && (this.compacting.peek() || /^\W*(Compact|Pre-compaction)/i.test(text))) return this.note('compact', ev.type, text);
@@ -495,7 +504,7 @@ export class Session {
     if (!text || text === '__CANCEL__') return;
     if (this.quiet.delete(text.toLowerCase())) { if (/^\/(qc|exit)$/i.test(text)) { this.mode.value = ''; this.title.value = ''; this.resumed.value = ''; this.saved.value = ''; } return; }
     const ask = this.ask.value;
-    if (ask) { ask.answer.value = text; this.ask.value = null; this.working.value = true; return; }
+    if (ask) { if (!this.replaying) this.answeredAt = Date.now(); ask.answer.value = text; this.ask.value = null; this.working.value = true; return; }
     // A new message starts a new batch of delegations.
     this.roster = null; this.rows = new Map(); this.subs.value = [];
     // A steering message lands after the text being written, which goes on in its own place.
@@ -518,7 +527,7 @@ export class Session {
     this.reply = false;
     this.add({ kind: 'user', text, steer: !!ev.steer, at: ev.timestamp ? Date.parse(ev.timestamp) : this.replaying ? 0 : Date.now() });
     if (!this.title.value) this.title.value = text.replace(/\[file:[^\]]*\]\s*/g, '').split('\n')[0].slice(0, 300);
-    this.failed.value = false;
+    this.failed.value = false; this.finished.value = false;
     if (!ev.steer) { this.working.value = true; this.line('Starting'); }
   }
 

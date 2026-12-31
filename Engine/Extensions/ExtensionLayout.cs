@@ -48,6 +48,9 @@ internal static class ExtensionLayout
         {
             var name = op.ValueKind == JsonValueKind.Object && op.TryGetProperty("op", out var o) && o.ValueKind == JsonValueKind.String
                 ? o.GetString() : null;
+            if (name is "open" or "close" or "focus" or "max" or "float" or "move" or "dock" or "send"
+                && !(op.TryGetProperty("panel", out var p) && p.ValueKind == JsonValueKind.String && p.GetString()!.Length > 0))
+                return $"'{name}' needs 'panel', the id of a panel";
             if (name is null || !Ops.Contains(name)) return $"unknown op '{name}' (use {string.Join(", ", Ops)})";
         }
         ExtensionHub.Emit(new { type = "ext_layout", source, ops = ops.Clone() });

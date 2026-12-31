@@ -4,12 +4,13 @@ import { html, signal, useLayoutEffect, useRef, useState } from 'mux';
 import { Icon } from './icons.js';
 import { register, Part, Safe } from './parts.js';
 import { panels, type Panel } from './panels.js';
-import { SidebarPanel, collapsed, sidebarHooks } from './sidebar.js';
+import { SidebarPanel, collapsed, sidebarHooks, stateOf } from './sidebar.js';
+import { ThreadFace } from './faces.js';
 import { DeclView } from './decl.js';
 import { ExtPanel, exts, layoutHook } from './ext.js';
 import { api } from '../api.js';
-import { empty, ops, read, rects, go, leaves, panelsOf, floatOf, dockOf, clone, SIDES, DOCK_MIN, type Layout, type Side } from '../core/layout.js';
-import { cur, stored } from '../app.js';
+import { empty, ops, read, readSpace, rects, go, leaves, panelsOf, floatOf, dockOf, clone, SIDES, DOCK_MIN, type Layout, type Side } from '../core/layout.js';
+import { cur, current, stored } from '../app.js';
 
 const GAP = 8, HEAD = 34, RAIL = 52;
 export const box = signal({ w: 0, h: 0 });
@@ -26,8 +27,7 @@ export function startLayout(): Layout {
 }
 const saved = stored<any>('layout', null);
 function restore(): Layout {
-  try { const s = read(saved.peek()); if (s && s.ws.every((w) => w.root === null || leaves(w.root).length >= 0)) return s; } catch { /* a broken saved layout: start fresh */ }
-  return startLayout();
+  try { return read(saved.peek()) || startLayout(); } catch { return startLayout(); }
 }
 export const lay = signal<Layout>(location.search.includes('safe=1') ? startLayout() : restore());
 lay.subscribe((s) => { saved.value = s; });
@@ -83,6 +83,7 @@ function roomFor(s: Layout, id: string): Layout {
   return ops.move(beside, id, into.leaf.id, 'center');
 }
 export function openPanel(id: string) {
+  if (typeof id !== 'string' || !id) return;
   lay.value = roomFor(lay.value, id);
   const side = dockOf(lay.value, id);
   if (side) { if (id === 'sessions') collapsed.value = false; if (isPhone()) drawer.value = side; }
@@ -163,13 +164,24 @@ const DO: Record<string, (s: Layout, o: any) => Layout> = {
   },
   dock: (s, o) => ops.dock(s, o.panel, o.side), toggleDock: (s, o) => ops.toggleDock(s, o.side, o.open), dockSize: (s, o) => ops.dockSize(s, o.side, o.size),
   workspace: (s, o) => ops.workspace(s, o.n), send: (s, o) => ops.send(s, o.panel, o.n), arrange: (s, o) => ops.arrange(s, o.preset),
-  apply: (s, o) => (o.layout ? read(o.layout) || s : ops.apply(s, o.space)),
+  apply: (s, o) => {
+    const layout = o.layout ? read(o.layout) : null, space = o.layout ? null : readSpace(o.space);
+    if (!layout && !space) throw new Error('not a layout');
+    return layout || ops.apply(s, space);
+  },
 };
+/** These work on a tile, a dock or the workspace; every other one needs the name of a panel. */
+const NO_PANEL = ['swap', 'toggleDock', 'dockSize', 'workspace', 'arrange', 'apply'];
 layoutHook.read = () => lay.peek();
 layoutHook.apply = (list) => {
   let s = lay.peek();
   // One bad operation must not lose the others or leave a broken layout behind.
-  for (const o of list) try { const n = DO[o.op]?.(s, o); if (n && read(n)) s = n; } catch (e) { console.warn('layout', o, e); }
+  for (const o of list) try {
+    if (!NO_PANEL.includes(o.op) && !(o.op === 'resize' && o.path) && (typeof o.panel !== 'string' || !o.panel)) throw new Error('panel must be the name of a panel');
+    if ((o.op === 'resize' || o.op === 'dockSize') && !Number.isFinite(o.path ? o.delta : o.size)) throw new Error('the size must be a number');
+    const n = DO[o.op]?.(s, o);
+    s = (n && read(n)) || s;
+  } catch (e) { console.warn('layout', o, e); }
   lay.value = s;
 };
 let saving: any;
@@ -274,7 +286,7 @@ function Frame({ tabs, active, rect, z, focused, floating, maxed, dock }: any) {
   return html`<div class=${'frame' + (focused ? ' focused' : '') + (closing.value.has(active) && tabs.length === 1 ? ' leaving' : '')} style=${px(rect) + `z-index:${z}`}>
     <div class="bar" onPointerDown=${(e: any) => { if (e.target === e.currentTarget) startDrag(e, active); }} onDblClick=${(e: any) => { if (e.target === e.currentTarget && !dock) act('max', active); }}>
       <div class="tabs" role="tablist">${tabs.map((id: string) => { const t = titleOf(id); return html`<button key=${id} role="tab" class="tab" data-tab=${id} aria-selected=${id === active} tabindex=${id === active ? 0 : -1}
-        onPointerDown=${(e: any) => startDrag(e, id)} onKeyDown=${(e: any) => tabKey(e, id)} onAuxClick=${(e: any) => e.button === 1 && closePanel(id)}><${Icon} name=${t.icon} size=${14}/><span>${t.title}</span></button>`; })}</div>
+        onPointerDown=${(e: any) => startDrag(e, id)} onKeyDown=${(e: any) => tabKey(e, id)} onAuxClick=${(e: any) => e.button === 1 && closePanel(id)}>${id === 'chat' ? html`<${ThreadFace} id=${current.value} state=${stateOf(cur())} size=${18} label=""/>` : html`<${Icon} name=${t.icon} size=${14}/>`}<span class="marked">${t.title}</span></button>`; })}</div>
       <div class="acts">
         ${dock ? html`<button class="ib" title="Move to a tile" aria-label="Move to a tile" onClick=${() => { const l = leaves(ws().root); act('move', active, l.length ? l[l.length - 1].id : null, 'right'); }}><${Icon} name="layout" size=${14}/></button>`
           : html`<button class="ib" title="Dock to the right" aria-label="Dock to the right" onClick=${() => act('dock', active, 'right')}><${Icon} name="dock" size=${14}/></button>
@@ -342,7 +354,7 @@ function StockShell() {
     ${d?.panel && html`<div class="ghost" style=${`transform:translate(${d.x + 12}px,${d.y + 12}px)`}><${Icon} name=${titleOf(d.panel).icon} size=${14}/> ${titleOf(d.panel).title}<small>${d.drop ? (d.drop.dock ? 'dock ' + d.drop.dock : d.drop.side === 'center' ? 'add as a tab' : 'split ' + d.drop.side) : ''}</small></div>`}
     ${box.value.w > 0 && !open.length && html`<div class="blank center" style=${px(area) + 'position:absolute'}><p>Workspace ${s.cur + 1} is empty.</p><div class="row wrap">${catalog().filter((c) => c.id !== 'sessions').slice(0, 4).map((c) => html`<button class="btn" key=${c.id} onClick=${() => openPanel(c.id)}><${Icon} name=${c.icon} size=${14}/> ${c.title}</button>`)}</div></div>`}
   </main>
-  ${small && open.length > 1 && html`<nav class="phone-tabs" role="tablist" aria-label="Open panels">${open.map((id) => { const t = titleOf(id); return html`<button key=${id} role="tab" aria-selected=${at[id] !== undefined} onClick=${() => act('focus', id)}><${Icon} name=${t.icon}/><span>${t.title}</span></button>`; })}</nav>`}`;
+  ${small && open.length > 1 && html`<nav class="phone-tabs" role="tablist" aria-label="Open panels">${open.map((id) => { const t = titleOf(id); return html`<button key=${id} role="tab" aria-selected=${at[id] !== undefined} onClick=${() => act('focus', id)}><${Icon} name=${t.icon}/><span class="marked">${t.title}</span></button>`; })}</nav>`}`;
 }
 const Shell = register('shell', StockShell);
 export const Workspace = () => html`<${Shell}/>`;

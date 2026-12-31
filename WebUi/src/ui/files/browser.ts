@@ -102,8 +102,8 @@ export function Files() {
         onPointerMove=${(ev: any) => { if (press.current && Math.hypot(ev.clientX - press.current.x, ev.clientY - press.current.y) > 8) stop(); }}>
         <${Icon} name=${e.isDir ? 'folder' : 'file'} size=${14}/><span class="f-name"><span>${a}</span><span>${b}</span></span>${where != null && html`<small class="f-where">${where}</small>`}<small>${e.isDir ? '' : size(e.size || 0)}</small></button>
       <span class="f-acts">${!e.isDir && html`<button class="ib" title="Open in editor" aria-label=${'Open ' + e.name + ' in the editor'} onClick=${() => act(e, 'edit')}><${Icon} name="edit" size=${14}/></button>
-        <button class="ib" title="Preview" aria-label=${'Preview ' + e.name} onClick=${() => act(e, 'view')}><${Icon} name="search" size=${14}/></button>`}
-        <button class="ib" title="More" aria-label=${'More for ' + e.name} onClick=${(ev: any) => { const r = ev.currentTarget.getBoundingClientRect(); setMenu({ e, x: r.left, y: r.bottom + 4 }); }}><${Icon} name="chevron" size=${14}/></button></span></li>`;
+        <button class="ib" title="Preview" aria-label=${'Preview ' + e.name} onClick=${() => act(e, 'view')}><${Icon} name="eye" size=${14}/></button>`}
+        <button class="ib" title="More" aria-label=${'More for ' + e.name} onClick=${(ev: any) => { const r = ev.currentTarget.getBoundingClientRect(); setMenu({ e, x: r.left, y: r.bottom + 4 }); }}><${Icon} name="more" size=${14}/></button></span></li>`;
   };
   const parts = path.split('/').filter(Boolean);
   const items: Entry[] = d?.items || [];
@@ -122,7 +122,7 @@ export function Files() {
     <ul class="f-list">${results ? results.map((e) => row(e, e.path.split('/').slice(0, -1).join('/')))
       : !d ? html`<li class="muted pad">Loading…</li>` : d.error ? html`<li class="pad note error">${d.error}</li>` : items.length ? items.map((e) => row(e)) : html`<li class="muted pad">Empty. Drop files here to upload them.</li>`}</ul>
     ${menu && html`<div popover="auto" ref=${pop} class="menu f-menu" onToggle=${(e: any) => { if (e.newState === 'closed') setMenu(null); }}><ul class="plain">
-      ${(menu.e.isDir ? [['open', 'folder', 'Open folder'], ['mention', 'send', 'Mention'], ['copy', 'copy', 'Copy path'], ['rename', 'edit', 'Rename'], ['delete', 'trash', 'Delete']]
-        : [['edit', 'edit', 'Open in editor'], ['view', 'search', 'Preview'], ['download', 'download', 'Download'], ['mention', 'send', 'Mention'], ['copy', 'copy', 'Copy path'], ['rename', 'edit', 'Rename'], ['delete', 'trash', 'Delete']])
+      ${(menu.e.isDir ? [['open', 'folder', 'Open folder'], ['mention', 'mention', 'Mention'], ['copy', 'copy', 'Copy path'], ['rename', 'edit', 'Rename'], ['delete', 'trash', 'Delete']]
+        : [['edit', 'edit', 'Open in editor'], ['view', 'eye', 'Preview'], ['download', 'download', 'Download'], ['mention', 'mention', 'Mention'], ['copy', 'copy', 'Copy path'], ['rename', 'edit', 'Rename'], ['delete', 'trash', 'Delete']])
         .map(([how, icon, label]: any) => html`<li key=${how}><button onClick=${() => act(menu.e, how)}><${Icon} name=${icon} size=${14}/><span>${label}</span></button></li>`)}</ul></div>`}</div>`;
 }

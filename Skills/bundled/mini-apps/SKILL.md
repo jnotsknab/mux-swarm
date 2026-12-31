@@ -38,18 +38,21 @@ export default { component: View };
 ```
 
 - `mux` exports: html, Fragment, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useReducer, signal, computed, effect,
-  useSignal, useComputed, useStored(host, key, initial), useEvent(host, type, fn), Icon, Markdown.
+  useSignal, useComputed, useStored(host, key, initial), useEvent(host, type, fn), Icon, Markdown, ThreadFace (`<${ThreadFace} id=${threadId} state="working"/>`).
 - `html` is htm syntax: `<${Child} prop=${x}/>`, `onClick=${fn}`, `class=`, lists with `key=${id}`. Values are inserted as text, so they are safe.
 - `host`: `state.get/set` (browser storage, about 5 MB for the whole page; `set` returns false when it did not fit), `toast(text)`,
   `call(method, params, { timeoutMs })` (to main.py, 30 s unless you say more), `connect(fn)` (pictures and high rates), `dataUrl(path)`, `send(line)` (as if typed in the chat), `open(panel)`,
   `compose(text)`, `layout.read()` / `layout.apply(ops)`.
 - Slots: `panel`, `tool.card` (with `"match": ["tool_name"]`; props tool, args, result, Stock), `composer.actions`, `composer.above`, `header.actions`.
 - Icons: chat layout puzzle code gauge book list plus x check max float search sun send stop chevron file edit play pause terminal refresh trash
-  pin alert bookmark columns activity grid split note.
+  pin alert bookmark columns activity grid split note settings panels slash output wrench graph mention eye launch follow.
 - Styling: classes `pad scroll row wrap grow btn main quiet field chip muted`, and the tokens `--text --muted --accent --on-accent --bg --card
   --input --border --edge --tint --green --amber --red --blue --radius --t2 --out --mono --small`. Never hard-code colours: the app must work in
   light and dark. Prefix your own classes with the app name and put them in `@layer ext { }`. The root element is `<div class="pad scroll">`
   unless the app fills its panel.
+- Selected or active items: `aria-current="true"` on the row and class `marked` on the element around its words (`<button aria-current=${on}><span class="marked">${name}</span></button>`).
+  The page prints those words in reverse on a pointed plate; keep icons and badges outside `marked`. Never a coloured bar on the left (no thick or coloured `border-left`, no `inset 3px 0 0` shadow, no
+  `::before` strip), not for notices or quotes either: outline a notice with `1px solid var(--amber)`. A selection must not move or resize anything.
 - A panel can be 300 to 1400 px wide: use flex wrap or grid auto-fill.
 - The page blocks scripts and data from other sites: ship libraries, fonts and data as files under `web/`
   (load them with `new URL('./file', import.meta.url)`). Anything from the internet goes through main.py.

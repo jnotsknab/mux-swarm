@@ -923,7 +923,7 @@ public static class Common
         try
         {
             var json = JsonSerializer.Serialize(config, CfgSerialOpts);
-            File.WriteAllText(PlatformContext.ConfigPath, json);
+            ConfigFile.Write(PlatformContext.ConfigPath, json);
         }
         catch (Exception ex)
         {

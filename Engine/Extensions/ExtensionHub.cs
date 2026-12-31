@@ -17,7 +17,7 @@ internal static partial class ExtensionHub
     internal static readonly object Gate = new();
 
     /// <summary>Sends an event to every connected page (not replayed to later ones).</summary>
-    internal static Action<object> Emit = ServeMode.EmitTransient;
+    internal static Action<object> Emit = e => ServeMode.EmitTransient(e);
 
     /// <summary>Connected pages; 0 means nothing can confirm a render.</summary>
     internal static Func<int> Pages = () => ServeMode.PageCount;

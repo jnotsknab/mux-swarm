@@ -101,8 +101,10 @@ def test_confirm_buttons():
     out = s.on_event({"type": "confirm_request", "prompt": "Delete it?", "default": False, "bailout": True})
     assert out[0].buttons[0] == [("Yes", "a:y"), ("No", "a:n")]
     assert s.answer_for_button("a:y") == "y"
+    s.on_event({"type": "confirm_request", "prompt": "Delete it?", "default": False})
+    assert s.answer_for_text("you must NOT") == "you must NOT"   # never turned into a yes
     s.on_event({"type": "confirm_request", "prompt": "Again?", "default": True})
-    assert s.answer_for_text("nope") == "n"
+    assert s.answer_for_text("nope") == "nope"
 
 
 def test_input_request_takes_next_message():
@@ -503,3 +505,10 @@ def test_logs_panel_with_a_pairing_code_is_never_relayed():
     out = s.on_event({"type": "prompt"})
     assert "ABC123" not in " ".join(getattr(o, "text", o) for o in out)
 
+
+def test_refused_shell_line_shows_the_reason_and_offers_no_agent():
+    s = tb.MuxSession()
+    s.sent("!whoami", plain=True)
+    out = s.on_event({"type": "error", "message": "Commands starting with ! only run in the terminal."})
+    assert len(out) == 1 and "only run in the terminal" in out[0].text
+    assert s.on_event({"type": "prompt", "message": "> "}) == []

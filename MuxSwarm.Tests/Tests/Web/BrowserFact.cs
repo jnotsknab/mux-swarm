@@ -58,6 +58,16 @@ internal sealed class BrowserFactAttribute : FactAttribute
     }
 }
 
+/// <summary>The same for a test with data rows.</summary>
+[AttributeUsage(AttributeTargets.Method)]
+internal sealed class BrowserTheoryAttribute : TheoryAttribute
+{
+    public BrowserTheoryAttribute()
+    {
+        if (TestBrowser.Path is null && !TestBrowser.Required) Skip = TestBrowser.Missing;
+    }
+}
+
 /// <summary>One browser process per test class; each test gets its own context (fresh storage).</summary>
 public sealed class BrowserFixture : IAsyncLifetime
 {

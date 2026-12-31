@@ -17,11 +17,18 @@ public static partial class ServeMode
     private const int MaxAppMessage = ExtensionBus.MaxBinaryBytes + 64 * 1024;
     private static int _hubWired;
 
+    private sealed class Backlog { internal long Bytes; }
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<WebSocket, Backlog> Behind = new();
+    internal const long MaxBehindBytes = 16_000_000;
+
     /// <summary>Connected /ws clients.</summary>
     internal static int PageCount => _clients.Count;
 
     /// <summary>Like <see cref="EmitEvent"/> but not kept in the replay buffer (live-only and high-rate events).</summary>
-    internal static void EmitTransient(object payload)
+    /// <param name="payload">The event.</param>
+    /// <param name="skippable">Left out for a page that is far behind (it stopped reading), so an app that never stops
+    /// sending cannot fill the memory. The page gets the newer ones once it reads again.</param>
+    internal static void EmitTransient(object payload, bool skippable = false)
     {
         if (!IsServing) return;
         try
@@ -29,8 +36,13 @@ public static partial class ServeMode
             var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload, _jsonOpts) + "\n");
             foreach (var (id, ws) in _clients)
                 if (ws.State == WebSocketState.Open)
+                {
+                    var behind = Behind.GetOrCreateValue(ws);
+                    if (skippable && Interlocked.Read(ref behind.Bytes) > MaxBehindBytes) continue;
+                    Interlocked.Add(ref behind.Bytes, bytes.Length);
                     _ = ws.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None)
-                        .ContinueWith(t => { if (t.IsFaulted) _clients.TryRemove(id, out _); });
+                        .ContinueWith(t => { Interlocked.Add(ref behind.Bytes, -bytes.Length); if (t.IsFaulted) _clients.TryRemove(id, out _); });
+                }
         }
         catch { /* a failed send must never break the caller */ }
     }
@@ -43,7 +55,7 @@ public static partial class ServeMode
             type = "ext_event", extension = e.Extension, @event = e.Name,
             data = e.Data.ValueKind == JsonValueKind.Undefined ? (JsonElement?)null : e.Data,
             base64 = e.Bytes is null ? null : Convert.ToBase64String(e.Bytes),
-        }); };
+        }, skippable: true); };
         ExtensionHub.StartWatching();
     }
 
@@ -229,7 +241,10 @@ public static partial class ServeMode
             if (body.ValueKind == JsonValueKind.Object)
             {
                 if (body.TryGetProperty("params", out var p)) args = p;
-                if (body.TryGetProperty("timeoutMs", out var t) && t.TryGetInt32(out var ms)) timeout = ms;
+                if (body.TryGetProperty("timeoutMs", out var t))
+                {
+                    if (t.ValueKind != JsonValueKind.Number || !t.TryGetInt32(out timeout)) { await WriteJson(context, 400, new { error = "'timeoutMs' must be a whole number" }); return; }
+                }
             }
         }
         if (string.IsNullOrEmpty(method)) { await WriteJson(context, 400, new { error = "'method' is required" }); return; }
@@ -367,12 +382,25 @@ public static partial class ServeMode
         var body = await ReadBody(context);
         if (ExtensionHub.Find(name) is null) { await WriteJson(context, 404, new { error = "no such extension" }); return; }
         bool on = Flag(body, "on"), trust = Flag(body, "trust");
-        if (trust && !ConfigEditingEnabled) { await WriteJson(context, 403, new { error = "Trusting from the web needs serve.configExposed=true" }); return; }
+        if (trust && !ConfigEditingEnabled) { await WriteJson(context, 403, new { error = "Trusting from the web needs sign-in (serve.auth) and serve.configExposed=true" }); return; }
+        try
+        {
+            ExtensionHub.SaveConfig(root =>
+            {
+                var saved = root.Section("extensions");
+                saved.SetListed("disabled", name, !on);
+                if (trust) saved.SetListed("trusted", name, true);
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            await WriteJson(context, 500, new { error = $"Config.json was not changed: {ex.Message}" });
+            return;
+        }
         var extensions = App.Config.Extensions;
         if (on) extensions.Disabled.Remove(name);
         else if (!extensions.Disabled.Contains(name)) extensions.Disabled.Add(name);
         if (trust && !extensions.Trusted.Contains(name)) extensions.Trusted.Add(name);
-        ExtensionHub.SaveConfig(App.Config);
         ExtensionHub.Reload(name);
         await WriteJson(context, 200, ExtensionHub.Find(name)!);
     }
@@ -410,7 +438,7 @@ public static partial class ServeMode
         }
         if (ExtensionHub.Find(name)!.Kind != "app" && !ConfigEditingEnabled)
         {
-            await WriteJson(context, 403, new { error = "Editing an installed extension needs serve.configExposed=true" });
+            await WriteJson(context, 403, new { error = "Editing an installed extension needs sign-in (serve.auth) and serve.configExposed=true" });
             return;
         }
         using var reader = new StreamReader(context.Request.Body, Encoding.UTF8);

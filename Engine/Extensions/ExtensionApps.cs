@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace MuxSwarm.Engine.Extensions;
 
@@ -10,7 +11,7 @@ internal static partial class ExtensionHub
 {
     /// <summary>Test seams: the apps folder, the opened-apps file, the keep target and config saving.</summary>
     internal static string? AppsOverride, StateOverride, KeepOverride;
-    internal static Action<AppConfig> SaveConfig = c => Common.SaveConfig(c);
+    internal static Action<Action<JsonObject>> SaveConfig = ConfigFile.Update;
 
     /// <summary><c>&lt;sandbox&gt;/apps</c> (agents write there with their normal file tools), else <c>&lt;install&gt;/Apps</c>.</summary>
     internal static string AppsDirectory => AppsOverride ?? Path.GetFullPath(
@@ -56,24 +57,45 @@ internal static partial class ExtensionHub
     {
         public HashSet<string> Opened { get; set; } = [];
         public HashSet<string> Approved { get; set; } = [];
+        public HashSet<string> Kept { get; set; } = [];       // moved to the extensions by the user, still used as apps
     }
 
     private static AppState ReadState()
     {
-        try { return File.Exists(StatePath) ? JsonSerializer.Deserialize<AppState>(File.ReadAllText(StatePath)) ?? new() : new(); }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { return new(); }
+        for (int attempt = 0; ; attempt++)
+            try { return File.Exists(StatePath) ? JsonSerializer.Deserialize<AppState>(File.ReadAllText(StatePath)) ?? new() : new(); }
+            catch (JsonException) { return new(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt == 20) return new();
+                Thread.Sleep(25);                                      // another process is putting a new one in place
+            }
     }
 
     private static void UpdateState(Action<AppState> change)
     {
         lock (Gate)
         {
+            // Several Mux processes share this file: read, change and write it as one step, and never leave half of it behind.
+            Directory.CreateDirectory(Path.GetDirectoryName(StatePath)!);
+            using var alone = Patiently(() => new FileStream(StatePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None));
             var state = ReadState();
             change(state);
-            Directory.CreateDirectory(Path.GetDirectoryName(StatePath)!);
-            File.WriteAllText(StatePath, JsonSerializer.Serialize(state));
+            var next = StatePath + ".tmp";
+            File.WriteAllText(next, JsonSerializer.Serialize(state));
+            Patiently(() => { File.Move(next, StatePath, overwrite: true); return true; });
         }
     }
+
+    private static T Patiently<T>(Func<T> act)
+    {
+        for (int attempt = 0; ; attempt++)
+            try { return act(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 200) { Thread.Sleep(25); }
+    }
+
+    /// <summary>The user opened this app at some time.</summary>
+    internal static bool WasOpened(string name) => ReadState() is var s && (s.Opened.Contains(name) || s.Approved.Contains(name));
 
     internal static bool IsOpened(string name) => ReadState().Opened.Contains(name);
 
@@ -194,6 +216,9 @@ internal static partial class ExtensionHub
         finally { Waiters.TryRemove(new KeyValuePair<string, TaskCompletionSource<Report>>(name, waiter)); }
     }
 
+    /// <summary>A mini app, or one the user kept: agents reach those through <c>Apps</c> alone.</summary>
+    internal static bool IsApp(string name, string dir) => IsAppDirectory(dir) || ReadState().Kept.Contains(name);
+
     /// <summary>An installed extension with a panel of its own: what a kept app is.</summary>
     internal static bool IsKeptApp(Info row) => row is { Kind: "extension", Api: not null } && (row.Components.Count > 0 || row.Commands.Count > 0);
 
@@ -242,10 +267,16 @@ internal static partial class ExtensionHub
             // A folder with a running process cannot be moved on every system: stop it first.
             ExtensionHost.RestartOne(name, null, []);
             if (Move(row.Dir, target) is { } why) { Reload(name); return Fail(why); }
+            try { SaveConfig(root => root.Section("extensions").SetListed("trusted", name, true)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                Move(target, row.Dir);
+                Reload(name);
+                return Fail($"not kept, Config.json was not changed: {ex.Message}");
+            }
             ExtensionGallery.Forget(name);
             if (!config.Extensions.Trusted.Contains(name)) config.Extensions.Trusted.Add(name);
-            SaveConfig(config);
-            UpdateState(s => { s.Opened.Remove(name); s.Approved.Remove(name); });
+            UpdateState(s => { s.Opened.Remove(name); s.Approved.Remove(name); s.Kept.Add(name); });
         }
         Reload(name);
         return new(true, $"moved to {target}", "on");

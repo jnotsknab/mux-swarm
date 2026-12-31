@@ -22,7 +22,7 @@ SEED = {
 
 
 def folder():
-    chosen = m.load("settings.json", {}).get("folder")
+    chosen = m.setting("settings.json", {}).get("folder")
     return Path(chosen or m.DATA / "notes").resolve()
 
 

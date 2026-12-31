@@ -5,6 +5,7 @@ using MuxSwarm.State;
 
 namespace MuxSwarm.Tests;
 
+[Collection("ConsoleState")]
 public class RelauncherTests
 {
     [Fact]
@@ -24,6 +25,24 @@ public class RelauncherTests
     [InlineData(@"C:\dir\", @"C:\dir\")]
     public void Quote_FollowsTheCommandLineRules(string arg, string expected)
         => Assert.Equal(expected, Relauncher.Quote(arg));
+
+    // The start reads Swarm.json strictly: what it cannot read must stop the restart, not the server.
+    [Theory]
+    [InlineData("{ \"agents\": [], }")]
+    [InlineData("{ // note\n \"agents\": [] }")]
+    public void Preflight_RefusesASwarmFileTheStartCannotRead(string swarm)
+    {
+        var field = typeof(MuxSwarm.Engine.PlatformContext).GetField("_swarmPathOverride", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var before = field.GetValue(null);
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, swarm);
+            field.SetValue(null, path);
+            Assert.StartsWith(Path.GetFileName(path) + " cannot be read", Relauncher.Preflight());
+        }
+        finally { field.SetValue(null, before); File.Delete(path); }
+    }
 
     [Fact]
     public void Preflight_SaysWhyASuccessorCouldNotStart()
