@@ -1,5 +1,5 @@
 // The Extensions panel (what is installed, mini apps, start a new one) and the Source panel that edits them while they run.
-import { html, signal, useEffect, useRef, useState } from 'mux';
+import { html, signal, useEffect, useState } from 'mux';
 import { api } from '../api.js';
 import { toast, cur } from '../app.js';
 import { Access } from './access.js';
@@ -95,23 +95,44 @@ export function Extensions() {
     ${x ? html`<${Detail} key=${x.name} x=${x}/>` : html`<div class="ext-main"><h2>Nothing here yet</h2><p>Ask the agent for the view you are missing. It writes a mini app and opens it as a panel.</p><p class="muted">An extension can also replace these parts: ${partNames().join(', ')}.</p></div>`}</div>`;
 }
 
+/** The files opened in the Source panel, so going to another file, app or panel loses no edit. */
+const drafts: Record<string, { text: string; saved: string; undo: string[] }> = {};
+const unsaved = (d?: { text: string; saved: string }) => !!d && d.text !== d.saved;
+addEventListener('beforeunload', (e) => { if (Object.values(drafts).some(unsaved)) e.preventDefault(); });
+
 export function Source() {
-  const e = editing.value, x = e && exts.value.find((i) => i.name === e.name), [files, setFiles] = useState<string[]>([]), [text, setText] = useState(''), [saved, setSaved] = useState(''), undo = useRef<string[]>([]);
+  const e = editing.value, x = e && exts.value.find((i) => i.name === e.name), [files, setFiles] = useState<string[]>([]), [, redraw] = useState(0);
   const path = e?.path && files.includes(e.path) ? e.path : files.find((f) => f.endsWith('.js')) || files[0];
   const at = (p: string) => `/api/ext/${e!.name}/file?path=${encodeURIComponent(p)}`, error = (er: any) => toast(er.message);
   useEffect(() => { setFiles([]); if (e) api(`/api/ext/${e.name}/files`).then((l) => setFiles(l.filter((f: string) => /\.(m?js|css|json|py|md|txt|html|svg|sh|toml|ya?ml)$/i.test(f)).slice(0, 60)), error); }, [e?.name]);
-  useEffect(() => { undo.current = []; setText(''); setSaved(''); if (e && path) api(at(path)).then((t) => { const s = typeof t === 'string' ? t : JSON.stringify(t, null, 2); setText(s); setSaved(s); }, error); }, [e?.name, path]);
+  const id = e && path ? e.name + '/' + path : '', d = drafts[id], text = d?.text ?? '', saved = d?.saved ?? '';
+  const setText = (t: string) => { if (d) { d.text = t; redraw((n) => n + 1); } };
+  const read = async (p: string): Promise<string> => { const t = await api(at(p)); return typeof t === 'string' ? t : JSON.stringify(t, null, 2); };
+  useEffect(() => {
+    if (id) read(path).then((t) => { const o = drafts[id]; if (!o || o.text === o.saved) drafts[id] = { text: t, saved: t, undo: o?.undo || [] }; redraw((n) => n + 1); }, error);
+  }, [id]);
   if (!x || !e) return html`<div class="blank"><p>Pick something to edit in Extensions.</p><div class="row"><button class="btn" onClick=${() => openPanel('extensions')}>Open extensions</button></div></div>`;
-  const put = async (t: string, back = false) => { if (!await tell(api(at(path), { method: 'PUT', body: t }))) return; if (!back) undo.current.push(saved); setText(t); setSaved(t); };
+  const put = async (t: string, back = false) => {
+    if (!d) return;
+    try {
+      // The agent edits these files too: what is there now may not be what this edit started from.
+      if (await read(path) !== d.saved && !await ask({ title: 'Overwrite the newer file?', text: `${path} was changed since it was opened here. Saving replaces that change with your text.`, ok: 'Overwrite', danger: true })) return;
+    } catch (er) { return error(er); }
+    if (!await tell(api(at(path), { method: 'PUT', body: t }))) return;
+    if (back) d.undo.pop(); else d.undo.push(d.saved);
+    if (d.text === text || back) d.text = t;
+    d.saved = t;
+    redraw((n) => n + 1);
+  };
   const bad = Object.values(x.reports).find((r) => !r.ok)?.message || x.errors[0];
   const key = (k: any) => {
     if ((k.ctrlKey || k.metaKey) && k.key === 's') { k.preventDefault(); void put(text); }
     if (k.key === 'Tab' && !k.shiftKey) { k.preventDefault(); k.target.setRangeText('  ', k.target.selectionStart, k.target.selectionEnd, 'end'); setText(k.target.value); }
   };
-  return html`<div class="source"><div class="row wrap bar2"><b>${x.kind === 'app' ? 'apps' : 'extensions'}/${x.name}</b>${files.map((f) => html`<button key=${f} class="chip" aria-pressed=${f === path} onClick=${async () => { if (text === saved || await ask({ title: 'Discard the changes?', text: 'This file has changes that are not saved.', ok: 'Discard', danger: true })) editing.value = { name: e.name, path: f }; }}>${f}</button>`)}</div>
+  return html`<div class="source"><div class="row wrap bar2"><b>${x.kind === 'app' ? 'apps' : 'extensions'}/${x.name}</b>${files.map((f) => html`<button key=${f} class="chip" aria-pressed=${f === path} onClick=${() => { editing.value = { name: e.name, path: f }; }}>${f}${unsaved(drafts[e.name + '/' + f]) ? ' •' : ''}</button>`)}</div>
     ${x.kind !== 'app' && html`<${Access} kind="configExposed"/>`}
-    <textarea spellcheck="false" aria-label=${'Source of ' + path} value=${text} onInput=${(k: any) => setText(k.target.value)} onKeyDown=${key}></textarea>
+    <textarea spellcheck="false" aria-label=${'Source of ' + path} readOnly=${!d} value=${text} onInput=${(k: any) => setText(k.target.value)} onKeyDown=${key}></textarea>
     ${bad && html`<pre class="bad" role="alert">${bad}</pre>`}
-    <div class="row wrap bar2"><button class="btn main" disabled=${text === saved} onClick=${() => put(text)}>Save</button><button class="btn" disabled=${!undo.current.length} onClick=${() => put(undo.current.pop()!, true)}>Undo last save</button>
-      <span class="muted">${text === saved ? 'Saved. Changes load as soon as you save.' : 'Not saved'}</span></div></div>`;
+    <div class="row wrap bar2"><button class="btn main" disabled=${text === saved} onClick=${() => put(text)}>Save</button><button class="btn" disabled=${!d?.undo.length} onClick=${() => put(d.undo[d.undo.length - 1], true)}>Undo last save</button>
+      <span class="muted">${!d ? 'Loading…' : text === saved ? 'Saved. Changes load as soon as you save.' : 'Not saved'}</span></div></div>`;
 }

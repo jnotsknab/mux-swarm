@@ -353,7 +353,7 @@ export class Session {
         return;
       case 'confirm_request': case 'select_request': case 'multiselect_request': case 'input_request': {
         this.endText();
-        const it = this.add({ kind: 'ask', ev, answer: signal(null) });
+        const it = this.add({ kind: 'ask', ev, answer: signal(null), sent: signal(false) });
         this.ask.value = it;
         this.working.value = false;
         this.line(plain(ev.prompt || 'Needs an answer').split('\n')[0]);

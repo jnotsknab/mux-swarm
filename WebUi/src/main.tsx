@@ -10,6 +10,7 @@ import { Workspace, lay, ws, act, verb, openPanel, closePanel, catalog, toggleSi
 import { restartServe, checkUpdate } from './ui/panels.js';
 import { RowMenu, needs, sidebarHooks } from './ui/sidebar.js';
 import { viewing } from './ui/chat.js';
+import { typing } from './ui/composer.js';
 import { LogButton } from './ui/logpanel.js';
 import { copyText } from './ui/pop.js';
 import { applyLook, startThemes, scheme, LookSettings } from './ui/look.js';
@@ -159,6 +160,7 @@ addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') { e.preventDefault(); paletteOpen.value = !paletteOpen.value; return; }
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyB') { e.preventDefault(); toggleSidebar(); return; }
   if (!e.altKey || e.getModifierState('AltGraph') || paletteOpen.value) return;
+  if (/^(Mac|iP)/.test(navigator.platform) && typing(e.target)) return; // Option types characters and moves by words there
   const f = ws().focus, d = DIR[e.code], n = /^Digit([1-4])$/.exec(e.code);
   if (d) verb(e.ctrlKey ? 'resize' : e.shiftKey ? 'move' : 'focus', d);
   else if (n) { if (e.shiftKey && f) act('send', f, +n[1] - 1); else act('workspace', +n[1] - 1); }
