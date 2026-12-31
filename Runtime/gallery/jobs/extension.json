@@ -1,0 +1,41 @@
+{
+ "name": "jobs",
+ "version": "1.0.0",
+ "description": "Tasks for the agent that run in the background, each in its own session, beside the conversation.",
+ "process": { "command": "python", "args": ["-u", "main.py"] },
+ "commands": [
+  {
+   "name": "jobs",
+   "description": "Open Jobs: tasks that run in the background",
+   "usage": "[add <task> | stop <number> | clear]",
+   "immediate": true,
+   "subcommands": [
+    { "name": "add", "description": "Queue a task in plain words" },
+    { "name": "stop", "description": "Stop a job by its number" },
+    { "name": "clear", "description": "Remove the finished jobs from the list" }
+   ]
+  }
+ ],
+ "tools": [
+  {
+   "name": "add",
+   "description": "Queue a task for the background, only when the user wants that. It runs later in its own session that knows nothing of this conversation, so the task must say everything needed. The user watches it in Jobs and answers its questions there. Returns at once; do not wait for it.",
+   "parameters": { "type": "object", "properties": { "task": { "type": "string", "description": "The task in plain words" } }, "required": ["task"] }
+  },
+  {
+   "name": "list",
+   "description": "List the background jobs with their numbers and states.",
+   "parameters": { "type": "object", "properties": {} }
+  },
+  {
+   "name": "result",
+   "description": "Read the state and the answer of one job.",
+   "parameters": { "type": "object", "properties": { "id": { "type": "integer" } }, "required": ["id"] }
+  }
+ ],
+ "web": {
+  "api": 1,
+  "css": ["view.css"],
+  "components": [{ "id": "view", "module": "view.js", "slot": "panel", "title": "Jobs", "icon": "list" }]
+ }
+}

@@ -440,7 +440,7 @@ internal class App
         }
 
         
-        if (_watchDogEnabled && !ServeThreads.IsChild)   // a thread is stopped on purpose; never restart it
+        if (_watchDogEnabled && !ServeThreads.IsChild && !parsed.AcpMode)   // a thread or an ACP client's Mux is stopped on purpose; never restart it
             Common.StartExternalWatchdog(args: args, baseDir: BaseDir, cts: new CancellationTokenSource());
         
         // A serve thread never runs the daemon (even via startupArgs): triggers and bridges stay in the main process,

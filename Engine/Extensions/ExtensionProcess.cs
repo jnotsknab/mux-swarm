@@ -114,7 +114,7 @@ internal sealed class ExtensionProcess : IDisposable
         string? dataDir = sandbox is null ? appData
             : sandbox.Kind is NativeTools.SandboxKind.Oci or NativeTools.SandboxKind.Sbx ? NativeTools.OciSandbox.GuestWorkDir : appData ?? DataDirectory(name);
         ext._dir = dir;
-        ext.Notify("initialize", new { protocolVersion = ProtocolVersion, muxVersion = App.Version, name, dir = seenDir, dataDir });
+        ext.Notify("initialize", new { protocolVersion = ProtocolVersion, muxVersion = App.Version, name, dir = seenDir, dataDir, mux = sandbox is null ? MuxCommand.Current() : null });
         return ext;
     }
 
