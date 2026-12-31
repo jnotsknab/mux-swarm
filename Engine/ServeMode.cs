@@ -84,6 +84,7 @@ public static partial class ServeMode
 
         MuxConsole.InputOverride = new WsChannelReader(_inputChannel.Reader);
         WirePanels();
+        WireExtensionHub();
 
         var wwwroot = ResolveWwwroot();
 
