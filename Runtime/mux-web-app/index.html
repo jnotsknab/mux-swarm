@@ -2983,10 +2983,11 @@ html, body, #output, .message, .bubble, .panel-block, .panel-body, .mux-md-view,
 <script>
 (() => {
   const $ = id => document.getElementById(id);
-  // Frontend build stamp. Compared against /api/health.version on load; a mismatch
+  // Frontend build stamp: the engine's App.Version (a test keeps them equal).
+  // Compared against /api/health.version on load; a mismatch
   // means the browser is running a cached shell against a newer backend (interactive
   // panels like /setmodel would hang), so we force a one-time cache-busting reload.
-  const APP_VERSION = '0.12.1';
+  const APP_VERSION = '0.15.6';
   const output = $('output');
   const input = $('input');
   const actionBtn = $('actionBtn');
@@ -4800,15 +4801,17 @@ const icons = {
         } else {
           // Pair by callId first; the latest-row fallback is only for events without one.
           _pairedRow = ev.callId ? _toolRowsById.get(ev.callId) : null;
-          if (_pairedRow) { _toolRowsById.delete(ev.callId); if (!_pairedRow.isConnected) _pairedRow = null; else _pairedRow._resultSeen = true; }
+          if (_pairedRow) { _toolRowsById.delete(ev.callId); if (!_pairedRow.isConnected) _pairedRow = null; }
           // Some runtime paths emit only tool_result (no tool_call event).
           // Synthesize the call row so grouping/expansion still works.
           if (!_pairedRow && ev.tool && (!_lastToolCallRow || !_lastToolCallRow.isConnected || _lastToolCallRow._resultSeen)) {
             removeThinkingBar();
             addToolCallRow(`<span class="tool">${friendlyToolName(ev.tool || '', ev.agent || '')}</span>`);
           }
-          if (_lastToolCallRow && !_lastToolCallRow._resultSeen) finishToolRow(_lastToolCallRow, ev.result || ev.output || ev.content || ev.text, !!ev.isError);
-          if (_lastToolCallRow) _lastToolCallRow._resultSeen = true;
+          // Status, diff counts and duration belong to the paired row; the latest row is the fallback only
+          // (finishToolRow ignores a row that already has its result).
+          const done = _pairedRow || _lastToolCallRow;
+          if (done) { finishToolRow(done, ev.result || ev.output || ev.content || ev.text, !!ev.isError); done._resultSeen = true; }
           // Display summary in main chat
           if (ev.summary) {
             const trunc = ev.summary.length > 150 ? ev.summary.substring(0, 150) + '...' : ev.summary;

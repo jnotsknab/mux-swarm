@@ -20,32 +20,28 @@ public sealed class WebConnectionTests(BrowserFixture browser) : WebTest(browser
         Assert.Equal("still there?", await serve.Received());
     });
 
-    [BrowserFact]
-    public Task Connecting_ToThisBuild_DoesNotReloadThePage() => Run(async (ui, serve) =>
+    /// <summary>Open the page against a server of the given version and count how often it loads.</summary>
+    private static async Task<int> LoadsAgainst(string version, WebPage ui, FakeServe serve)
     {
-        // Every other test serves the version the page expects; this one serves the real engine version.
-        serve.SetServerVersion(App.Version);
+        serve.SetServerVersion(version);
         var loads = 0;
         ui.Page.FrameNavigated += (_, f) => { if (f == ui.Page.MainFrame) Interlocked.Increment(ref loads); };
         var versionRead = ui.Page.WaitForResponseAsync(r => r.Url.Contains("/api/health"));
         await ui.Page.GotoAsync(serve.Url + "/" + ui.Query);
+        await versionRead;
+        await Task.Delay(5000);   // a reload follows the version check, and a second one must not
         await Connected(ui);
-        await Contract(ui, KnownBug.StaleVersionReload,
-            holds: async () =>
-            {
-                await versionRead;
-                await Task.Delay(5000);   // a reload would follow the version check
-                Assert.Equal(1, loads);
-            },
-            broken: async () =>
-            {
-                for (var i = 0; i < 100 && Volatile.Read(ref loads) < 2; i++) await Task.Delay(100);
-                await Connected(ui);
-                await Task.Delay(1500);   // time for a second reload, which must not come
-                Assert.Equal(2, loads);
-            });
-        await Connected(ui);
-    }, connect: false);
+        return loads;
+    }
+
+    [BrowserFact]
+    public Task Connecting_ToThisBuild_DoesNotReloadThePage() => Run(async (ui, serve) =>
+        // Every other test serves the version the page expects; this one serves the real engine version.
+        Assert.Equal(1, await LoadsAgainst(App.Version, ui, serve)), connect: false);
+
+    [BrowserFact]
+    public Task Connecting_ToAnotherBuild_ReloadsThePageOnce() => Run(async (ui, serve) =>
+        Assert.Equal(2, await LoadsAgainst("999.0.0", ui, serve)), connect: false);
 
     [BrowserFact]
     public Task Reload_ReplaysTheConversationOnce() => Run(async (ui, serve) =>

@@ -1,4 +1,4 @@
-﻿using System.Text.RegularExpressions;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
 namespace MuxSwarm.Tests.Tests;
@@ -16,6 +16,14 @@ public class VersionMetadataTests
         Assert.Equal(MuxSwarm.App.Version, (string?)p.Element("Version"));
         Assert.Equal(MuxSwarm.App.Version, (string?)p.Element("FileVersion"));
         Assert.Equal(MuxSwarm.App.Version + ".0", (string?)p.Element("AssemblyVersion"));
+    }
+
+    [Fact]
+    public void WebPageVersion_MatchesAppVersion()
+    {
+        // The page reloads itself once when /api/health reports another version than the one it was built for.
+        string page = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Runtime", "mux-web-app", "index.html"));
+        Assert.Equal(MuxSwarm.App.Version, Regex.Match(page, @"const APP_VERSION = '([^']*)';").Groups[1].Value);
     }
 
     [Fact]
