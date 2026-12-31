@@ -24,6 +24,8 @@ internal sealed class ServeHistory(int maxChars = ServeHistory.MaxChars)
     public void Add(string line)
     {
         if (line.StartsWith("{\"type\":\"thinking_", StringComparison.Ordinal)) return;
+        // A panel may send a new view every second, which would push the conversation out. A page asks for the open panels itself.
+        if (line.StartsWith("{\"type\":\"ext_panel\"", StringComparison.Ordinal)) return;
         if (line.StartsWith("{\"type\":\"stream\"", StringComparison.Ordinal) && TryChunk(line, out var text, out var agent, out var reasoning))
         {
             if (_text.Length > 0 && (agent != _agent || reasoning != _reasoning)) Flush();

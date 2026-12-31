@@ -36,7 +36,7 @@ function short(t: string): string {
 /** The latest line of a reply as plain words, for the sidebar: no list signs, table rows or code. */
 const gist = (buf: string) => {
   const lines = buf.replace(/```[^]*?(```|$)/g, '').split('\n').map((l) => l.trim()).filter((l) => /[a-z0-9]{2}/i.test(l.replace(/^([-*+]|\d+[.)]?)(\s+|$)/, '')) && !/^[|>]/.test(l));
-  return (lines.reverse().find((l) => !/^([-*+]|\d+[.)])\s/.test(l)) || lines[0] || 'Writing').replace(/^([-*+]|\d+[.)])\s+|^#+\s*|\*\*|`/g, '').slice(0, 160);
+  return (lines.reverse().find((l) => !/^([-*+]|\d+[.)])\s/.test(l)) || lines[0] || '').replace(/^([-*+]|\d+[.)])\s+|^#+\s*|\*\*|`/g, '').slice(0, 160);
 };
 const plain = (s: string) => String(s || '').replace(/\[\/?[a-z0-9 #_]*\]/gi, '');
 /** Serve's own start-up lines: true on a terminal, noise at the top of every conversation here. */
@@ -201,7 +201,7 @@ export class Session {
   }
   private endText() {
     if (!this.cur) return;
-    if (this.cur.kind === 'text') { this.line(gist(this.cur.buf)); this.said = 0; }
+    if (this.cur.kind === 'text') { this.line(gist(this.cur.buf) || 'Answered'); this.said = 0; }
     this.cur.done.value = true; this.cur = null;
   }
   private reset() {
@@ -284,7 +284,7 @@ export class Session {
         if (!ev.reasoning) this.failed.value = false;
         // The sidebar line changes with each finished sentence, at most every 1.5 s: per token it would only flicker.
         if (ev.reasoning) { if (this.now.peek() !== 'Thinking') this.line('Thinking'); }
-        else if (Date.now() - this.said > 1500) { const g = gist(this.cur.buf.replace(/[^.!?:\n]*$/, '')); if (g !== this.now.peek()) { this.said = Date.now(); this.line(g); } }
+        else if (Date.now() - this.said > 1500) { const g = gist(this.cur.buf.replace(/[^.!?:\n]*$/, '')) || 'Writing'; if (g !== this.now.peek()) { this.said = Date.now(); this.line(g); } }
         return;
       }
       case 'stream_end': if (!this.rows.has(ev.agent)) this.endText(); return;

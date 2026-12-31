@@ -33,4 +33,14 @@ public class ServeHistoryTests
         Assert.DoesNotContain("m0", kept);
         Assert.Contains("m9", kept);
     }
+
+    [Fact]
+    public void PanelUpdates_DoNotPushOutTheConversation()
+    {
+        var history = new ServeHistory(2_000);
+        history.Add("{\"type\":\"user_input\",\"text\":\"hello\"}");
+        for (int i = 0; i < 100; i++)
+            history.Add($"{{\"type\":\"ext_panel\",\"op\":\"update\",\"extension\":\"vitals\",\"id\":\"live\",\"version\":{i}}}");
+        Assert.Equal("{\"type\":\"user_input\",\"text\":\"hello\"}\n", history.Snapshot());
+    }
 }
