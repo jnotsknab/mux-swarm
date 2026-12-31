@@ -1,0 +1,2 @@
+# Vendored files keep the bytes update-vendor.py wrote, so their hashes can be checked on any system.
+src/vendor/** text eol=lf
