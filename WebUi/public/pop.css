@@ -1,0 +1,39 @@
+/* The shared popover, menu and dialog (src/ui/pop.ts). */
+@layer base {
+.pop { position: fixed; inset: auto; margin: 0; width: max-content; min-width: 220px; max-width: min(420px, calc(100vw - 16px)); max-height: min(70dvh, 560px); overflow: auto; padding: 6px; color: var(--text); background: var(--input); border: 1px solid var(--edge); border-radius: 4px; box-shadow: var(--lift); scrollbar-width: thin; scrollbar-color: var(--border) transparent; opacity: 0; transform: translateY(6px); transition: opacity var(--t2) var(--out), transform var(--t2) var(--out), overlay var(--t2) allow-discrete, display var(--t2) allow-discrete; }
+.pop[data-side="bottom"] { transform: translateY(-6px); }
+.pop:popover-open { opacity: var(--menu-opacity, 1); transform: none; display: flex; flex-direction: column; }
+@starting-style { .pop:popover-open { opacity: 0; transform: translateY(6px); } .pop[data-side="bottom"]:popover-open { transform: translateY(-6px); } }
+.pop:focus { outline: none; }
+.pop > * { flex: none; }
+.pm { display: flex; flex-direction: column; min-height: 0; gap: 4px; }
+.pm-search { display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 1px solid var(--edge); border-radius: var(--radius); color: var(--muted); }
+.pm-search:focus-within { border-color: var(--accent); }
+.pm-search input { flex: 1; min-width: 0; height: 30px; border: 0; background: none; outline: none; color: var(--text); }
+.pm-list { overflow: auto; min-height: 0; max-height: min(46dvh, 360px); background: linear-gradient(var(--input) 30%, transparent) top / 100% 24px no-repeat local, linear-gradient(transparent, var(--input) 70%) bottom / 100% 24px no-repeat local, linear-gradient(var(--border), transparent) top / 100% 8px no-repeat scroll, linear-gradient(transparent, var(--border)) bottom / 100% 8px no-repeat scroll; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.pm-group { padding: 8px 8px 3px; font-size: var(--small); color: var(--muted); font-style: italic; border-top: 1px solid var(--border); margin-top: 4px; }
+.pm-group:first-child { border-top: 0; margin-top: 0; }
+.pm-list [role=option] { display: flex; align-items: flex-start; gap: 8px; width: 100%; padding: 6px 8px; border-radius: var(--radius); line-height: 1.3; }
+.pm-list [role=option][aria-selected="true"] { background: var(--tint); }
+.pm-list [role=option][aria-current="true"] b { font-weight: 600; color: var(--accent); }
+.pm-check { width: 14px; flex: none; padding-top: 2px; color: var(--accent); }
+.pm-text { flex: 1; min-width: 0; display: grid; } .pm-text b { font-weight: 500; overflow-wrap: anywhere; } .pm-text small { line-height: 1.3; }
+.pm-note { flex: none; font: 400 11px/1.9 var(--mono); }
+.pm-empty { padding: 8px; }
+.pop-head { padding: 4px 8px 6px; font-weight: 600; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.pop-foot { padding: 6px 8px 2px; font-size: var(--small); color: var(--muted); border-top: 1px solid var(--border); margin-top: 4px; max-width: 34ch; line-height: 1.35; }
+dialog.dlg { width: min(440px, calc(100vw - 24px)); max-height: 80dvh; padding: 0; color: var(--text); background: var(--input); border: 1px solid var(--edge); border-radius: 4px; box-shadow: var(--lift); opacity: 0; transform: translateY(8px); transition: opacity var(--t2) var(--out), transform var(--t2) var(--out), overlay var(--t2) allow-discrete, display var(--t2) allow-discrete; }
+dialog.dlg[open] { opacity: 1; transform: none; } @starting-style { dialog.dlg[open] { opacity: 0; transform: translateY(8px); } }
+dialog.dlg::backdrop { background: rgba(10, 12, 16, .38); }
+.dlg-in { display: grid; gap: 12px; padding: 16px 18px; }
+.dlg-check { display: flex; align-items: center; gap: 8px; font-size: var(--small); color: var(--muted); }
+.dlg-actions { justify-content: flex-end; }
+.btn.main.danger { background: var(--red); border-color: var(--red); color: #fff; }
+@media (max-width: 600px) {
+  .pop, .pop[data-side] { inset: auto 0 0 0; width: 100vw; max-width: 100vw; max-height: 76dvh; border-radius: 10px 10px 0 0; border-width: 1px 0 0; padding: 10px 10px max(12px, env(safe-area-inset-bottom)); transform: translateY(24px); }
+  .pop:popover-open { transform: none; }
+  .pop::backdrop { background: rgba(10, 12, 16, .3); }
+  .pm-list [role=option] { min-height: 44px; align-items: center; }
+  .pm-search input { height: 42px; font-size: 16px; }
+}
+}

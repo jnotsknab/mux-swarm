@@ -3,6 +3,7 @@ import { html, useState } from 'mux';
 import { register } from './parts.js';
 import { Extensions, Source } from './apps.js';
 import { Chat } from './chat.js';
+import { LogPanel } from './logpanel.js';
 import { SidebarPanel } from './sidebar.js';
 import { Settings, updateCheck } from './settings.js';
 import { Files } from './files/browser.js';
@@ -28,6 +29,7 @@ const own = (id: string, title: string, icon: string, C: any, extra: Partial<Pan
 
 export const panels: Panel[] = [
   own('chat', 'Chat', 'chat', Chat),
+  own('log', 'Log', 'lines', () => html`<${LogPanel}/>`),
   own('sessions', 'Threads and sessions', 'list', () => html`<${SidebarPanel}/>`),
   own('files', 'Files', 'folder', Files),
   own('workspace', 'Editor', 'edit', WorkspacePanel),
