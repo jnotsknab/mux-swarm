@@ -105,7 +105,8 @@ public sealed class WebNextChatTests(BrowserFixture browser) : IClassFixture<Bro
         await c.Box.FillAsync("go left");
         await c.Box.PressAsync("Enter");
         await c.Box.PressAsync("Escape");
-        Assert.Equal(["__STEER__ go left", "__CANCEL__"], await c.SentSince(1));
+        var lines = await c.SentSince(1); // once the second line is there
+        Assert.Equal(["__STEER__ go left", "__CANCEL__"], c.Sent);
     });
 
     [BrowserFact]
