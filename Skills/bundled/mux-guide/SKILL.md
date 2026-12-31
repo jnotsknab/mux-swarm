@@ -3,7 +3,7 @@ name: mux-guide
 description: How Mux itself works and how to change it for the user. Read it for every loose wish about Mux or its web page or terminal, before you act - "spice up my UI", "make it mine", "too bright", "too small", "I want to watch / listen to / see X while you work", "show me", "keep an eye on", "remind me", "do this in the background", "put this next to the chat", "this is annoying", "where did X go", "undo that", "can Mux do Y" - and for every question about commands, settings, modes, agents, threads, tiles, apps, themes, jobs, sharing, sign-in, sandbox, daemon, voice or trouble with Mux.
 ---
 
-# Mux guide (0.16.0)
+# Mux guide (0.16.0-nightly.20261231)
 
 The user lives in Mux: in the web page or in the terminal. What they wish for should happen there, now, by your hand.
 

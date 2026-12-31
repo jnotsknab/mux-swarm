@@ -13,13 +13,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.16.0-nightly.20261231] - 2026-12-31
+
 ### Added
+- **A new web page for `--serve`.** Conversation, files, settings, tools and apps are panels to put next to each other, float, dock or save as a layout.
+  Threads have faces that show their state; themes, colours, fonts and sizes are in Settings; `?safe=1` opens the standard look.
+- **Tiles in the terminal** (`/tiles`): apps, files, the log and saved sessions next to the conversation. Nothing changes until the first tile is opened.
+- **Ready-made apps** (`/apps`, or Extensions in the web page), and small apps the agent writes. An update keeps saved data and own changes.
 - **Agents can change how the web UI looks** (`ui_look`): theme, light or dark, colours, fonts and sizes, live and with Undo. They can also write a whole
-  theme as a mini app; it leaves with its app, and one that hides the message box or the top bar is taken off again.
+  theme as a mini app; it leaves with its app, and one that hides the message box, the top bar, a question or the way back is taken off again.
 - **Ready-made apps open by name for agents**, and at the terminal an agent puts an app next to the conversation.
 - **`/apps on`** gives an agent of an existing setup these tools. New setups have them, with extensions turned on.
 - **A guide for loose wishes** in the `mux-guide` skill, and tested recipes in `mini-apps`: a video beside the chat, processor load, a theme.
-
 - **Jobs**, a ready-made app: give the agent tasks for the background. Each runs in its own session beside the conversation, shows its output and result, asks you
   when it needs you, and can be stopped. In the web page, in the terminal (`/jobs`) and as tools for the agent.
 
@@ -31,6 +36,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Editing the config files from the browser needs sign-in.** `serve.configExposed` has no effect while `serve.auth` is off.
 - **`serve.browser.engine: "auto"` no longer picks Edge**, which signs a new profile in to the Windows account by itself.
   Without Chrome, Brave or Chromium the managed browser is downloaded; `"edge"` still works when it is named.
+- **Only a clear yes confirms.** `y`, `yes` or the button; any other text is not a yes and reaches the agent.
+- **"Ready" and "Session saved" are off in the web page.** Settings brings them back; an earlier choice is kept.
+- **`/puppet` asks before it turns on live voice**, and the default answer is No.
+- **Extensions are on in new setups.** Existing ones stay as they are; `/apps on` turns them on.
+
+### Fixed
+- Messages and Stop reach the conversation, not a scheduled job that runs at the same time; a job no longer makes the agent forget it after a compaction.
+- Saving settings no longer damages `Config.json` on a full disk or overwrites a change made elsewhere; "Restart serve" accepts comments in `Swarm.json`.
+- In the web page a double click answers one question only, and text typed while a message is being sent is kept.
+- `--serve` ends on SIGTERM on Linux, together with its threads.
+- An unreadable data file of an app is kept instead of being replaced by sample data.
+- Styles of apps cannot hide or cover the sign-in form, a question of the agent or the way back to the normal look.
 
 ## [v0.15.6-alpha]
 

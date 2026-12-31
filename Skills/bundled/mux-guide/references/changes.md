@@ -1,5 +1,10 @@
 # What changed since v0.12.1 (headline)
 
+- **0.16.0 nightly of 2026-12-31: new web page, tiles, apps.** `--serve` shows the new page at `/` (the old one: `/?ui=classic`).
+  `/tiles` puts apps, files and the log next to the conversation in the terminal; `/apps` opens ready-made apps, Jobs among them.
+  Extensions are on in new setups; `/apps on` turns them on in an older one. `!` commands work in the terminal only, config
+  editing in the browser needs sign-in, only a clear yes confirms, Edge is not picked by itself as the agent's browser.
+
 - **Voice: any backend + voice control.** `/speech live` works with any OpenAI Realtime compatible server or a local
   speech-to-text + narrator + text-to-speech pipeline, and can drive all of Mux by voice. See DOCS.md `#speech`.
 - **Puppet (`/puppet`, Windows).** Computer use as a toggle like `/ultra`: while on, the agent sees and controls the
