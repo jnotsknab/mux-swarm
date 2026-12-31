@@ -55,8 +55,11 @@ public sealed class VoiceControlTests : IDisposable
     [Fact]
     public void Match_YesNo_OnConfirms()
     {
-        Assert.Equal(0, VoiceBridge.Match(["Yes", "No"], "yeah"));
+        Assert.Equal(0, VoiceBridge.Match(["Yes", "No"], "Yes."));
         Assert.Equal(1, VoiceBridge.Match(["Yes", "No"], "no."));
+        foreach (var unclear in new[] { "you must not", "first check the backup", "don't say yes", "yes but not today", "yeah" })
+            Assert.Equal(-1, VoiceBridge.Match(["Yes", "No"], unclear));
+        Assert.Equal(0, VoiceBridge.Match(["Yes, go ahead", "Not yet"], "yeah"));   // a list of options is no confirm
     }
 
     [Fact]

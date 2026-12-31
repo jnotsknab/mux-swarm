@@ -101,8 +101,10 @@ def test_confirm_buttons():
     out = s.on_event({"type": "confirm_request", "prompt": "Delete it?", "default": False, "bailout": True})
     assert out[0].buttons[0] == [("Yes", "a:y"), ("No", "a:n")]
     assert s.answer_for_button("a:y") == "y"
+    s.on_event({"type": "confirm_request", "prompt": "Delete it?", "default": False})
+    assert s.answer_for_text("you must NOT") == "you must NOT"   # never turned into a yes
     s.on_event({"type": "confirm_request", "prompt": "Again?", "default": True})
-    assert s.answer_for_text("nope") == "n"
+    assert s.answer_for_text("nope") == "nope"
 
 
 def test_input_request_takes_next_message():

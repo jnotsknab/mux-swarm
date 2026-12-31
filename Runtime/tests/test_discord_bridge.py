@@ -55,7 +55,7 @@ def test_custom_cancel_confirm_input_secret():
     assert s.answer_for_button("cancel") == "cancel"
     out = s.on_event({"type": "confirm_request", "prompt": "Delete?", "default": False})
     assert out[0].buttons == [("Yes", "y"), ("No", "n")]
-    assert s.answer_for_text("yes please") == "y"
+    assert s.answer_for_text("you must NOT delete it") == "you must NOT delete it"   # never turned into a yes
     s.on_event({"type": "input_request", "prompt": "Name?"})
     assert s.answer_for_text("Sam") == "Sam"
     out = s.on_event({"type": "input_request", "prompt": "Key", "secret": True})

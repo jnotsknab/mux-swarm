@@ -38,7 +38,9 @@ def test_confirm_input_secret_cancel():
     s.on_event({"type": "confirm_request", "prompt": "Go?", "bailout": True})
     assert s.answer_for_text("/cancel") == "cancel"
     s.on_event({"type": "confirm_request", "prompt": "Go?"})
-    assert s.answer_for_text("Yes") == "y"
+    assert s.answer_for_text("Yes") == "Yes"
+    s.on_event({"type": "confirm_request", "prompt": "Go?"})
+    assert s.answer_for_text("you must NOT") == "you must NOT"   # never turned into a yes
     s.on_event({"type": "input_request", "prompt": "Name?"})
     assert s.answer_for_text("J") == "J"
     out = s.on_event({"type": "input_request", "prompt": "Key", "secret": True})

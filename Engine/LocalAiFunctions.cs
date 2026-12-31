@@ -296,8 +296,9 @@ public static class LocalAiFunctions
                             "confirm" => ((Func<string>)(() =>
                             {
                                 var cc = MuxConsole.ConfirmChoice(question,
-                                    defaultValue?.Trim().StartsWith("y", StringComparison.OrdinalIgnoreCase) ?? true);
+                                    defaultValue is null || MuxConsole.IsYes(defaultValue));
                                 if (cc.Cancelled) return "User cancelled the prompt (no yes/no answer given).";
+                                if (cc.Custom) return $"User did not confirm. They answered in their own words: {cc.Value}";
                                 return cc.Value == "yes" ? "User confirmed: yes" : "User declined: no";
                             }))(),
                             "select" => MuxConsole.AskSelect(question, options),

@@ -98,6 +98,54 @@ public class PromptBailoutTests
         finally { Reset(); }
     }
 
+    // Page, bridges and scripts all answer through this line. Only a clear yes approves; other words reach the agent.
+    [Theory]
+    [InlineData("YES", "yes", false)]
+    [InlineData(" y. ", "yes", false)]
+    [InlineData("=yes", "yes", false)]
+    [InlineData("No.", "no", false)]
+    [InlineData("you must NOT delete anything", "you must NOT delete anything", true)]
+    [InlineData("yes but not today", "yes but not today", true)]
+    [InlineData("=not yet", "not yet", true)]
+    [InlineData("!no", "!no", true)]
+    public void ConfirmChoice_OnlyAClearYesIsAYes(string typed, string value, bool own)
+    {
+        bool stdio = MuxConsole.StdioMode;
+        var output = System.Console.Out;
+        try
+        {
+            System.Console.SetOut(new StringWriter());
+            foreach (var mode in new[] { true, false })
+            {
+                MuxConsole.StdioMode = mode;
+                Script(typed);
+                var c = MuxConsole.ConfirmChoice("Delete all?");
+                Assert.Equal((false, own, value), (c.Cancelled, c.Custom, c.Value));
+            }
+            MuxConsole.StdioMode = true;
+            Script(typed);
+            Assert.Equal(value == "yes", MuxConsole.Confirm("Delete all?", defaultValue: true));
+        }
+        finally { MuxConsole.StdioMode = stdio; System.Console.SetOut(output); Reset(); }
+    }
+
+    [Fact]
+    public async Task AskUser_Confirm_GivesTheAgentTheUsersOwnWords()
+    {
+        bool stdio = MuxConsole.StdioMode;
+        var output = System.Console.Out;
+        try
+        {
+            System.Console.SetOut(new StringWriter());
+            MuxConsole.StdioMode = true;
+            Script("you must NOT delete anything");
+            var answer = (await LocalAiFunctions.AskUserTool.InvokeAsync(new(new Dictionary<string, object?> { ["question"] = "Delete next?", ["type"] = "confirm" })))?.ToString();
+            Assert.Contains("did not confirm", answer);
+            Assert.Contains("you must NOT delete anything", answer);
+        }
+        finally { MuxConsole.StdioMode = stdio; System.Console.SetOut(output); Reset(); }
+    }
+
     [Fact]
     public void ConfirmChoice_Cancel_ReturnsCancelled()
     {
