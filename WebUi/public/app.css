@@ -632,6 +632,7 @@ span.g-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-
 pre.raw { margin: 0; max-width: 100%; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--code)/1.6 var(--mono); }
 .access { gap: 8px; align-items: center; } .access > .set-hint { flex: 1; min-width: 180px; margin: 0; } .server .access { margin-top: 10px; } .ws-access { padding: 6px 10px; border-bottom: 1px solid var(--edge); }
 .g-signin { display: grid; gap: 6px; } .g-signin .set-hint { margin: 0; } .g-keep { display: flex; gap: 6px; align-items: center; font-size: var(--small); color: var(--muted); } .g-dot.signin { fill: var(--amber); background: var(--amber); }
+.share-body { display: grid; gap: 10px; padding: 0 8px 8px; max-width: 420px; } .share-body p { margin: 0; }
 .out-card { position: relative; } .out-card > .act { position: absolute; top: 4px; right: 4px; z-index: 1; opacity: .7; } .out-card pre { max-height: none; }
 .opt > span { flex: 1; min-width: 0; text-align: left; } .ask .keys, .welcome .keys { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--small); color: var(--muted); margin: 0; }
 @media (hover: none) { .ask .keys, .welcome .keys { display: none; } }

@@ -99,6 +99,39 @@ public sealed class WebNextChatTests(BrowserFixture browser) : IClassFixture<Bro
     });
 
     [BrowserFact]
+    public Task Share_SaysWhereLiveSharingIs_AndSavesAReadableCopy() => Run(async c =>
+    {
+        c.Emit(new { type = "user_input", text = "what is <script>alert(1)</script>?" },
+            new { type = "agent_turn_start", agent = "MuxAgent" },
+            new { type = "tool_call", tool = "read_file", callId = "1", args = new { path = "notes.md" } },
+            new { type = "tool_result", callId = "1", result = "the secret output" },
+            new { type = "stream", agent = "MuxAgent", text = "It is a **tag**.\n\n```js\nrun();\n```" },
+            new { type = "stream_end", agent = "MuxAgent" }, new { type = "prompt" });
+        foreach (var (name, end) in new[] { ("Save as HTML", ".html"), ("Save as Markdown", ".md") })
+        {
+            await c.Box.FillAsync("/share");
+            await c.Box.PressAsync("Escape");
+            await c.Box.PressAsync("Enter");
+            await Expect(c.Page.Locator(".share-body")).ToContainTextAsync("terminal");
+            var download = await c.Page.RunAndWaitForDownloadAsync(() => c.Page.GetByRole(AriaRole.Button, new() { Name = name }).ClickAsync());
+            Assert.EndsWith(end, download.SuggestedFilename);
+            var text = await File.ReadAllTextAsync(await download.PathAsync());
+            Assert.Contains("read_file notes.md", text);
+            Assert.DoesNotContain("the secret output", text);
+            Assert.Contains("run();", text);
+            if (end == ".md") Assert.Contains("It is a **tag**.", text);
+            else
+            {
+                Assert.Contains("<strong>tag</strong>", text);
+                Assert.Contains("&lt;script&gt;", text);
+                Assert.DoesNotContain("<script", text);
+                Assert.DoesNotContain("<button", text);
+            }
+        }
+        Assert.DoesNotContain("/share", c.Sent);
+    });
+
+    [BrowserFact]
     public Task Enter_Sends_ShiftEnterBreaksTheLine_AndAnAtWordStillSends() => Run(async c =>
     {
         await c.Box.FillAsync("one");
