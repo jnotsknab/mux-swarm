@@ -24,6 +24,7 @@ _lock, _ids, _job, _waiting = threading.Lock(), itertools.count(1), [], {}
 _first = json.loads(sys.stdin.readline() or '{"method": "initialize"}')
 DATA = Path((_first.get("params") or {}).get("dataDir") or HERE / "data")
 DATA.mkdir(parents=True, exist_ok=True)
+FOLDERS = (_first.get("params") or {}).get("folders") or []    # where agents may work; the user may choose any folder
 
 
 # -- stopping a request -------------------------------------------------------------------------

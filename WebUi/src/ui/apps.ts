@@ -85,7 +85,7 @@ export function Extensions() {
   if (extInfo.value.ready && !extInfo.value.enabled) {
     const run = (line: string) => { cur().draft.value = line; void submit(cur()); };
     return html`<div class="pad scroll"><h2>Extensions</h2><p>Extensions are off. They add panels, tools, commands and looks, and let the agent build small apps for this page.</p>
-      <div class="row"><button class="btn main" onClick=${() => run('/set extensions.enabled on')}>Turn extensions on</button><button class="btn" onClick=${() => run('/refresh')}>Reload</button></div></div>`;
+      <div class="row"><button class="btn main" onClick=${() => run('/apps on')}>Turn them on</button></div></div>`;
   }
   const group = (kind: string, title: string, none: string) => {
     const l = list.filter((e) => e.kind === kind);

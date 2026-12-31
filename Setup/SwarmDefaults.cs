@@ -176,6 +176,7 @@ public static class SwarmDefaults
         if (HasEnabled("ChromaDB")) singleAgentServers.Add("ChromaDB");
         if (HasEnabled("BraveSearchMCP")) singleAgentServers.Add("BraveSearchMCP");
         if (HasEnabled("Shell")) singleAgentServers.Add("Shell");
+        singleAgentServers.Add(Engine.Extensions.AppTools.Server);   // apps, panels and the look; present while extensions are on
 
 
         var filteredFsPattern = new[] { "Filesystem_list_allowed_directories", "Filesystem_read_file", "Filesystem_read_text_file", "Filesystem_search_files", "Filesystem_list_directory" };
@@ -228,6 +229,7 @@ public static class SwarmDefaults
             if (HasEnabled("BraveSearchMCP")) mcp.Add("BraveSearchMCP");
             if (HasEnabled("Fetch")) mcp.Add("Fetch");
             if (HasEnabled("Shell")) mcp.Add("Shell");
+            mcp.Add(Engine.Extensions.AppTools.Server);
 
             /*var toolPatterns = PlatformContext.IsWindows
                 ? new[] { "Windows_Shell" }

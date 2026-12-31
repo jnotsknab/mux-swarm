@@ -103,6 +103,7 @@ public static partial class ServeMode
         app.MapPost("/api/apps/{name}/keep", (HttpContext c, string name) => WriteResult(c, ExtensionHub.Keep(name)));
         app.MapDelete("/api/apps/{name}", (HttpContext c, string name) => WriteResult(c, ExtensionHub.Delete(name)));
 
+        app.MapPost("/api/look", async (HttpContext c) => await WriteJson(c, 200, new { waiting = ExtensionLook.Answer(await ReadBody(c)) }));
         app.MapGet("/api/layout", (HttpContext c) => WriteJson(c, 200, ExtensionLayout.Read()));
         app.MapPost("/api/layout/state", async (HttpContext c) =>
         {

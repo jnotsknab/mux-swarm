@@ -309,20 +309,23 @@ internal static partial class ExtensionWeb
         await context.Response.Body.WriteAsync(bytes);
     }
 
-    /// <summary>Web themes and unscoped CSS from every enabled extension; later extension names win an id.</summary>
+    /// <summary>Web themes and unscoped CSS from every enabled extension; later extension names win an id. An opened mini
+    /// app brings its themes too, with files under its revision address; its unscoped CSS is for the current page only.</summary>
     internal static (List<Theme> Themes, List<string> GlobalCss) Collect()
     {
         var themes = new List<Theme>();
         var css = new List<string>();
         foreach (var e in ExtensionRegistry.Loaded.Extensions)
         {
-            if (e.Web is not { } w || ExtensionHub.IsAppDirectory(e.Dir)) continue;
+            if (e.Web is not { } w) continue;
+            bool app = ExtensionHub.IsAppDirectory(e.Dir);
+            string At(string url) => app ? url.Insert($"/ext/{e.Name}/".Length, $"@{ExtensionHub.Rev(e.Name)}/") : url;
             foreach (var t in w.Themes)
             {
                 themes.RemoveAll(x => x.Id == t.Id);
-                themes.Add(t);
+                themes.Add(t with { Css = [.. t.Css.Select(At)], Fonts = [.. t.Fonts.Select(f => f with { Url = At(f.Url) })] });
             }
-            css.AddRange(w.GlobalCss);
+            if (!app) css.AddRange(w.GlobalCss);
         }
         return (themes, css);
     }
