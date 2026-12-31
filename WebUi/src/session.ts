@@ -148,7 +148,7 @@ export class Session {
       case 'user_input': return this.userInput(ev);
       case 'agent_turn_start':
         this.endText(); this.working.value = true; this.failed.value = false; this.since.value = Date.now();
-        this.agent.value = ev.agent || this.agent.value;
+        this.agent.value = this.info.peek().agent || this.agent.peek() || ev.agent || '';
         this.add({ kind: 'turn', agent: ev.agent || 'Agent', at: new Date() });
         return;
       case 'agent_turn_end': this.endText(); return;
@@ -179,7 +179,7 @@ export class Session {
         this.working.value = true;
         this.status.value = 'Running ' + ev.tool;
         this.line(ev.tool + ' ' + targetOf(args));
-        if (ev.agent && ev.agent !== this.agent.value) this.sub(ev.agent, ev.tool + ' ' + targetOf(args), false);
+        if (ev.agent && ev.agent !== (this.info.peek().agent || this.agent.peek())) this.sub(ev.agent, ev.tool + ' ' + targetOf(args), false);
         return;
       }
       case 'tool_result': {

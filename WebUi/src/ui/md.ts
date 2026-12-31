@@ -18,6 +18,7 @@ function inline(text: string): any[] {
   return out;
 }
 
+const LIST = /^\s*([-*]|\d+[.)])\s+/;
 export function blocks(src: string) {
   const out: string[] = [];
   let cur: string[] = [], fence = false;
@@ -28,7 +29,11 @@ export function blocks(src: string) {
       if (fence) { out.push(cur.join('\n')); cur = []; }
       fence = !fence;
     } else if (!fence && !line.trim()) { if (cur.length) { out.push(cur.join('\n')); cur = []; } }
-    else cur.push(line);
+    else {
+      // A list or heading may follow a line of text with no blank line between them.
+      if (!fence && cur.length && (LIST.test(line) && !LIST.test(cur[0]) || /^#{1,4}\s/.test(line))) { out.push(cur.join('\n')); cur = []; }
+      cur.push(line);
+    }
   }
   if (cur.length) out.push(cur.join('\n'));
   return out;

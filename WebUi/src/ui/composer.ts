@@ -10,6 +10,8 @@ const MODES: [string, string][] = [['agent', 'Single agent'], ['swarm', 'Swarm']
 const TOGGLES: [string, string][] = [['plan', 'Plan'], ['ultra', 'Ultra'], ['giga', 'Giga'], ['sub', 'Sub-agents']];
 const IDLE_SAFE = new Set(['/setmodel', '/effort', '/plan', '/ultra', '/giga', '/sub', '/psub', '/compact', '/qc', '/exit', '/resume']);
 
+/** Commands the engine takes that its catalog does not list: Enter sends them instead of completing. */
+const ALIASES = new Set(['/sub', '/psub', '/qc', '/exit']);
 const models = signal<string[]>([]);
 let asked = false;
 function loadModels(thread: string) {
@@ -18,11 +20,34 @@ function loadModels(thread: string) {
   api('/api/models', {}, thread).then((r) => { models.value = r.items || []; }, () => { asked = false; });
 }
 
-/** Leave the open session (if any) and start one in another mode. */
-function setMode(session: Session, mode: string) {
-  if ((session.info.peek().mode || 'interactive') !== 'interactive') send('/qc', session);
-  if (mode) send('/' + mode, session);
+/** Wait until serve reports what was asked for (commands run one after another, at their own speed). */
+async function until(session: Session, ok: (s: any) => boolean): Promise<boolean> {
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    try { const s = await api('/api/status', {}, session.id); if (ok(s)) { session.info.value = s; return true; } } catch { /* try again */ }
+  }
+  toast('The engine did not answer in time.');
+  return false;
 }
+/** End the open session, if any. True when serve is back at its main menu. */
+async function leave(session: Session): Promise<boolean> {
+  if (await atMenu(session)) return true;
+  send('/qc', session);
+  return until(session, (s) => s.mode === 'interactive');
+}
+async function setMode(session: Session, mode: string) {
+  if (await leave(session) && mode) send('/' + mode, session);
+}
+/** Plan, ultra, giga and sub-agents are set at serve's main menu: an open session is ended and started again. */
+async function toggleMode(session: Session, k: string) {
+  const menu = await atMenu(session);
+  if (!menu && !confirm('Changing this starts a new session. The current one is saved. Continue?')) return;
+  const before = session.info.peek(), mode = menu ? '' : String(before.mode || 'agent').toLowerCase(), was = !!before[k];
+  if (!await leave(session)) return;
+  send('/' + k, session);
+  if (await until(session, (s) => !!s[k] !== was) && mode) send('/' + mode, session);
+}
+
 /** Commands the page handles itself, and the ones that need the session ended first. */
 function local(session: Session, text: string): 'done' | 'wait' | null {
   const cmd = text.split(/\s+/)[0].toLowerCase();
@@ -36,8 +61,7 @@ function local(session: Session, text: string): 'done' | 'wait' | null {
   const known = commands.peek().find((c) => c.cmd === cmd);
   if (known && known.scope === 'repl' && !known.inSessionSafe && !IDLE_SAFE.has(cmd) && (session.info.peek().mode || 'interactive') !== 'interactive') {
     if (!confirm(`${cmd} runs outside a session. End this session first? It is saved.`)) return 'wait';
-    send('/qc', session);
-    setTimeout(() => send(text, session), 400);
+    leave(session).then((ok) => { if (ok) send(text, session); });
     return 'done';
   }
   return null;
@@ -138,7 +162,7 @@ function Toolbar({ session }: { session: Session }) {
       ${s.effort && !['low', 'medium', 'high', 'max'].includes(String(s.effort).toLowerCase()) && html`<option value=${String(s.effort).toLowerCase()}>${s.effort}</option>`}</select>
     <button type="button" class="chip modes" popovertarget="m-modes" data-on=${TOGGLES.some(([k]) => s[k])} title="Plan, ultra, giga and sub-agent modes">${TOGGLES.filter(([k]) => s[k]).map(([, t]) => t).join(' + ') || 'Modes'}</button>
     <div id="m-modes" popover class="menu modes-menu" onToggle=${(e: any) => { if (e.newState !== 'open') return; const b = (e.target.previousElementSibling as HTMLElement).getBoundingClientRect(), m = e.target; m.style.top = Math.max(8, b.top - m.offsetHeight - 6) + 'px'; m.style.left = Math.max(8, Math.min(b.left, innerWidth - m.offsetWidth - 8)) + 'px'; }}>
-      ${TOGGLES.map(([k, t]) => html`<label key=${k}><input type="checkbox" checked=${!!s[k]} onClick=${(e: any) => { e.preventDefault(); send('/' + k, session); }}/> ${t}</label>`)}</div>
+      ${TOGGLES.map(([k, t]) => html`<label key=${k}><input type="checkbox" checked=${!!s[k]} onClick=${(e: any) => { e.preventDefault(); toggleMode(session, k); }}/> ${t}</label>`)}</div>
     ${s.tokenThreshold > 0 && html`<span class=${'ctx' + (pct >= 75 ? ' full' : '')} title=${`${s.tokens} of ${s.tokenThreshold} tokens before compaction`}><i><b style=${`width:${pct}%`}></b></i>${Math.round(pct)}%</span>`}
   </div>`;
 }
@@ -152,7 +176,7 @@ function StockComposer({ session }: { session: Session }) {
   const key = (e: any) => {
     const open = list.length > 0;
     if (open && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.altKey) { e.preventDefault(); setSel((s) => (s + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length); }
-    else if (open && (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && list[sel % list.length].value.trim() !== v.trim()))) { e.preventDefault(); take(list[sel % list.length]); }
+    else if (open && (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !list.some((c) => c.value.trim() === v.trim()) && !ALIASES.has(v.trim())))) { e.preventDefault(); take(list[sel % list.length]); }
     else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); hist.current = -1; submit(session); }
     else if (e.key === 'Escape') { if (open) { e.stopPropagation(); setDismissed(v); } else if (working) session.stop(); }
     else if ((e.key === 'ArrowUp' && (!v || hist.current >= 0)) || (e.key === 'ArrowDown' && hist.current >= 0)) {

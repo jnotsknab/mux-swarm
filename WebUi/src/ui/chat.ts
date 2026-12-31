@@ -146,7 +146,7 @@ function Transcript() {
   useLayoutEffect(() => { if (items[n - 1]?.kind === 'user') { stick.current = true; box.current.scrollTop = box.current.scrollHeight; setAway(false); } }, [n]);
   // The engine's start-up notices are not a conversation: until one starts, show the welcome.
   const fresh = !items.some((i) => i.kind !== 'note' || (i.level !== 'info' && i.level !== 'success'));
-  const from = Math.max(0, n - shown), lead = session.agent.value;
+  const from = Math.max(0, n - shown), lead = session.info.value.agent || session.agent.value;
   return html`<div class="transcript" ref=${box} onScroll=${scroll} role="log" aria-label="Conversation" data-mux="transcript"><div class="column" ref=${col}>
       ${fresh && html`<${Welcome} session=${session}/>`}
       ${from > 0 && html`<button class="btn quiet" onClick=${() => { stick.current = false; setShown(shown + PAGE); }}>Show ${Math.min(PAGE, from)} earlier items</button>`}
