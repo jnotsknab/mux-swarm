@@ -13,7 +13,7 @@ import { prefs } from '../prefs.js';
 import { VoiceButtons, LiveLine } from './voice.js';
 import { fileIndex, find, size, lookup, baseName, fileUrl } from './files/common.js';
 import { openSettings } from './settings.js';
-import { send, agents, commands, toast, cur } from '../app.js';
+import { send, answer, asking, agents, commands, toast, cur } from '../app.js';
 import { opt, onEvent, type Session } from '../session.js';
 
 const stored = (key: string, fallback: any) => { try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; } catch { return fallback; } };
@@ -21,7 +21,7 @@ const keep = (key: string, value: any) => { try { localStorage.setItem(key, JSON
 
 // ---- history: the classic page's own list, oldest first
 const HISTORY = 'muxCmdHistory.v1';
-const history = (): string[] => stored(HISTORY, []);
+const history = (): string[] => [stored(HISTORY, [])].flat().filter((x) => typeof x === 'string');
 function remember(text: string) {
   const h = history();
   if (!text || h[h.length - 1] === text) return;
@@ -83,24 +83,31 @@ export async function run(session: Session, text: string): Promise<boolean> {
 let sending = false;
 export async function submit(session: Session): Promise<boolean> {
   if (sending) return false;
-  const text = session.draft.peek().trim();
+  const raw = session.draft.peek(), text = raw.trim();
   const files = session.files.peek();
   if (!text && !files.length) return false;
   const command = text.startsWith('/') && !text.includes('\n') && !files.length;
-  const done = () => { remember(text); session.draft.value = ''; session.files.value = []; };
-  if (command && local(session, text)) { done(); return true; }
+  // The box is free for the next message at once; what could not be sent comes back in front of what was typed since.
+  const take = () => { session.draft.value = ''; session.files.value = []; };
+  const giveBack = () => { const now = session.draft.peek(); session.draft.value = now ? raw.replace(/\s*$/, '\n') + now : raw; session.files.value = [...files, ...session.files.peek()]; };
+  if (command && local(session, text)) { remember(text); take(); return true; }
   const full = [...files.map((f) => `[file: ${f.path}]`), text].join('\n').trim();
+  let ok = false;
   sending = true;
+  take();
   try {
-    if (session.working.peek()) { const ok = send('__STEER__ ' + full, session); if (ok) done(); return ok; }
-    if (command) { if (!await prepare(session, text)) return false; }
+    if (session.working.peek()) return ok = send('__STEER__ ' + full, session);
+    const known = command && commands.peek().some((c) => c.cmd === text.split(/\s+/)[0].toLowerCase());
+    if (known && asking(session)) return false;
+    if (command && !session.ask.peek()) { if (!await prepare(session, text)) return false; }
     // Another runtime cannot be asked over HTTP; its replayed history says whether a session is open there.
+    else if (session.ask.peek()) { /* the text is the answer */ }
     else if (remoteSocket(session.id) ? !session.mode.peek() : await atMenu(session)) send('/agent', session);
-    const ok = send(full, session);
+    const question = session.ask.peek();
+    ok = question ? answer(question, full, session) : send(full, session);
     if (!ok && remoteSocket(session.id)) toast(`Not sent: ${remote.peek()!.label} is not connected. Sign in to it under Graph, or go back to this server.`);
-    if (ok) done();
     return ok;
-  } finally { sending = false; }
+  } finally { sending = false; if (ok) remember(text); else giveBack(); }
 }
 
 export async function upload(session: Session, list: FileList | File[]) {
@@ -248,8 +255,8 @@ export const Composer = register('composer', StockComposer);
 const typing = (t: any) => !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 addEventListener('keydown', (e) => {
   const t = e.target as any;
-  // Keys typed into the browser panel's page belong to that page.
-  if (e.defaultPrevented || t?.closest?.('[data-keys=page]')) return;
+  // Keys typed into the browser panel's page belong to that page, and those of an input method to the input method.
+  if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || t?.closest?.('[data-keys=page]')) return;
   if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === 'Space') { e.preventDefault(); setCollapsed(!collapsed.peek(), true); return; }
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l') {
     if (t?.closest?.('.cm-editor, .monaco-editor, .xterm')) return;

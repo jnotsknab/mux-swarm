@@ -5,7 +5,7 @@ import { ask } from './pop.js';
 import { Icon } from './icons.js';
 import { addSettings, sections, prefs, defaults, pref, setPref, writePrefs, type Row } from '../prefs.js';
 import { theme, overrides, scheme, motion, themes, fixedScheme, chooseTheme, SCHEMES, MOTIONS } from './look.js';
-import { fontError, installed, type Font } from './apply.js';
+import { fontError, installed, ownFonts } from './apply.js';
 import { ConfigEditor } from './config-edit.js';
 import { Updates, checkForUpdate } from './update.js';
 import { config, health, commands, toast, cur } from '../app.js';
@@ -39,12 +39,12 @@ const FONTS: Record<string, string[]> = {
   fontSerif: ['Newsreader', 'Source Serif 4', 'Literata', 'Georgia', 'Iowan Old Style', 'Times New Roman'],
 };
 function FontPick({ row }: { row: Row }) {
-  const custom = (pref<Font[]>('customFonts') || []).map((f) => f.name), value = pref<string>(row.key);
+  const custom = ownFonts().map((f) => f.name), value = pref<string>(row.key);
   const list = [...new Set([...FONTS[row.key], ...custom, value])];
   return html`<select class="field" aria-label=${row.label} value=${value} onChange=${(e: any) => setPref(row.key, e.target.value)}>${list.map((n) => html`<option key=${n} value=${n}>${n}${custom.includes(n) || installed(n) ? '' : ' (downloaded)'}</option>`)}</select>`;
 }
 function FontUpload() {
-  const pick = useRef<any>(null), list = pref<Font[]>('customFonts') || [];
+  const pick = useRef<any>(null), list = ownFonts();
   const add = async (files: FileList) => {
     for (const file of Array.from(files)) {
       const ext = (file.name.split('.').pop() || '').toLowerCase();
@@ -52,7 +52,7 @@ function FontUpload() {
       const dataUrl = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = no; r.readAsDataURL(file); });
       const name = file.name.replace(/\.(woff2?|ttf|otf)$/i, ''), format = ext === 'ttf' ? 'truetype' : ext === 'otf' ? 'opentype' : ext;
       fontError.value = '';
-      if (!setPref('customFonts', [...(pref<Font[]>('customFonts') || []).filter((f) => f.name !== name), { name, dataUrl, format }])) toast('The browser has no room to keep this font: it is gone after a reload.');
+      if (!setPref('customFonts', [...ownFonts().filter((f) => f.name !== name), { name, dataUrl, format }])) toast('The browser has no room to keep this font: it is gone after a reload.');
     }
   };
   const remove = (name: string) => {

@@ -7,7 +7,7 @@ import { viewing } from './chat.js';
 import { copy } from './fold.js';
 import { api } from '../api.js';
 import { loadHistory, type Session } from '../session.js';
-import { threads, maxThreads, current, sessions, agents, session, mapVersion, open, newThread, closeThread, renameThread, resume, send, pins, names, stored, toast } from '../app.js';
+import { threads, maxThreads, current, sessions, agents, session, mapVersion, open, newThread, closeThread, renameThread, resume, answer, pins, names, stored, toast } from '../app.js';
 import { saveSession, shareDialog } from './export.js';
 
 export const collapsed = stored('collapsed', false);
@@ -83,8 +83,8 @@ const Thread = register('sidebar.thread', function StockThread({ t }: { t: Row }
     ${here && t.subs.length > 0 && t.state === 'working' && html`<ul class="subs" aria-label="Sub-agents">${t.subs.map((a) => html`<li key=${a.agent}><span class=${'sign ' + (a.done ? 'done' : 'working')}></span><b>${a.agent.replace(/Agent$/, '')}</b><span>${a.done ? 'done' : a.now}</span></li>`)}</ul>`}
     ${ask && !on && html`<div class="answer-here" onClick=${stop} onDblClick=${stop} onKeyDown=${stop}>
       <button class="ans" aria-expanded=${answers} onClick=${() => setAnswers(!answers)}>${answers ? 'Hide' : 'Answer here'}</button>
-      ${answers && html`<div class="choices">${opts.map((c, i) => html`<button key=${c} onClick=${() => send(ask.type === 'confirm_request' ? (i ? 'n' : 'y') : String(i + 1), t.s)}><kbd>${i + 1}</kbd><span>${c}</span></button>`)}
-        <form class="row" onSubmit=${(e: any) => { e.preventDefault(); if (text.trim()) { send(ask.type === 'input_request' ? text : '=' + text, t.s); setText(''); } }}><input class="field" aria-label="Your answer" placeholder="Your own answer" value=${text} onInput=${(e: any) => setText(e.target.value)}/></form></div>`}</div>`}
+      ${answers && html`<div class="choices">${opts.map((c, i) => html`<button key=${c} disabled=${t.s.ask.value!.sent.value} onClick=${() => answer(t.s.ask.value!, ask.type === 'confirm_request' ? (i ? 'n' : 'y') : String(i + 1), t.s)}><kbd>${i + 1}</kbd><span>${c}</span></button>`)}
+        <form class="row" onSubmit=${(e: any) => { e.preventDefault(); if (text.trim() && answer(t.s.ask.value!, ask.type === 'input_request' ? text : '=' + text, t.s)) setText(''); }}><input class="field" aria-label="Your answer" placeholder="Your own answer" value=${text} onInput=${(e: any) => setText(e.target.value)}/></form></div>`}</div>`}
     <button class="more" aria-label=${'Actions for ' + t.name} title="Actions" onClick=${(e: any) => openMenu(e, { thread: t.id })}>···</button></div>`;
 });
 

@@ -50,6 +50,8 @@ export class Session {
   working = signal(false);
   status = signal('');
   ask = signal<Item | null>(null);
+  /** When a question was last answered here. */
+  answeredAt = 0;
   conn = signal('connecting');
   title = signal('');
   agent = signal('');
@@ -357,7 +359,7 @@ export class Session {
         return;
       case 'confirm_request': case 'select_request': case 'multiselect_request': case 'input_request': {
         this.endText();
-        const it = this.add({ kind: 'ask', ev, answer: signal(null) });
+        const it = this.add({ kind: 'ask', ev, answer: signal(null), sent: signal(false) });
         this.ask.value = it;
         this.working.value = false;
         this.line(plain(ev.prompt || 'Needs an answer').split('\n')[0]);
@@ -501,7 +503,7 @@ export class Session {
     if (!text || text === '__CANCEL__') return;
     if (this.quiet.delete(text.toLowerCase())) { if (/^\/(qc|exit)$/i.test(text)) { this.mode.value = ''; this.title.value = ''; this.resumed.value = ''; this.saved.value = ''; } return; }
     const ask = this.ask.value;
-    if (ask) { ask.answer.value = text; this.ask.value = null; this.working.value = true; return; }
+    if (ask) { if (!this.replaying) this.answeredAt = Date.now(); ask.answer.value = text; this.ask.value = null; this.working.value = true; return; }
     // A new message starts a new batch of delegations.
     this.roster = null; this.rows = new Map(); this.subs.value = [];
     // A steering message lands after the text being written, which goes on in its own place.

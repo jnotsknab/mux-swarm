@@ -4,6 +4,8 @@ import { pref, defaults } from '../prefs.js';
 
 export interface Font { name: string; dataUrl: string; format?: string }
 export const fontError = signal('');
+/** The uploaded fonts; an entry an old export or a hand edit left incomplete is skipped. */
+export const ownFonts = (): Font[] => { const l = pref<any>('customFonts'); return Array.isArray(l) ? l.filter((f) => typeof f?.name === 'string' && typeof f.dataUrl === 'string') : []; };
 const loaded = new Map<string, any>();
 /** Uploaded fonts are registered from their bytes: the page's policy does not let a style sheet load data: fonts. */
 function loadFonts(list: Font[]) {
@@ -44,8 +46,8 @@ export function applyPrefs() {
   effect(() => {
     const root = document.documentElement, style = root.style;
     const set = (name: string, value: string | null) => { if (value === null) style.removeProperty(name); else style.setProperty(name, value); };
-    loadFonts(pref<Font[]>('customFonts') || []);
-    for (const key of ['fontMono', 'fontSans', 'fontSerif']) if (pref(key) !== defaults[key]) fetchFont(pref<string>(key), pref<Font[]>('customFonts') || []);
+    loadFonts(ownFonts());
+    for (const key of ['fontMono', 'fontSans', 'fontSerif']) if (pref(key) !== defaults[key]) fetchFont(pref<string>(key), ownFonts());
     const size = pref<number>('uiFontSize') / defaults.uiFontSize, sized = size !== 1;
     set('--ui-size', sized ? `${15 * size}px` : null); set('--small', sized ? `${13 * size}px` : null);
     set('--prose-size', sized ? `${17 * size}px` : null); set('--code', sized ? `${13 * size}px` : null);

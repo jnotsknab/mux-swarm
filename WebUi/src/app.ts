@@ -1,13 +1,13 @@
 // State shared by the whole page: the threads, the one on screen, saved sessions, toasts and settings.
 import { signal, effect } from 'mux';
 import { api } from './api.js';
-import { Session, onEvent } from './session.js';
+import { Session, onEvent, type Item } from './session.js';
 import { connection } from './connection.js';
 import { seat } from './ui/faces.js';
 
 export const stored = <T>(key: string, initial: T) => {
   let v = initial;
-  try { const s = localStorage.getItem('muxui.' + key); if (s !== null) v = JSON.parse(s); } catch { /* storage blocked */ }
+  try { const s = localStorage.getItem('muxui.' + key); if (s !== null) v = JSON.parse(s); if (initial !== null && (v === null || typeof v !== typeof initial || Array.isArray(v) !== Array.isArray(initial))) v = initial; } catch { /* storage blocked */ }
   const sig = signal<T>(v);
   sig.subscribe((x) => { try { localStorage.setItem('muxui.' + key, JSON.stringify(x)); } catch { /* storage blocked */ } });
   return sig;
@@ -45,9 +45,28 @@ export function toast(text: string, from?: string) {
 const fail = (e: any) => toast(String(e?.message || e));
 
 export function send(line: string, s: Session = cur()): boolean {
+  // Serve hands the next line to whoever asked: a command would become the answer.
+  if (line.startsWith('/') && asking(s)) return false;
+  return deliver(line, s);
+}
+/** True, and says so, while the agent waits for an answer. */
+export function asking(s: Session): boolean {
+  if (!s.ask.peek()) return false;
+  toast('The agent has a question. Answer or cancel it first.');
+  return true;
+}
+function deliver(line: string, s: Session): boolean {
   if (s.send(line)) return true;
   toast('Not connected. Trying again.');
   return false;
+}
+
+/** Answer a question, once: a second line would wait in serve and answer the agent's next question. What comes right
+ *  after an answer was meant for the old card too: the rest of a double click, a key pressed again. */
+export function answer(it: Item, lines: string | string[], s: Session): boolean {
+  if (it.sent.peek() || it.answer.peek() != null || Date.now() - s.answeredAt < 500) return false;
+  for (const line of [lines].flat()) if (!deliver(line, s)) return false; else { it.sent.value = true; s.answeredAt = Date.now(); }
+  return true;
 }
 
 export async function refreshThreads() {

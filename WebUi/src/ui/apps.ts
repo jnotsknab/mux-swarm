@@ -1,5 +1,5 @@
 // The Extensions panel (what is installed, mini apps, start a new one) and the Source panel that edits them while they run.
-import { html, signal, useEffect, useRef, useState } from 'mux';
+import { html, signal, useEffect, useState } from 'mux';
 import { api } from '../api.js';
 import { toast, cur } from '../app.js';
 import { Access } from './access.js';
@@ -95,23 +95,62 @@ export function Extensions() {
     ${x ? html`<${Detail} key=${x.name} x=${x}/>` : html`<div class="ext-main"><h2>Nothing here yet</h2><p>Ask the agent for the view you are missing. It writes a mini app and opens it as a panel.</p><p class="muted">An extension can also replace these parts: ${partNames().join(', ')}.</p></div>`}</div>`;
 }
 
+/** The sources being edited. This lives outside the panel, so closing it or going to another file loses nothing. */
+interface Edit { text: string; saved: string; undo: string[]; stale: boolean; busy: boolean }
+const edits = new Map<string, Edit>(), edited = signal(0);
+const fileUrl = (name: string, path: string) => `/api/ext/${name}/file?path=${encodeURIComponent(path)}`;
+const onDisk = async (url: string): Promise<string> => { const t = await api(url); return typeof t === 'string' ? t : JSON.stringify(t, null, 2); };
+const dirty = (d?: Edit) => !!d && d.text !== d.saved;
+addEventListener('beforeunload', (e) => { if ([...edits.values()].some(dirty)) e.preventDefault(); });
+async function loadSource(url: string, discard = false) {
+  const was = edits.get(url), saved = was?.saved, disk = await onDisk(url), d = edits.get(url);
+  if (d !== was || d?.saved !== saved || d?.busy) return;            // saved meanwhile: this answer is older
+  if (d && dirty(d) && !discard) d.stale = disk !== d.saved && disk !== d.text;
+  else edits.set(url, { text: disk, saved: disk, undo: d?.undo || [], stale: false, busy: false });
+  edited.value++;
+}
+/** Save. Unless forced, the disk is read first: the agent edits these files too, and its change is not overwritten. */
+async function saveSource(url: string, force = false): Promise<boolean> {
+  const d = edits.get(url);
+  if (!d || d.busy || (!dirty(d) && !force)) return false;
+  const text = d.text;
+  d.busy = true;
+  try {
+    if (!force) { const disk = await onDisk(url); if (disk !== d.saved && disk !== text) { d.stale = true; return false; } }
+    await api(url, { method: 'PUT', body: text });
+    d.undo.push(d.saved); d.saved = text; d.stale = false;
+    return true;
+  } catch (e: any) { toast(e.message); return false; } finally { d.busy = false; edited.value++; }
+}
+async function undoSave(url: string) {
+  const d = edits.get(url), text = d?.undo.pop();
+  if (!d || text === undefined) return;
+  d.text = text;
+  if (await saveSource(url)) d.undo.pop(); else { d.undo.push(text); d.text = d.saved; await loadSource(url).catch((e) => toast(e.message)); } // changed on disk: show that
+  edited.value++;
+}
+
 export function Source() {
-  const e = editing.value, x = e && exts.value.find((i) => i.name === e.name), [files, setFiles] = useState<string[]>([]), [text, setText] = useState(''), [saved, setSaved] = useState(''), undo = useRef<string[]>([]);
+  const e = editing.value, x = e && exts.value.find((i) => i.name === e.name), [files, setFiles] = useState<string[]>([]);
+  edited.value;
   const path = e?.path && files.includes(e.path) ? e.path : files.find((f) => f.endsWith('.js')) || files[0];
-  const at = (p: string) => `/api/ext/${e!.name}/file?path=${encodeURIComponent(p)}`, error = (er: any) => toast(er.message);
-  useEffect(() => { setFiles([]); if (e) api(`/api/ext/${e.name}/files`).then((l) => setFiles(l.filter((f: string) => /\.(m?js|css|json|py|md|txt|html|svg|sh|toml|ya?ml)$/i.test(f)).slice(0, 60)), error); }, [e?.name]);
-  useEffect(() => { undo.current = []; setText(''); setSaved(''); if (e && path) api(at(path)).then((t) => { const s = typeof t === 'string' ? t : JSON.stringify(t, null, 2); setText(s); setSaved(s); }, error); }, [e?.name, path]);
+  const url = e && path ? fileUrl(e.name, path) : '', d = edits.get(url), error = (er: any) => toast(er.message);
+  useEffect(() => { let live = true; setFiles([]); if (e) api(`/api/ext/${e.name}/files`).then((l) => live && setFiles(l.filter((f: string) => /\.(m?js|css|json|py|md|txt|html|svg|sh|toml|ya?ml)$/i.test(f)).slice(0, 60)), error); return () => { live = false; }; }, [e?.name]);
+  useEffect(() => { if (url) loadSource(url).catch(error); }, [url, x?.rev]);
   if (!x || !e) return html`<div class="blank"><p>Pick something to edit in Extensions.</p><div class="row"><button class="btn" onClick=${() => openPanel('extensions')}>Open extensions</button></div></div>`;
-  const put = async (t: string, back = false) => { if (!await tell(api(at(path), { method: 'PUT', body: t }))) return; if (!back) undo.current.push(saved); setText(t); setSaved(t); };
   const bad = Object.values(x.reports).find((r) => !r.ok)?.message || x.errors[0];
+  const type = (text: string) => { if (d) { d.text = text; edited.value++; } };
   const key = (k: any) => {
-    if ((k.ctrlKey || k.metaKey) && k.key === 's') { k.preventDefault(); void put(text); }
-    if (k.key === 'Tab' && !k.shiftKey) { k.preventDefault(); k.target.setRangeText('  ', k.target.selectionStart, k.target.selectionEnd, 'end'); setText(k.target.value); }
+    if ((k.ctrlKey || k.metaKey) && k.key.toLowerCase() === 's') { k.preventDefault(); void saveSource(url); }
+    if (k.key === 'Tab' && !k.shiftKey && d) { k.preventDefault(); k.target.setRangeText('  ', k.target.selectionStart, k.target.selectionEnd, 'end'); type(k.target.value); }
   };
-  return html`<div class="source"><div class="row wrap bar2"><b>${x.kind === 'app' ? 'apps' : 'extensions'}/${x.name}</b>${files.map((f) => html`<button key=${f} class="chip" aria-pressed=${f === path} onClick=${async () => { if (text === saved || await ask({ title: 'Discard the changes?', text: 'This file has changes that are not saved.', ok: 'Discard', danger: true })) editing.value = { name: e.name, path: f }; }}>${f}</button>`)}</div>
+  const reload = async () => { if (await ask({ title: 'Load the file from disk?', text: 'Your changes are thrown away.', ok: 'Load from disk', danger: true })) loadSource(url, true).catch(error); };
+  return html`<div class="source"><div class="row wrap bar2"><b>${x.kind === 'app' ? 'apps' : 'extensions'}/${x.name}</b>${files.map((f) => html`<button key=${f} class="chip" aria-pressed=${f === path} onClick=${() => { editing.value = { name: e.name, path: f }; }}>${f}${dirty(edits.get(fileUrl(e.name, f))) ? ' *' : ''}</button>`)}</div>
     ${x.kind !== 'app' && html`<${Access} kind="configExposed"/>`}
-    <textarea spellcheck="false" aria-label=${'Source of ' + path} value=${text} onInput=${(k: any) => setText(k.target.value)} onKeyDown=${key}></textarea>
+    ${d?.stale && html`<div class="ws-conflict" role="alert"><span>The file changed on disk since you opened it. Saving would overwrite that change.</span>
+      <div class="row"><button class="btn" onClick=${reload}>Load from disk</button><button class="btn" onClick=${() => saveSource(url, true)}>Overwrite</button></div></div>`}
+    <textarea spellcheck="false" aria-label=${'Source of ' + path} readOnly=${!d} placeholder="Loading…" value=${d ? d.text : ''} onInput=${(k: any) => type(k.target.value)} onKeyDown=${key}></textarea>
     ${bad && html`<pre class="bad" role="alert">${bad}</pre>`}
-    <div class="row wrap bar2"><button class="btn main" disabled=${text === saved} onClick=${() => put(text)}>Save</button><button class="btn" disabled=${!undo.current.length} onClick=${() => put(undo.current.pop()!, true)}>Undo last save</button>
-      <span class="muted">${text === saved ? 'Saved. Changes load as soon as you save.' : 'Not saved'}</span></div></div>`;
+    <div class="row wrap bar2"><button class="btn main" disabled=${!dirty(d)} onClick=${() => saveSource(url)}>Save</button><button class="btn" disabled=${!d?.undo.length || dirty(d)} onClick=${() => undoSave(url)}>Undo last save</button>${dirty(d) && html`<button class="btn quiet" onClick=${reload}>Discard changes</button>`}
+      <span class="muted">${!d ? 'Loading…' : dirty(d) ? 'Not saved' : 'Saved. Changes load as soon as you save.'}</span></div></div>`;
 }
