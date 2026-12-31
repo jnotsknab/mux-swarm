@@ -157,7 +157,7 @@ public static partial class ServeMode
         string Route(string key) => context.Request.RouteValues[key]?.ToString() ?? "";
         string name = Route("name"), rel = Route("path");
         var path = Route("rev") == ExtensionHub.Rev(name) && ExtensionHub.Trusted(App.Config).Contains(name)
-            && ExtensionRegistry.Loaded.Extensions.Any(e => e.Name == name) && !rel.Split('/').Any(s => s.StartsWith('.'))
+            && ExtensionRegistry.Loaded.Extensions.Any(e => e.Name == name) && !rel.Split('/', '\\').Any(s => s.StartsWith('.'))
             ? ExtensionWeb.ResolveInside(ExtensionHub.DataDirectory(name), rel) : null;
         if (path is null || !WebComponents.ContentTypes.TryGetValue(Path.GetExtension(path), out var type)) { context.Response.StatusCode = 404; return; }
         var headers = context.Response.Headers;

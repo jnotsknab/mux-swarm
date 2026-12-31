@@ -16,7 +16,9 @@ internal static class ExtensionLink
     private static readonly string[] Methods = ["tool/call", "command/run", "ui/event"];
 
     // ---- in the thread child ------------------------------------------------------------------------
-    private static readonly ConcurrentDictionary<long, TaskCompletionSource<JsonElement>> Waiting = new();
+    private sealed record Call(TaskCompletionSource<JsonElement> Reply, Action<string>? Output);
+    private static readonly TimeSpan ConnectWait = TimeSpan.FromSeconds(15);
+    private static readonly ConcurrentDictionary<long, Call> Waiting = new();
     private static readonly SemaphoreSlim SendLock = new(1);
     private static TaskCompletionSource<WebSocket> _socket = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private static long _ids;
@@ -31,17 +33,24 @@ internal static class ExtensionLink
         try
         {
             while (await ReadAsync(ws, context.RequestAborted) is { } message)
-                if (Waiting.TryRemove(message.GetProperty("id").GetInt64(), out var waiter))
-                    waiter.TrySetResult(message.TryGetProperty("reply", out var reply) ? reply.Clone() : default);
+            {
+                long id = message.GetProperty("id").GetInt64();
+                if (message.TryGetProperty("output", out var text))
+                {
+                    if (Waiting.TryGetValue(id, out var running)) running.Output?.Invoke(text.GetString() ?? "");
+                }
+                else if (Waiting.TryRemove(id, out var call))
+                    call.Reply.TrySetResult(message.TryGetProperty("reply", out var reply) ? reply.Clone() : default);
+            }
         }
         catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or JsonException) { }
         _socket = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        foreach (var id in Waiting.Keys.ToList()) if (Waiting.TryRemove(id, out var waiter)) waiter.TrySetResult(default);
+        foreach (var id in Waiting.Keys.ToList()) if (Waiting.TryRemove(id, out var call)) call.Reply.TrySetResult(default);
     }
 
     /// <summary>Ask the app process in the main serve; <c>default</c> on timeout or when it is not running there.</summary>
-    internal static Task<JsonElement> RequestAsync(string name, string method, object? args, TimeSpan timeout, CancellationToken ct) =>
-        SendAsync(new { name, method, @params = args, timeoutMs = (long)timeout.TotalMilliseconds }, timeout, ct);
+    internal static Task<JsonElement> RequestAsync(string name, string method, object? args, TimeSpan timeout, CancellationToken ct, Action<string>? output = null) =>
+        SendAsync(new { name, method, @params = args, timeoutMs = (long)timeout.TotalMilliseconds }, timeout, ct, output);
 
     /// <summary>Open a mini app in the main serve, where the page is, and return its result.</summary>
     internal static async Task<ExtensionHub.AppResult> OpenAsync(string name, CancellationToken ct)
@@ -57,23 +66,36 @@ internal static class ExtensionLink
         return reply.ValueKind == JsonValueKind.String ? reply.GetString()! : "FAILED: the main process did not answer";
     }
 
-    private static async Task<JsonElement> SendAsync(object request, TimeSpan timeout, CancellationToken ct)
+    private static async Task<JsonElement> SendAsync(object request, TimeSpan timeout, CancellationToken ct, Action<string>? output = null)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(timeout);
         long id = Interlocked.Increment(ref _ids);
-        var waiter = Waiting[id] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var waiter = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Waiting[id] = new(waiter, output);
+        WebSocket? ws = null;
+        async Task Send(byte[] bytes, CancellationToken stop)
+        {
+            await SendLock.WaitAsync(stop);
+            try { await ws!.SendAsync(bytes, WebSocketMessageType.Text, true, stop); }
+            finally { SendLock.Release(); }
+        }
         try
         {
-            var ws = await _socket.Task.WaitAsync(limit.Token);       // the main serve connects right after this process is ready
+            ws = await _socket.Task.WaitAsync(ConnectWait, limit.Token);   // the main serve connects right after this process is ready
             var node = JsonSerializer.SerializeToNode(request, Json)!;
             node["id"] = id;
-            await SendLock.WaitAsync(limit.Token);
-            try { await ws.SendAsync(JsonSerializer.SerializeToUtf8Bytes(node), WebSocketMessageType.Text, true, limit.Token); }
-            finally { SendLock.Release(); }
+            await Send(JsonSerializer.SerializeToUtf8Bytes(node), CancellationToken.None);   // cancelling a send would end the connection for every call
             return await waiter.Task.WaitAsync(limit.Token);
         }
-        catch (Exception ex) when (ex is OperationCanceledException or WebSocketException or ObjectDisposedException) { return default; }
+        catch (Exception ex) when (ex is OperationCanceledException or TimeoutException or WebSocketException or ObjectDisposedException)
+        {
+            // Stopped by the user: the app's work ends too.
+            if (ws is not null && ct.IsCancellationRequested)
+                try { await Send(JsonSerializer.SerializeToUtf8Bytes(new { id, method = "cancel" }), CancellationToken.None); }
+                catch (Exception e) when (e is WebSocketException or ObjectDisposedException) { }
+            return default;
+        }
         finally { Waiting.TryRemove(id, out _); }
     }
 
@@ -88,35 +110,55 @@ internal static class ExtensionLink
             ws.Options.Proxy = null;
             if (token.Length > 0) ws.Options.SetRequestHeader("Authorization", "Bearer " + token);
             using var gate = new SemaphoreSlim(1);
+            var running = new ConcurrentDictionary<long, CancellationTokenSource>();
+            async Task Send(object message)
+            {
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(message, Json);
+                try
+                {
+                    await gate.WaitAsync();
+                    try { await ws.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None); }
+                    finally { gate.Release(); }
+                }
+                catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or InvalidOperationException) { }
+            }
             try
             {
                 await ws.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/api/ext-link"), CancellationToken.None);
                 while (await ReadAsync(ws, CancellationToken.None) is { } request)
+                {
+                    long id = request.GetProperty("id").GetInt64();
+                    if (request.GetProperty("method").GetString() == "cancel") { if (running.TryGetValue(id, out var call)) call.Cancel(); continue; }
+                    var stop = running[id] = new CancellationTokenSource();
                     _ = Task.Run(async () =>
                     {
-                        object? reply = await AnswerAsync(request);
-                        var bytes = JsonSerializer.SerializeToUtf8Bytes(new { id = request.GetProperty("id").GetInt64(), reply }, Json);
-                        await gate.WaitAsync();
-                        try { await ws.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None); }
-                        catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or InvalidOperationException) { }
-                        finally { try { gate.Release(); } catch (ObjectDisposedException) { } }
+                        object? reply = null;
+                        try { reply = await AnswerAsync(request, stop.Token, text => _ = Send(new { id, output = text })); }
+                        catch (Exception ex) { MuxConsole.WriteMuted($"App request from a thread: {ex.Message}"); }
+                        running.TryRemove(id, out _);
+                        await Send(new { id, reply });
                     });
+                }
             }
             catch (Exception ex) when (ex is WebSocketException or HttpRequestException or JsonException or InvalidOperationException) { }
+            foreach (var call in running.Values) call.Cancel();       // the thread is gone: nobody waits for these
             await Task.Delay(500);
         }
     }
 
-    internal static async Task<object?> AnswerAsync(JsonElement request)
+    internal static async Task<object?> AnswerAsync(JsonElement request, CancellationToken ct = default, Action<string>? output = null)
     {
         string name = request.GetProperty("name").GetString() ?? "", method = request.GetProperty("method").GetString() ?? "";
         if (method == "open") return await ExtensionHub.OpenAsync(name, byUser: false);
         if (method == "use")
             return await AppTools.UseHere(name, request.TryGetProperty("tool", out var t) ? t.GetString() : null,
-                request.TryGetProperty("params", out var a) ? a : default, CancellationToken.None);
+                request.TryGetProperty("params", out var a) ? a : default, ct);
         if (!Methods.Contains(method) || ExtensionHost.Running.FirstOrDefault(p => p.Name == name && p.IsRunning) is not { } process) return null;
         var timeout = TimeSpan.FromMilliseconds(Math.Clamp(request.GetProperty("timeoutMs").GetInt64(), 100, 3_600_000));
-        var reply = await process.RequestAsync(method, request.TryGetProperty("params", out var p) ? p : null, timeout);
+        if (method == "command/run") process.CommandOutput = output;
+        JsonElement reply;
+        try { reply = await process.RequestAsync(method, request.TryGetProperty("params", out var p) ? p : null, timeout, ct); }
+        finally { if (method == "command/run") process.CommandOutput = null; }
         return reply.ValueKind == JsonValueKind.Undefined ? null : reply;
     }
 

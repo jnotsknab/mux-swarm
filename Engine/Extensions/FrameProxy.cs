@@ -53,7 +53,7 @@ internal static partial class FrameProxy
             app.UseWebSockets();
             app.Run(context => HandleAsync(context, frame));
             try { await app.StartAsync(); }
-            catch (IOException) when (port != 0) { await app.DisposeAsync(); continue; }    // taken: try the next one
+            catch (Exception ex) when (port != 0 && ex is (IOException or System.Net.Sockets.SocketException)) { await app.DisposeAsync(); continue; }    // taken or not allowed: try the next one
             frame.Port = new Uri(app.Urls.First()).Port;
             Frames[extension] = frame;
             return (frame.Port, ticket);
@@ -83,7 +83,7 @@ internal static partial class FrameProxy
             if (!Same(path[enter.Length..], f.Ticket)) { context.Response.StatusCode = 403; return; }
             context.Response.Cookies.Append(CookieName(f), f.Ticket, new CookieOptions { HttpOnly = true, SameSite = SameSiteMode.Lax, Path = "/" });
             var to = request.Query["to"].ToString();
-            context.Response.Redirect(to.StartsWith('/') && !to.StartsWith("//", StringComparison.Ordinal) && !to.Contains('\\') ? to : "/");
+            context.Response.Redirect(to.StartsWith('/') && !to.StartsWith("//", StringComparison.Ordinal) && !to.Contains('\\') && !to.Any(char.IsControl) ? to : "/");
             return;
         }
         if (!Same(request.Cookies[CookieName(f)], f.Ticket))
@@ -134,10 +134,6 @@ internal static partial class FrameProxy
         if (cookies.Count > 0) up.Options.SetRequestHeader("Cookie", string.Join("; ", cookies));
         await up.ConnectAsync(new Uri(url), context.RequestAborted);
         using var down = await context.WebSockets.AcceptWebSocketAsync(up.SubProtocol);
-        using var done = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-        await Task.WhenAny(ServeThreads.PumpAsync(down, up, done.Token), ServeThreads.PumpAsync(up, down, done.Token));
-        done.Cancel();
-        await ServeThreads.CloseQuietly(down);
-        await ServeThreads.CloseQuietly(up);
+        await ServeThreads.BridgeAsync(down, up, context.RequestAborted);
     }
 }

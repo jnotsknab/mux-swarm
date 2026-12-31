@@ -532,13 +532,22 @@ internal static class ServeThreads
             return;
         }
         using var client = await context.WebSockets.AcceptWebSocketAsync();
-        using var done = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-        var up = PumpAsync(client, upstream, done.Token);
-        var down = PumpAsync(upstream, client, done.Token);
-        await Task.WhenAny(up, down);
+        await BridgeAsync(client, upstream, context.RequestAborted);
+    }
+
+    /// <summary>
+    /// Connect two sockets until either side closes. The close is passed on and the other side gets a moment to answer it:
+    /// cancelling a pending receive aborts the connection, which would lose the last message and the closing code.
+    /// </summary>
+    internal static async Task BridgeAsync(WebSocket a, WebSocket b, CancellationToken ct)
+    {
+        using var done = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Task there = PumpAsync(a, b, done.Token), back = PumpAsync(b, a, done.Token);
+        await Task.WhenAny(there, back);
+        await Task.WhenAny(Task.WhenAll(there, back), Task.Delay(TimeSpan.FromSeconds(2), CancellationToken.None));
         done.Cancel();
-        await CloseQuietly(client);
-        await CloseQuietly(upstream);
+        await CloseQuietly(a);
+        await CloseQuietly(b);
     }
 
     /// <summary>Copy messages from <paramref name="from"/> to <paramref name="to"/> until either side closes.</summary>
@@ -550,7 +559,11 @@ internal static class ServeThreads
             while (from.State == WebSocketState.Open && to.State == WebSocketState.Open)
             {
                 var r = await from.ReceiveAsync(buf, ct);
-                if (r.MessageType == WebSocketMessageType.Close) break;
+                if (r.MessageType == WebSocketMessageType.Close)
+                {
+                    await to.CloseOutputAsync(r.CloseStatus ?? WebSocketCloseStatus.NormalClosure, r.CloseStatusDescription, ct);
+                    break;
+                }
                 await to.SendAsync(buf.AsMemory(0, r.Count), r.MessageType, r.EndOfMessage, ct);
             }
         }

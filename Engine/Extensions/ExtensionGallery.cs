@@ -43,9 +43,18 @@ internal static class ExtensionGallery
         var target = Path.Combine(ExtensionHub.AppsDirectory, name);
         if (!File.Exists(Path.Combine(target, "extension.json")))
         {
-            Copy(Path.Combine(Root, name), target);
-            // The shared Python helper is one file in the repo; each copy is complete without it, so Keep can move it anywhere.
-            if (File.Exists(Path.Combine(target, "main.py"))) File.Copy(Path.Combine(Root, "_lib", "muxapp.py"), Path.Combine(target, "muxapp.py"), overwrite: true);
+            // Copied beside its place and then moved: a copy that stops halfway never looks like a finished app.
+            if (Directory.Exists(target)) return new(false, $"{target} exists but is not an app; move it away first");
+            var part = Path.Combine(ExtensionHub.AppsDirectory, "." + name + ".part");
+            try
+            {
+                if (Directory.Exists(part)) Directory.Delete(part, recursive: true);
+                Copy(Path.Combine(Root, name), part);
+                // The shared Python helper is one file in the repo; each copy is complete without it, so Keep can move it anywhere.
+                if (File.Exists(Path.Combine(part, "main.py"))) File.Copy(Path.Combine(Root, "_lib", "muxapp.py"), Path.Combine(part, "muxapp.py"), overwrite: true);
+                Directory.Move(part, target);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new(false, $"could not copy {name}: {ex.Message}"); }
         }
         return await ExtensionHub.OpenAsync(name, byUser: true, ct: ct);
     }

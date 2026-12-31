@@ -230,7 +230,7 @@ internal sealed class ExtensionProcess : IDisposable
     internal async Task<JsonElement> RequestAsync(string method, object? @params, TimeSpan timeout, CancellationToken ct = default)
     {
         if (!IsRunning) return default;
-        if (_process is null) return await ExtensionLink.RequestAsync(Name, method, @params, timeout, ct);
+        if (_process is null) return await ExtensionLink.RequestAsync(Name, method, @params, timeout, ct, method == "command/run" ? CommandOutput : null);
         var (id, response) = _rpc.Begin(timeout, ct);
         if (!_outbox.Writer.TryWrite(Message(method, @params, id))) _rpc.Complete(id, default);
         var reply = await response;
