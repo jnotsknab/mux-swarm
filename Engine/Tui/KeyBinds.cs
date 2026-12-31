@@ -30,6 +30,26 @@ internal static class KeyAction
     public const string TurnRedraw = "turn.redraw";
     public const string TurnTaskBoard = "turn.taskBoard";
     public const string TurnSteer = "turn.steer";
+    public const string TileSidebar = "tiles.sidebar";
+    public const string TileClose = "tiles.close";
+    public const string TileMax = "tiles.maximize";
+    public const string TileFloat = "tiles.float";
+    public const string TileFocusLeft = "tiles.focusLeft";
+    public const string TileFocusRight = "tiles.focusRight";
+    public const string TileFocusUp = "tiles.focusUp";
+    public const string TileFocusDown = "tiles.focusDown";
+    public const string TileMoveLeft = "tiles.moveLeft";
+    public const string TileMoveRight = "tiles.moveRight";
+    public const string TileMoveUp = "tiles.moveUp";
+    public const string TileMoveDown = "tiles.moveDown";
+    public const string TileGrowLeft = "tiles.resizeLeft";
+    public const string TileGrowRight = "tiles.resizeRight";
+    public const string TileGrowUp = "tiles.resizeUp";
+    public const string TileGrowDown = "tiles.resizeDown";
+    public const string TileWorkspace1 = "tiles.workspace1";
+    public const string TileWorkspace2 = "tiles.workspace2";
+    public const string TileWorkspace3 = "tiles.workspace3";
+    public const string TileWorkspace4 = "tiles.workspace4";
 }
 
 /// <summary>One key chord: a console key plus the exact Ctrl/Alt/Shift set, e.g. <c>Ctrl+J</c>.</summary>
@@ -189,6 +209,27 @@ internal static class KeyBinds
         new(KeyAction.TurnRedraw, "turn", "Clear and redraw the screen", "Ctrl+L"),
         new(KeyAction.TurnTaskBoard, "turn", "Toggle the team TaskBoard strip", "Ctrl+T"),
         new(KeyAction.TurnSteer, "turn", "Open the steer compose box", "Ctrl+N"),
+        // Tiling: unbound by default; bind them here or in Keybinds.json.
+        new(KeyAction.TileSidebar, "prompt", "Show or hide the sessions sidebar"),
+        new(KeyAction.TileClose, "prompt", "Close the focused tile"),
+        new(KeyAction.TileMax, "prompt", "Maximize or restore the focused tile"),
+        new(KeyAction.TileFloat, "prompt", "Float or dock the focused tile"),
+        new(KeyAction.TileFocusLeft, "prompt", "Focus the tile to the left"),
+        new(KeyAction.TileFocusRight, "prompt", "Focus the tile to the right"),
+        new(KeyAction.TileFocusUp, "prompt", "Focus the tile up"),
+        new(KeyAction.TileFocusDown, "prompt", "Focus the tile down"),
+        new(KeyAction.TileMoveLeft, "prompt", "Move the focused tile to the left"),
+        new(KeyAction.TileMoveRight, "prompt", "Move the focused tile to the right"),
+        new(KeyAction.TileMoveUp, "prompt", "Move the focused tile up"),
+        new(KeyAction.TileMoveDown, "prompt", "Move the focused tile down"),
+        new(KeyAction.TileGrowLeft, "prompt", "Resize the focused tile to the left"),
+        new(KeyAction.TileGrowRight, "prompt", "Resize the focused tile to the right"),
+        new(KeyAction.TileGrowUp, "prompt", "Resize the focused tile up"),
+        new(KeyAction.TileGrowDown, "prompt", "Resize the focused tile down"),
+        new(KeyAction.TileWorkspace1, "prompt", "Switch to tile workspace 1"),
+        new(KeyAction.TileWorkspace2, "prompt", "Switch to tile workspace 2"),
+        new(KeyAction.TileWorkspace3, "prompt", "Switch to tile workspace 3"),
+        new(KeyAction.TileWorkspace4, "prompt", "Switch to tile workspace 4"),
     ];
 
     private static readonly IReadOnlyDictionary<string, KeyBind> DefaultMap = Defaults.ToDictionary(b => b.Action);

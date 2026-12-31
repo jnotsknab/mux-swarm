@@ -79,10 +79,10 @@ internal sealed partial class TuiDriver
                 }
                 if (ev.Kind == ConsoleInputPump.EventKind.Mouse)
                 {
-                    if (clicks.Feed(ev, hits, out var hit, out _, out _, out _) && hit.Kind == MouseTargetKind.PromptModalOption)
+                    if (clicks.Feed(ev, hits, out var hit, out _, out int localCol, out _) && hit.Kind == MouseTargetKind.PromptModalOption)
                     {
                         var (index, row) = ExtensionPanelView.DecodeHit(hit.Payload);
-                        Send(view.Click(index, row));
+                        Send(view.Click(index, row, localCol));
                     }
                     continue;
                 }

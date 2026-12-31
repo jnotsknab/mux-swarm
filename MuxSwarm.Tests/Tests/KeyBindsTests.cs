@@ -71,7 +71,8 @@ public class KeyBindsTests
     public void Catalog_DocumentsEveryAction()
     {
         var documented = TuiCommands.Keys.Select(k => k.Action).Where(a => a is not null).ToHashSet();
-        foreach (var bind in KeyBinds.Defaults) Assert.Contains(bind.Action, documented);
+        // Actions with no default key are listed in /keybinds; /shortcuts shows them once they are bound.
+        foreach (var bind in KeyBinds.Defaults.Where(b => b.Defaults.Count > 0)) Assert.Contains(bind.Action, documented);
     }
 
     [Fact]

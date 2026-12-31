@@ -2301,6 +2301,8 @@ internal sealed partial class TuiDriver
         if (!_agentViewActive && !_streaming && !string.IsNullOrEmpty(_thinkingText))
             lines.Add(TuiComponents.ThinkingLine(_thinkingText, _thinkFrame));
 
+        _liveActivityLines = lines.Count;   // above this the band belongs to the conversation (its tile, when tiled)
+
         // v0.12.0 M1 Agent View: when foregrounded (backslash), the keyboard-navigable session
         // dashboard renders inline just above the rule/footer. The always-on activity strip above
         // still shows, so the dashboard is an expansion of it rather than a replacement. Off (the
@@ -2355,7 +2357,7 @@ internal sealed partial class TuiDriver
             lines.Add(TuiComponents.Toast(toast, width));
 
         // Docked extension panels placed as a band (or side panels where no side pane fits).
-        var band = BuildBand(width);
+        var band = TilesActive ? [] : BuildBand(width);   // tiled: docked panels are tiles
         _bandLine = band.Count > 0 ? lines.Count : -1;   // the tab row; body row r is line _bandLine + 1 + r
         lines.AddRange(band);
 
@@ -2400,7 +2402,7 @@ internal sealed partial class TuiDriver
             int remove = 0;
             while (rows > Height && remove < footerStart)
                 rows -= LiveRegion.WrapMarkupLine(lines[remove++], width).Count;
-            if (remove > 0) { lines.RemoveRange(0, remove); ShiftLiveLines(remove); }
+            if (remove > 0) { lines.RemoveRange(0, remove); ShiftLiveLines(remove); _liveActivityLines = Math.Max(0, _liveActivityLines - remove); }
         }
         return lines;
     }
@@ -2591,6 +2593,12 @@ internal sealed partial class TuiDriver
     internal List<string> ComposeFrameRows()
     {
         int h = Math.Max(1, _term.Height);
+        // Opt-in tiling: a second composing path, taken only while a tile or dock is open.
+        if (_engineFrame && _tiles is not null)
+        {
+            SyncTiles();
+            if (TilesActive) return ComposeTiledRows(h);
+        }
         // Docked side pane: the transcript and live band lay out narrower; the pane fills the right columns.
         int sideCols = _engineFrame ? SidePaneColumns() : 0;
         if (sideCols != _sideCols) { _sideCols = sideCols; InvalidateFrameRowCounts(); }
@@ -2965,6 +2973,7 @@ internal sealed partial class TuiDriver
         }
         // A docked extension panel opened, changed or closed: repaint (the pane reads the registry on paint).
         if (Extensions.ExtensionPanels.Generation != _panelGeneration) { _panelGeneration = Extensions.ExtensionPanels.Generation; Repaint(); }
+        PollTiles();
         // An extension toast just expired: one repaint removes it.
         if (_toast is not null && DateTime.UtcNow >= _toastUntil) { _toast = null; Repaint(); }
         // Mode-pulse animation: this ~100ms poll is the only steady heartbeat at an idle
@@ -3090,7 +3099,7 @@ internal sealed partial class TuiDriver
 
     // Wheel -> scrollback bridge: step console.scrollSpeedRows rows per net notch through the SAME
     // FrameScrollBy path Ctrl+U/Ctrl+D use. Returns true when the offset changed (caller repaints).
-    private bool OnWheelScroll(int netWheelDir) => FrameScrollBy(netWheelDir * _scrollSpeedRows);
+    private bool OnWheelScroll(int netWheelDir) => WheelTile(netWheelDir) || FrameScrollBy(netWheelDir * _scrollSpeedRows);
 
     /// <summary>Consumer-side mouse routing: classify a pump Mouse event through the MouseHandler
     /// seam (which owns held-button state and the ButtonsEnabled gate) and dispatch it to the
@@ -3272,11 +3281,14 @@ internal sealed partial class TuiDriver
         _mouseCaptured = true;
         _mouseGrabOffset = hit.Kind == MouseTargetKind.ScrollBarThumb ? localRow : 0;
         if (hit.Kind == MouseTargetKind.DockSash) BeginSash(hit, ev.Row);
+        if (hit.Kind is not (MouseTargetKind.Tile or MouseTargetKind.TileRow or MouseTargetKind.DockedPanel)) _tileKeys = null;
+        if (hit.Kind == MouseTargetKind.Tile) PressTile(hit, ev.Row, ev.Col);
     }
 
     private void OnMouseDrag(MouseEvent ev)
     {
         if (!_engineFrame || !_mouseCaptured) return;
+        if (_mouseCapture.Kind == MouseTargetKind.Tile) { DragTile(ev.Row, ev.Col); return; }
         // Drag routes ONLY to the capture target. The thumb tracks vertical position wherever the
         // pointer drifts (standard scrollbar behavior).
         if (_mouseCapture.Kind == MouseTargetKind.ScrollBarThumb) { if (DragThumbTo(ev.Row)) Repaint(); return; }
@@ -3290,7 +3302,7 @@ internal sealed partial class TuiDriver
         // tracks physical rows exactly like every terminal's native selection does.
         bool paneTarget = _mouseCapture.Kind is MouseTargetKind.ExpandedPanel
             or MouseTargetKind.TranscriptEntry or MouseTargetKind.AgentLane;
-        if (!paneTarget) return;
+        if (!paneTarget || TilesActive) return;   // no drag selection across tiles
         var (row, col) = DragCell(ev);
         if (!_dragSelecting && (row != _dragAnchorRow || col != _dragAnchorCol))
             _dragSelecting = true;   // first move off the press cell arms the selection
@@ -3324,6 +3336,7 @@ internal sealed partial class TuiDriver
         var captured = _mouseCapture;
         _mouseCaptured = false;
         if (captured.Kind == MouseTargetKind.DockSash) { EndSash(); return; }
+        if (captured.Kind == MouseTargetKind.Tile) { ReleaseTile(ev.Row, ev.Col); return; }
         // Drag-selection release: copy the selected rows' visible text and END the gesture -
         // it never falls through to click routing (the motion already disambiguated intent).
         if (_dragSelecting)
@@ -3355,8 +3368,16 @@ internal sealed partial class TuiDriver
         bool isDouble = clickCount >= 2;   // for targets where 2+ shares the double action
         _lastClickKind = captured.Kind; _lastClickPayload = captured.Payload; _lastClickTag = captured.Tag;
         _lastClickRow = ev.Row; _lastClickCol = ev.Col; _lastClickTick = now;
+        _clickCol = ev.Col - captured.Left;
         switch (captured.Kind)
         {
+            case MouseTargetKind.TileRow:
+                _sessionSel = captured.Payload;
+                _tileKeys = captured.Tag;
+                if (isDouble) ResumeSession(captured.Payload);
+                Repaint();
+                break;
+
             case MouseTargetKind.ScrollBarRail:
                 // Rail click outside the thumb: page one viewport toward the click - the same
                 // motion PgUp/PgDn dispatch (recovered 9466811 behavior, expressed as the
@@ -3828,6 +3849,13 @@ internal sealed partial class TuiDriver
                 // Ctrl+] while sharing: take typing away from every guest (host hotkey, never text).
                 if (TryRevokeGuestTyping(key)) { Repaint(); continue; }
                 // Docked extension panels: F6 moves the keyboard into them; while focused they get every key.
+                // Tiles (opt-in): bound tile actions, F6 between tiles, and the focused tile's keys.
+                if (HandleTileKey(key))
+                {
+                    Repaint();
+                    if (TakePendingBadgeCommand() is { } resume) { _inInput = false; return resume; }
+                    continue;
+                }
                 if (key.Key == ConsoleKey.F6 && CycleDockFocus(key.Modifiers.HasFlag(ConsoleModifiers.Shift))) { Repaint(); continue; }
                 if (HandleDockKey(key)) { Repaint(); continue; }
 

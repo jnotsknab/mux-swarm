@@ -191,6 +191,7 @@ internal sealed partial class TuiDriver
     /// </summary>
     internal bool TryDockKeyMidTurn(ConsoleKeyInfo key)
     {
+        if (HandleTileKey(key)) { Repaint(); return true; }
         bool used = key.Key == ConsoleKey.F6 ? CycleDockFocus(key.Modifiers.HasFlag(ConsoleModifiers.Shift)) : HandleDockKey(key);
         if (used) Repaint();
         return used;
@@ -213,10 +214,11 @@ internal sealed partial class TuiDriver
         if (hit.Tag is not { } tag || tag.Split('\u001f') is not [var ext, var id] || ExtensionPanels.Get(ext, id) is not { } p) return;
         bool entering = _dockFocus != (ext, id);
         _dockFocus = (ext, id);
+        if (TilesActive) _tileKeys = ext + "/" + id;
         var view = DockView(p);
         if (hit.Payload < 0) { if (entering) view.FocusForEntry(); Repaint(); return; }
         var (index, row) = ExtensionPanelView.DecodeHit(hit.Payload);
-        var o = view.Click(index, row);
+        var o = view.Click(index, row, _clickCol);
         if (o.IsEvent) ExtensionPanels.SendEvent(p.Extension, p.Id, o.Key, o.Type!, o.Value);
         Repaint();
     }

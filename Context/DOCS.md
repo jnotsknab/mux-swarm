@@ -1583,6 +1583,19 @@ writes the file with every action and its defaults (never overwrites). `/shortcu
   F-key chords (Alt+Enter and Alt+V are recognized).
   Arrow keys, the transcript view, pickers, and mouse are not rebindable.
 
+## Tiles and sidebars - `/tiles` (full-screen TUI)
+
+Opt-in. With nothing opened the screen is the normal one; closing the last extra tile returns to it. Needs the
+frame renderer (`console.renderEngine = "frame"`, the default).
+
+- `/tiles open <panel> [left|right|top|bottom|tab|float]` with panel `chat`, `sessions`, `log`, `file <path>` or `<extension>/<id>`.
+- `close`, `focus`, `move`, `resize`, `float`, `max`, `dock <panel> <left|right|bottom>`, `dock <side>` (show or hide),
+  `arrange <dwindle|master|columns|grid>`, `workspace <1-4>`, `workspace send <1-4> [panel]`, `save|load <name>`
+  (`Layouts/<name>.json` next to `Configs/`), `reset`, `help`.
+- Mouse: drag a title to move a tile, a border or bottom corner to resize; the title buttons float, maximize, close.
+- Keys: F6 cycles tiles and Esc returns to the input box. The `tiles.*` actions have no default keys; bind them in `/keybinds`.
+- The sessions list opens in the left dock: Up/Down and Enter, or double-click, resumes a session at the input prompt.
+
 ## TUI color themes - `/theme` + setup step
 
 The interactive TUI palette (banner/accent, success/warning/error, info/muted, prompt text, the
@@ -2256,6 +2269,12 @@ or a JSON-RPC `error`). Requests are answered while a command, tool or event is 
 - Errors: `-32601` unknown method, `-32602` invalid params, `1` refused (the message says why).
 
 ### Extension panels
+
+Three further elements are drawn by the terminal UI only so far: `table` (`columns`: strings, `rows`: arrays of cells),
+`spark` (`values`: numbers, `label`, `color`) and `canvas` (`key`, `rows`: each a string, or an array of strings and
+`{ "t", "fg", "bg", "bold" }` runs; colors are a theme role or `#rrggbb`). Control sequences are removed and rows are
+clipped to the panel. A focused canvas receives `ui/event` type `key` (value: the character or a chord such as `Up`,
+`Ctrl+R`; Esc and Tab stay with Mux), and a click sends type `click` with value `column,row` in cells.
 
 A trusted process can open full-screen panels that Mux draws from an element tree the process sends
 (`ui/open`, above). Mux renders the cached tree on every paint and never calls the process to draw;

@@ -194,6 +194,7 @@ internal static class TuiCommands
         new("/status",       "View full system status", Scope.ReplOnly),
         new("/help",         "Full command reference", Scope.ReplOnly),
         new("/shortcuts",    "Show keyboard shortcuts (/keys)", Scope.ReplOnly),
+        new("/tiles",        "Tiles and sidebars: open, close, move, resize, float, arrange, workspaces (/tiles help)", Scope.Both),
         new("/keybinds",     "Edit keyboard shortcuts in a panel (saves Configs/Keybinds.json)", Scope.ReplOnly),
         new("/keybinds reload", "Re-read a hand-edited Configs/Keybinds.json and show problems", Scope.ReplOnly),
         new("/keybinds init", "Write Configs/Keybinds.json with every action and its default keys", Scope.ReplOnly),
@@ -340,7 +341,7 @@ internal static class TuiCommands
     /// (prompt-level Ctrl+E / Ctrl+G), EscapeKeyListener (mid-turn Esc / Ctrl+E / Ctrl+G), and the
     /// EnterNavMode overlay loop (view navigation).
     /// </summary>
-    public static Shortcut[] Keys => Catalog.Select(Live).ToArray();
+    public static Shortcut[] Keys => Catalog.Select(Live).Where(k => k.Keys.Length > 0).ToArray();
 
     /// <summary>A row bound to an action shows the user's chords once <c>Keybinds.json</c> changes them;
     /// at defaults the hand-written text (with its aliases and notes) is kept.</summary>
@@ -348,7 +349,7 @@ internal static class TuiCommands
     {
         if (row.Action is null || !KeyBinds.Current.TryGetValue(row.Action, out var bind)) return row;
         var defaults = bind.Defaults.Select(d => KeyChord.TryParse(d, out var c) ? c : default);
-        return defaults.SequenceEqual(bind.Combination) ? row : row with { Keys = bind.Label };
+        return defaults.SequenceEqual(bind.Combination) ? row : row with { Keys = bind.Combination.Count == 0 && row.Keys.Length == 0 ? "" : bind.Label };
     }
 
     private static readonly Shortcut[] Catalog =
@@ -383,6 +384,27 @@ internal static class TuiCommands
         new("Ctrl+L",      "Clear the screen (does not cancel; history stays in Ctrl+G)", "turn", KeyAction.TurnRedraw),
         new("Ctrl+T",      "Toggle the team TaskBoard strip", "turn", KeyAction.TurnTaskBoard),
         new("Ctrl+N",      "Open the steer compose box (the agent keeps working)", "turn", KeyAction.TurnSteer),
+        // Tiling actions have no default key; a row appears only once it is bound.
+        new("", "Show or hide the sessions sidebar", "prompt", KeyAction.TileSidebar),
+        new("", "Close the focused tile", "prompt", KeyAction.TileClose),
+        new("", "Maximize or restore the focused tile", "prompt", KeyAction.TileMax),
+        new("", "Float or dock the focused tile", "prompt", KeyAction.TileFloat),
+        new("", "Focus the tile to the left", "prompt", KeyAction.TileFocusLeft),
+        new("", "Focus the tile to the right", "prompt", KeyAction.TileFocusRight),
+        new("", "Focus the tile up", "prompt", KeyAction.TileFocusUp),
+        new("", "Focus the tile down", "prompt", KeyAction.TileFocusDown),
+        new("", "Move the focused tile to the left", "prompt", KeyAction.TileMoveLeft),
+        new("", "Move the focused tile to the right", "prompt", KeyAction.TileMoveRight),
+        new("", "Move the focused tile up", "prompt", KeyAction.TileMoveUp),
+        new("", "Move the focused tile down", "prompt", KeyAction.TileMoveDown),
+        new("", "Resize the focused tile to the left", "prompt", KeyAction.TileGrowLeft),
+        new("", "Resize the focused tile to the right", "prompt", KeyAction.TileGrowRight),
+        new("", "Resize the focused tile up", "prompt", KeyAction.TileGrowUp),
+        new("", "Resize the focused tile down", "prompt", KeyAction.TileGrowDown),
+        new("", "Switch to tile workspace 1", "prompt", KeyAction.TileWorkspace1),
+        new("", "Switch to tile workspace 2", "prompt", KeyAction.TileWorkspace2),
+        new("", "Switch to tile workspace 3", "prompt", KeyAction.TileWorkspace3),
+        new("", "Switch to tile workspace 4", "prompt", KeyAction.TileWorkspace4),
 
         // --- transcript / expand view (NAV overlay) ---
         new("j / k",       "Move cursor down / up one line", "view"),

@@ -1331,6 +1331,10 @@ internal class App
                     CliCmdUtils.HandleLayout(userInput);
                     break;
 
+                case var tiles when Engine.Tui.TileCommand.Matches(tiles):
+                    Engine.Tui.TileCommand.Run(userInput);
+                    break;
+
                 case var ins when Engine.Insight.InsightCommand.Matches(ins):
                     Engine.Insight.InsightCommand.Run(userInput);
                     break;

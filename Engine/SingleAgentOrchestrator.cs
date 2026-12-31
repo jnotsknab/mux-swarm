@@ -3325,6 +3325,10 @@ public static class SingleAgentOrchestrator
                 {
                     CliCmdUtils.HandleLayout(metaCmd);   // TUI layout switch (process-level, like /extensions)
                 }
+                else if (Tui.TileCommand.Matches(metaCmd))
+                {
+                    Tui.TileCommand.Run(metaCmd);
+                }
                 else if (Puppet.PuppetCommand.Matches(metaCmd))
                 {
                     // Computer use (/puppet, /puppet live, /puppet off|status): app-wide toggles; the lead gets the desktop tools while on.
