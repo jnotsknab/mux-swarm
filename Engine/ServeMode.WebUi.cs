@@ -20,6 +20,7 @@ public static partial class ServeMode
     {
         root ??= Path.Combine(PlatformContext.BaseDirectory, "Runtime", "web-ui");
         WebUiBuild? build = null;
+        UsePreviewFrame(app);
 
         app.Use(async (context, next) =>
         {
