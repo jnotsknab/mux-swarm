@@ -8,7 +8,7 @@ function inline(text: string): any[] {
   for (const m of text.matchAll(INLINE)) {
     if (m.index > at) out.push(text.slice(at, m.index));
     const t = m[0];
-    if (m[1]) out.push(html`<code>${t.slice(1, -1)}</code>`);
+    if (m[1]) out.push(html`<code class=${t.length < 34 ? 'whole' : ''}>${t.slice(1, -1)}</code>`);
     else if (m[2]) out.push(html`<strong>${inline(t.slice(2, -2))}</strong>`);
     else if (m[3]) out.push(html`<em>${inline(t.slice(1, -1))}</em>`);
     else { const c = t.indexOf(']('); out.push(html`<a href=${t.slice(c + 2, -1)} target="_blank" rel="noopener noreferrer">${t.slice(1, c)}</a>`); }

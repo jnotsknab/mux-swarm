@@ -23,7 +23,7 @@ function NewApp() {
   };
   return html`<form class="new-app" onSubmit=${make}><h3>New mini app</h3>
     <button type="button" class="btn main" onClick=${() => compose('Build a mini app that ')}>Ask the agent to build one</button>
-    <input class="field" aria-label="App name" placeholder="Or start one yourself: name" value=${name} onInput=${(e: any) => setName(e.target.value)}/>
+    <input class="field" aria-label="App name" placeholder="Or a name, to write it yourself" value=${name} onInput=${(e: any) => setName(e.target.value)}/>
     <div class="row"><select class="field" aria-label="Start from" value=${tpl} onChange=${(e: any) => setTpl(e.target.value)}>${extInfo.value.templates.map((t) => html`<option key=${t} value=${t}>${TEMPLATE[t] || t}</option>`)}</select><button class="btn">Create</button></div></form>`;
 }
 
@@ -61,7 +61,7 @@ export function Extensions() {
   }
   const group = (kind: string, title: string, none: string) => {
     const l = list.filter((e) => e.kind === kind);
-    return html`<h3>${title}</h3>${l.length ? html`<ul class="ext-list">${l.map((e) => html`<li key=${e.name}><button aria-current=${e === x} onClick=${() => { chosen.value = e.name; }}><span class=${'mark ' + (failing(e) ? 'bad' : e.state === 'on' ? 'ok' : e.state === 'waiting' ? 'wait' : '')}></span><b>${e.name}</b><small>${STATE[e.state] || e.state}</small></button></li>`)}</ul>` : html`<p class="muted">${none}</p>`}`;
+    return html`<h3>${title}</h3>${l.length ? html`<ul class="ext-list">${l.map((e) => html`<li key=${e.name}><button aria-current=${e === x} onClick=${(ev: any) => { chosen.value = e.name; const main = ev.currentTarget.closest('.ext').querySelector('.ext-main'); if (main.offsetLeft < 40) requestAnimationFrame(() => main.scrollIntoView({ block: 'start', behavior: 'smooth' })); }}><span class=${'mark ' + (failing(e) ? 'bad' : e.state === 'on' ? 'ok' : e.state === 'waiting' ? 'wait' : '')}></span><b>${e.name}</b><small>${STATE[e.state] || e.state}</small></button></li>`)}</ul>` : html`<p class="muted">${none}</p>`}`;
   };
   return html`<div class="ext scroll"><div class="ext-side">${group('extension', 'Extensions', 'None installed.')}${group('app', 'Mini apps', 'None yet.')}<${NewApp}/></div>
     ${x ? html`<${Detail} key=${x.name} x=${x}/>` : html`<div class="ext-main"><h2>Nothing here yet</h2><p>Ask the agent for the view you are missing. It writes a mini app and opens it as a panel.</p><p class="muted">An extension can also replace these parts: ${partNames().join(', ')}.</p></div>`}</div>`;

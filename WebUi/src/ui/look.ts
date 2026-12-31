@@ -20,12 +20,25 @@ const rgb = (c: string): number[] | null => {
 };
 /** Panels lie over each other, so a see-through colour is laid on the page colour first. */
 const solid = (c: string, under: string) => { const a = rgb(c), b = rgb(under); return a && b && a[3] < 1 ? `rgb(${[0, 1, 2].map((i) => Math.round(a[i] * a[3] + b[i] * (1 - a[3]))).join(' ')})` : c; };
+const hex = (c: string) => { const m = /^rgb\((\d+) (\d+) (\d+)\)$/.exec(c); return m ? '#' + m.slice(1).map((x) => (+x).toString(16).padStart(2, '0')).join('') : c; };
 const light = (c: string) => { const v = rgb(c); return !!v && (0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2]) / 255 > 0.55; };
+const lum = (c: number[]) => { const [r, g, b] = c.map((x) => { const s = x / 255; return s <= 0.04 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+/** Small text needs a contrast of 4.5: a paler colour moves towards the text colour until it has it. */
+function legible(c: string, text: string, on: string): string {
+  const a = rgb(c), t = rgb(text), b = rgb(on);
+  if (!a || !t || !b) return c;
+  for (let k = 0; k <= 1; k += 0.1) {
+    const m = [0, 1, 2].map((i) => Math.round(a[i] * (1 - k) + t[i] * k)), x = lum(m), y = lum(b);
+    if ((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) >= 4.6) return `rgb(${m.join(' ')})`;
+  }
+  return text;
+}
 function tokens(v: Record<string, string>): string {
   const bg = v['--bg'], out: Record<string, string> = {};
   if (!bg) return '';
   for (const k of SAME) if (v[k]) out[k] = v[k];
   out['--bg'] = solid(bg, bg); out['--card'] = solid(v['--bg-card'] || bg, bg); out['--input'] = solid(v['--bg-input'] || v['--bg-card'] || bg, bg);
+  if (v['--muted'] && v['--text']) out['--muted'] = legible(v['--muted'], v['--text'], v['--bg-card'] ? hex(out['--card']) : bg);
   if (v['--border']) out['--border'] = v['--border'];
   out['--edge'] = 'color-mix(in srgb, var(--text) 28%, transparent)'; out['--tint'] = 'color-mix(in srgb, var(--text) 7%, transparent)';
   if (v['--accent']) out['--on-accent'] = light(v['--accent']) ? '#14161a' : '#ffffff';
@@ -39,7 +52,9 @@ export function startThemes(on: (fn: (s: any, e: any) => void) => void) {
     const own = exts.value.filter((x) => x.state === 'on' && x.themes.length > 0), key = own.map((x) => x.name + x.rev).join();
     if (key !== last) { last = key; void load(); }
     const mine = own.filter((x) => x.api === 1).flatMap((x) => x.themes.map((t): [string, string] => [t.id, t.name]));
-    const older = Object.values(listed.value).filter((t: any) => !mine.some(([id]) => 'ext-' + id === t.id)).map((t: any): [string, string] => [t.id, t.name]);
+    // An extension often brings terminal themes next to its web theme (claude-dark, claude-light, Claude): the web theme covers them.
+    const web = Object.values(listed.value).filter((t: any) => t.source).map((t: any) => t.id + '-');
+    const older = Object.values(listed.value).filter((t: any) => t.source || !web.some((w) => t.id.startsWith(w))).filter((t: any) => !mine.some(([id]) => 'ext-' + id === t.id)).map((t: any): [string, string] => [t.id, t.name]);
     themes.value = [...BUILT_IN, ...[...mine, ...older].filter(([id]) => !BUILT_IN.some(([b]) => b === id))];
   });
 }

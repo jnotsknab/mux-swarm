@@ -205,10 +205,11 @@ function StockComposer({ session }: { session: Session }) {
     <textarea ref=${el} data-autofocus data-mux="composer-input" rows="1" aria-label="Message" placeholder=${working ? 'Steer while it works. Esc stops.' : 'Ask anything. / for commands, @ for files'} value=${v}
       onPaste=${(e: any) => { if (e.clipboardData.files.length) { e.preventDefault(); upload(session, e.clipboardData.files); } }}
       onInput=${(e: any) => { session.draft.value = e.target.value; setSel(0); setDismissed(''); }} onKeyDown=${key}></textarea>
+    <div class="row extra"><${Slot} name="composer.actions"/></div>
     <div class="row" data-mux="composer-actions">
       <input ref=${pick} type="file" multiple hidden onChange=${(e: any) => { upload(session, e.target.files); e.target.value = ''; }}/>
       <button class="ib" title="Attach files" aria-label="Attach files" onClick=${() => pick.current.click()}><${Icon} name="paperclip"/></button>
-      <${Toolbar} session=${session}/><span class="grow"></span><${Slot} name="composer.actions"/>
+      <${Toolbar} session=${session}/><span class="grow"></span>
       ${working && html`<button class="btn" onClick=${() => session.stop()}><${Icon} name="stop" size=${14}/> Stop</button>`}
       ${(!working || v.trim() || session.files.value.length > 0) && html`<button class="btn main" disabled=${(!v.trim() && !session.files.value.length) || session.conn.value !== 'open'} onClick=${() => submit(session)}><${Icon} name="send" size=${14}/> ${working ? 'Steer' : 'Send'}</button>`}</div></div>`;
 }

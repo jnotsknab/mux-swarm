@@ -45,7 +45,7 @@ function areas(s: Layout) {
     const rail = side === 'left' && collapsed.value && d.tabs.length === 1 && d.tabs[0] === 'sessions';
     if (side === 'bottom') {
       const h = Math.round(all.h * d.size);
-      docks[side] = { x: area.x + GAP, y: all.h - h, w: area.w - 2 * GAP, h };
+      docks[side] = { x: area.x + GAP, y: all.h - h, w: area.w - 2 * GAP, h: h - 2 };
       area.h -= h;
     } else {
       const w = rail ? RAIL : Math.round(Math.max(220, Math.min(520, all.w * d.size)));
@@ -55,7 +55,7 @@ function areas(s: Layout) {
     }
   }
   // The same gutter around the tiles as between them; docks lie against the window.
-  return { area: { x: area.x + GAP, y: GAP, w: area.w - 2 * GAP, h: area.h - GAP - (docks.bottom ? GAP : 0) }, docks };
+  return { area: { x: area.x + GAP, y: GAP, w: area.w - 2 * GAP, h: area.h - GAP - (docks.bottom ? GAP : 2) }, docks };
 }
 const frames = () => rects(ws().root, areas(lay.value).area, GAP).frames;
 export function act(name: string, ...args: any[]) { lay.value = ops[name](lay.value, ...args); }
@@ -294,7 +294,7 @@ function StockShell() {
       if (!r || !d.active) continue;
       // The sidebar on its own needs no title bar.
       if (d.tabs.length === 1 && d.active === 'sessions') at.sessions = { x: r.x, y: r.y, w: r.w - (side === 'left' ? 1 : 0), h: r.h, z: 3, bare: true, rail: r.rail, side };
-      else put(d.tabs, d.active, side === 'bottom' ? r : { x: side === 'left' ? GAP : r.x, y: GAP, w: r.w - GAP, h: r.h - GAP }, 2, { key: 'd:' + side, dock: side, focused: false });
+      else put(d.tabs, d.active, side === 'bottom' ? r : { x: side === 'left' ? GAP : r.x, y: GAP, w: r.w - GAP, h: r.h - GAP - 2 }, 2, { key: 'd:' + side, dock: side, focused: false });
       dockSashes.push({ side, r });
     }
   }
