@@ -93,7 +93,7 @@ export function Menu({ items, search, onPick, custom, empty, label }: { items: C
       const head = c.group !== group && c.group;
       group = c.group;
       return html`${head && html`<p class="pm-group" key=${'g' + c.group} role="presentation">${c.group}</p>`}<button type="button" key=${c.value} role="option" tabindex=${i === at ? 0 : -1} aria-selected=${i === at} aria-current=${c.current ? 'true' : undefined} disabled=${c.disabled} title=${c.title} onClick=${() => go(c)} onPointerMove=${() => i !== at && setSel(i)}>
-        <span class="pm-check">${c.current && html`<${Icon} name="check" size=${14}/>`}</span><span class="pm-text"><b>${c.label}</b>${c.hint && html`<small>${c.hint}</small>`}</span>${c.note && html`<small class="pm-note">${c.note}</small>`}</button>`;
+        <span class="pm-check">${c.current && html`<${Icon} name="check" size=${14}/>`}</span><span class="pm-text"><b class="marked">${c.label}</b>${c.hint && html`<small>${c.hint}</small>`}</span>${c.note && html`<small class="pm-note">${c.note}</small>`}</button>`;
     })}${!shown.length && html`<p class="muted pm-empty">${empty || 'Nothing matches.'}</p>`}</div></div>`;
 }
 

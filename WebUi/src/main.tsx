@@ -5,10 +5,11 @@ import { api } from './api.js';
 import { start, toasts, toast, send, cur, current, threads, sessions, commands, health, open, newThread, resume, session, stored } from './app.js';
 import { onEvent } from './session.js';
 import { Icon } from './ui/icons.js';
+import { ThreadFace } from './ui/faces.js';
 import { register, Part } from './ui/parts.js';
 import { Workspace, lay, ws, act, verb, openPanel, closePanel, catalog, toggleSidebar, startLayout, isPhone } from './ui/workspace.js';
 import { restartServe, checkUpdate } from './ui/panels.js';
-import { RowMenu, needs, sidebarHooks } from './ui/sidebar.js';
+import { RowMenu, needs, stateOf, sidebarHooks } from './ui/sidebar.js';
 import { viewing } from './ui/chat.js';
 import { LogButton } from './ui/logpanel.js';
 import { copyText } from './ui/pop.js';
@@ -94,7 +95,7 @@ function entries() {
     ...sessions.value.slice(0, 3).map((s) => resumeEntry('Recent sessions', s)),
     ...catalog().map((c) => ({ group: 'Panel', text: 'Open ' + c.title, hint: c.from, run: () => openPanel(c.id) })),
     { group: 'Session', text: 'New thread', run: () => { newThread(); toChat(); } },
-    ...[['', 'Main'] as [string, string], ...threads.value.map((t) => [t.id, t.name || session(t.id).title.value || 'Thread ' + t.agent] as [string, string])].map(([id, name]) => ({ group: 'Thread', text: 'Switch to ' + name, run: () => { viewing.value = null; open(id); toChat(); } })),
+    ...[['', 'Main'] as [string, string], ...threads.value.map((t) => [t.id, t.name || session(t.id).title.value || 'Thread ' + t.agent] as [string, string])].map(([id, name]) => ({ group: 'Thread', text: 'Switch to ' + name, face: id, run: () => { viewing.value = null; open(id); toChat(); } })),
     { group: 'Session', text: 'Stop the current turn', hint: 'Esc', run: () => cur().stop() },
     { group: 'Session', text: 'Copy the last reply', run: copyLast },
     { group: 'Session', text: 'Compact the context', run: run('/compact') },
@@ -143,7 +144,7 @@ function StockPalette() {
   return html`<dialog class="palette" ref=${el} aria-label="Command palette" data-mux="palette" onClose=${() => { paletteOpen.value = false; }} onClick=${(e: any) => e.target === el.current && go()}>
     <div class="p-in"><${Icon} name="search"/><input aria-label="Search commands" placeholder="Search panels, threads and commands" value=${q} onInput=${(e: any) => { setQ(e.target.value); setSel(0); }} onKeyDown=${key}/></div>
     <div class="p-list" role="listbox" ref=${listBox}>${list.map((c, i) => [c.group !== list[i - 1]?.group && html`<div key=${'g' + c.group} class="p-group" role="presentation">${c.group}</div>`,
-      html`<button key=${c.group + c.text + i} role="option" tabindex="-1" aria-selected=${i === sel} onMouseMove=${() => i !== sel && setSel(i)} onClick=${() => go(c)}><span>${c.text}</span><small>${c.hint || ''}</small></button>`])}
+      html`<button key=${c.group + c.text + i} role="option" tabindex="-1" aria-selected=${i === sel} onMouseMove=${() => i !== sel && setSel(i)} onClick=${() => go(c)}>${c.face !== undefined && html`<${ThreadFace} id=${c.face} state=${stateOf(session(c.face))} size=${18}/>`}<span class="p-text"><span class="marked">${c.text}</span></span><small>${c.hint || ''}</small></button>`])}
       ${isOpen && !list.length && html`<p class="muted">Nothing matches "${q}".</p>`}</div></dialog>`;
 }
 const Palette = register('palette', StockPalette);
@@ -177,18 +178,20 @@ function StockHeader() {
     ${isPhone() && html`<button class="hb" aria-label=${'Threads and sessions' + (calls ? `, ${calls} need you` : '')} onClick=${toggleSidebar}><${Icon} name="menu"/>${calls > 0 && html`<span class="sign waiting"></span>`}</button>`}
     <h1 class="logo">MUX</h1>
     <nav class="spaces" aria-label="Workspaces">${s.ws.map((w, i) => html`<button key=${i} aria-current=${i === s.cur} class=${leaves(w.root).length || w.floats.length ? 'used' : ''} title=${`Workspace ${i + 1} (Alt+${i + 1})`} onClick=${() => act('workspace', i)}>${i + 1}</button>`)}</nav>
-    ${isPhone() ? html`<span class="grow where">${viewing.value?.title || threads.value.find((t) => t.id === current.value)?.name || cur().title.value || (current.value ? 'New thread' : 'Main')}</span>` : html`<span class="grow"></span>`}
+    ${isPhone() ? html`<${ThreadFace} id=${current.value} state=${stateOf(cur())} size=${20}/><span class="grow where">${viewing.value?.title || threads.value.find((t) => t.id === current.value)?.name || cur().title.value || (current.value ? 'New thread' : 'Main')}</span>` : html`<span class="grow"></span>`}
     <span class=${'conn' + (st === 'connected' ? ' sr' : '')} role="status" data-mux="connection" data-state=${st}>${LABELS[st]}</span>
     <${Slot} name="header.actions"/>
     <button class="hb" title="Search everything (Ctrl+K)" aria-label="Search everything" onClick=${() => { paletteOpen.value = true; }}><${Icon} name="search"/></button>
-    <${Menu} id="m-panels" icon="plus" title="Open a panel">${() => html`<${PanelMenu}/>`}<//>
+    <${Menu} id="m-panels" icon="panels" title="Open a panel">${() => html`<${PanelMenu}/>`}<//>
     <${Menu} id="m-layout" icon="layout" title="Layout">${() => html`<${LayoutMenu}/>`}<//>
     <${Menu} id="m-look" icon="sun" title="Look and motion">${() => html`<${LookSettings}/>`}<//></header>`;
 }
 const Header = register('header', StockHeader);
 function StockFooter() {
   const s = cur(), ok = state() === 'connected';
-  return html`<footer data-mux="footer"><span class=${'mark ' + (ok ? (s.ask.value ? 'wait' : s.working.value ? 'run' : 'ok') : 'bad')}></span>${ok ? (s.ask.value ? 'Needs your answer' : s.working.value ? 'Working' : 'Ready') : 'Reconnecting'}
+  // Nothing to report is nothing to read: "Ready" shows only when asked for. The height of the bar is fixed.
+  const say = !ok ? ['bad', 'Reconnecting'] : s.ask.value ? ['wait', 'Needs your answer'] : s.working.value ? ['run', 'Working'] : pref('showReady') ? ['ok', 'Ready'] : null;
+  return html`<footer data-mux="footer"><span class="fstate" role="status">${say && html`<span class=${'mark ' + say[0]}></span>${say[1]}`}</span>
     ${Object.entries(s.chips.value).map(([k, v]) => html`<span key=${k} class="fchip" title=${k}>${v}</span>`)}<span class="grow"></span><${LogButton}/>${graph.value.nodes.length > 1 && html`<button class="link" onClick=${() => openPanel('graph')}>${graph.value.nodes.length} runtimes</button>`}${health.value.version && html`<span class="fchip">${health.value.version}</span>`}<span class="keys fchip"><kbd>Ctrl K</kbd> search <kbd>Alt</kbd> + arrows to move around</span></footer>`;
 }
 const Footer = register('footer', StockFooter);
