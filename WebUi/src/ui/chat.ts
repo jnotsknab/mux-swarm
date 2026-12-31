@@ -139,7 +139,7 @@ function Hint({ it, session }: { it: any; session?: Session }) {
   const [gone, set] = useState(false);
   if (gone || !session) return null;
   const on = (cmd: string) => { set(true); run(session, cmd); };
-  return html`<p class="hint"><span><b>${it.agent}</b> can delegate to sub-agents. Delegation is off.</span>
+  return html`<p class="cap-hint"><span><b>${it.agent}</b> can delegate to sub-agents. Delegation is off.</span>
     <button type="button" class="btn" onClick=${() => on('/sub')}>Turn on</button><button type="button" class="btn" onClick=${() => on('/psub')}>In parallel</button>
     <button type="button" class="btn quiet" onClick=${() => set(true)}>Dismiss</button><button type="button" class="link" onClick=${() => { setPref('hideCapabilityHints', true); set(true); }}>Never show</button></p>`;
 }

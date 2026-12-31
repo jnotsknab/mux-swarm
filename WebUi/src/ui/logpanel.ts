@@ -20,7 +20,7 @@ export function LogPanel() {
   useLayoutEffect(() => { if (stick.current) box.current.scrollTop = box.current.scrollHeight; }, [list.length, level, words]);
   const timed = list.some((e) => e.at);
   return html`<div class=${'logpanel' + (timed ? '' : ' untimed')} data-mux="log">
-    <div class="log-head"><div class="seg" role="tablist" aria-label="Level">${LEVELS.map(([v, t]) => html`<button type="button" key=${v} role="tab" aria-selected=${level === v} onClick=${() => setLevel(v)}>${t}</button>`)}</div>
+    <div class="log-head"><div class="pseg" role="tablist" aria-label="Level">${LEVELS.map(([v, t]) => html`<button type="button" key=${v} role="tab" aria-selected=${level === v} onClick=${() => setLevel(v)}>${t}</button>`)}</div>
       <label class="log-search"><${Icon} name="search" size=${14}/><input aria-label="Search the log" placeholder="Search the log" value=${q} onInput=${(e: any) => setQ(e.target.value)}/></label>
       <button type="button" class="btn" disabled=${!list.length} onClick=${() => copy(list.map(line).join('\n'), `Copied ${list.length} lines.`)}><${Icon} name="copy" size=${14}/> Copy</button>
       <button type="button" class="btn quiet" disabled=${!all.length} onClick=${() => session.emptyLog()}>Empty</button></div>

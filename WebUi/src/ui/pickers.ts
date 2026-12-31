@@ -140,7 +140,7 @@ export function Pickers({ session }: { session: Session }) {
     ${effort && html`<${Popover} class="pick p-effort" label="Reasoning effort" title="How long the model thinks before it answers" button=${chip('Effort', effortName(effort))}>${(close: any) => html`<${EffortMenu} session=${session} close=${close}/>`}<//>`}
     <${Popover} class="pick p-setup" label="Session, agent, model and effort" title="Mode, agent, model and effort" boxClass="wide" button=${html`<span>${[...extras, model, effort && effortName(effort)].filter(Boolean).join(' · ')}</span><${Icon} name="chevron" size=${12}/>`}>${(close: any) => {
       const [id, , C] = tabs.find((t) => t[0] === tab) || tabs[0];
-      return html`<div class="seg" role="tablist">${tabs.map(([k, t]) => html`<button type="button" key=${k} role="tab" aria-selected=${k === id} onClick=${() => setTab(k)}>${t}</button>`)}</div><${C} key=${id} session=${session} close=${close}/>`;
+      return html`<div class="pseg" role="tablist">${tabs.map(([k, t]) => html`<button type="button" key=${k} role="tab" aria-selected=${k === id} onClick=${() => setTab(k)}>${t}</button>`)}</div><${C} key=${id} session=${session} close=${close}/>`;
     }}<//>
   </div>`;
 }
@@ -164,7 +164,7 @@ export function ContextGauge({ session, run }: { session: Session; run: (cmd: st
     <div class="ctx-body"><p class="ctx-big"><b>${amount(used)}</b> of ${amount(total)} tokens</p>
       <div class=${'meter ' + level} role="meter" aria-valuemin="0" aria-valuemax=${total} aria-valuenow=${used}><i class="cached" style=${`width:${cached / total * 100}%`}></i><i style=${`width:${Math.max(0, used - cached) / total * 100}%`}></i></div>
       <dl class="ctx-list"><div><dt>In use</dt><dd>${used.toLocaleString()} (${percent})</dd></div>
-        ${cached > 0 && html`<div><dt><i class="key cached"></i>From the provider's cache</dt><dd>${cached.toLocaleString()}</dd></div><div><dt><i class="key"></i>New</dt><dd>${(used - cached).toLocaleString()}</dd></div>`}
+        ${cached > 0 && html`<div><dt><i class="ckey cached"></i>From the provider's cache</dt><dd>${cached.toLocaleString()}</dd></div><div><dt><i class="ckey"></i>New</dt><dd>${(used - cached).toLocaleString()}</dd></div>`}
         <div><dt>Free before compaction</dt><dd>${Math.max(0, total - used).toLocaleString()}</dd></div>
         <div><dt>Compaction starts at</dt><dd>${total.toLocaleString()}</dd></div>
         ${compacted && html`<div><dt>Last compaction</dt><dd>${amount(compacted.from)} → ${amount(compacted.to)}</dd></div>`}</dl>

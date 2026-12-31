@@ -216,7 +216,7 @@ function StockComposer({ session }: { session: Session }) {
       onBlur=${() => { if (list.length) setDismissed(v); }}
       onInput=${(e: any) => { hist.current.at = -1; moved.current = false; session.draft.value = e.target.value; setSel(0); setDismissed(''); }} onKeyDown=${key}></textarea>
     <div class="row extra"><${Slot} name="composer.actions"/></div>
-    <div class="row bar" data-mux="composer-actions">
+    <div class="row mbar" data-mux="composer-actions">
       <input ref=${pick} type="file" multiple hidden onChange=${(e: any) => { void upload(session, e.target.files); e.target.value = ''; }}/>
       ${opt('showUpload', true) && html`<button type="button" class="ib" title="Attach files" aria-label="Attach files" onClick=${() => pick.current.click()}><${Icon} name="paperclip"/></button>`}
       <${Pickers} session=${session}/><span class="grow"></span>
