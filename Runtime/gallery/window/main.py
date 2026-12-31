@@ -325,6 +325,8 @@ def call(p):
 def tool(p):
     name, a = p["name"], p.get("arguments") or {}
     if name == "start":
+        if not state["running"]:
+            m.on_cancel(lambda: stop("Stopped."))
         start()
         return {"content": f"The program is running, {state['w']}x{state['h']}. The panel shows it; look saves a picture."}
     if name == "stop":

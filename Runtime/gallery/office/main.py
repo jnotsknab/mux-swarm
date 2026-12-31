@@ -76,32 +76,20 @@ def key(p):
 
 
 # -- the program --------------------------------------------------------------------------------
-def end_tree(pid):
-    """The starter and the program behind it; both are ours."""
-    if m.WINDOWS:
-        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], stdin=subprocess.DEVNULL, capture_output=True, creationflags=m.NOWINDOW)
-        return
-    for child in subprocess.run(["pgrep", "-P", str(pid)], stdin=subprocess.DEVNULL, capture_output=True, text=True).stdout.split():
-        end_tree(int(child))
-    try:
-        os.kill(pid, 9)
-    except OSError:
-        pass
-
-
 def run(cmd, what):
     global proc
-    if stopping:
+    if stopping or m.cancelled():
         raise RuntimeError("Stopped.")
     proc = p = m.popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=m.DATA)
+    m.on_cancel(lambda: m.end_tree(p.pid))                     # only the program this request started
     try:
         out, _ = p.communicate(timeout=180)
     except subprocess.TimeoutExpired:
-        end_tree(p.pid)
+        m.end_tree(p.pid)
         raise RuntimeError(f"{what} took longer than 3 minutes and was stopped") from None
     finally:
         proc = None
-    if stopping:
+    if stopping or m.cancelled():
         raise RuntimeError("Stopped.")
     said = out.decode("utf-8", "replace").strip()
     status["log"] = (status["log"] + [f"$ {Path(cmd[0]).name} {Path(cmd[-1]).name}", said[-300:]])[-30:]
@@ -280,7 +268,7 @@ def stop():
     global stopping
     stopping = True
     if proc:
-        end_tree(proc.pid)
+        m.end_tree(proc.pid)
 
 
 def call(p):

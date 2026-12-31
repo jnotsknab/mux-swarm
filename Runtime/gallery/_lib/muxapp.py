@@ -26,6 +26,56 @@ DATA = Path((_first.get("params") or {}).get("dataDir") or HERE / "data")
 DATA.mkdir(parents=True, exist_ok=True)
 
 
+# -- stopping a request -------------------------------------------------------------------------
+# The user pressed Esc or stopped the turn: Mux sends $/cancelRequest with the request's id. A handler that does
+# something long registers what ends it.
+_requests, _here, _cancel = {}, threading.local(), threading.Lock()
+
+
+def on_cancel(stop):
+    """Run stop() when the request being handled on this thread is cancelled (at once if it already was)."""
+    entry = _requests.get(getattr(_here, "rid", None))
+    if not entry:
+        return
+    with _cancel:
+        if not entry[0]:
+            entry[1].append(stop)
+            return
+    stop()
+
+
+def cancelled():
+    entry = _requests.get(getattr(_here, "rid", None))
+    return bool(entry and entry[0])
+
+
+def cancel(rid):
+    entry = _requests.get(rid)
+    if not entry:
+        return
+    with _cancel:
+        entry[0], stops, entry[1] = True, entry[1], []
+
+    def run():                                               # beside the reader: ending a program can take a moment
+        for stop in stops:
+            try:
+                stop()
+            except Exception as e:  # noqa: BLE001 - logged; the other stops still run
+                print(f"cancel: {e}", file=sys.stderr, flush=True)
+    threading.Thread(target=run, daemon=True).start()
+
+
+def end_tree(pid):
+    """End a program this app started, and what that program started."""
+    if WINDOWS:
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], stdin=subprocess.DEVNULL, capture_output=True, creationflags=NOWINDOW)
+        return
+    for child in subprocess.run(["pgrep", "-P", str(pid)], stdin=subprocess.DEVNULL, capture_output=True, text=True).stdout.split():
+        end_tree(int(child))
+    with contextlib.suppress(OSError):
+        os.kill(pid, 9)
+
+
 # -- the protocol ------------------------------------------------------------------------------
 def send(msg):
     with _lock:
@@ -58,7 +108,7 @@ def serve(handlers, ordered=False):
     """method -> fn(params). Every request runs on its own thread, so a long job does not stop the panel.
     ordered: app calls run one after another, in the order they were sent, except those a handler marks with @slow."""
     def run(fn, m):
-        rid = m.get("id")
+        rid = _here.rid = m.get("id")
         try:
             if fn is None:
                 raise LookupError(f"unknown method {m['method']}")
@@ -70,6 +120,8 @@ def serve(handlers, ordered=False):
                 send({"id": rid, "error": {"code": 1, "message": str(e)}})
             elif fn is not None:
                 print(f"{m['method']}: {e}", file=sys.stderr, flush=True)
+        finally:
+            _requests.pop(rid, None)
 
     run(handlers.get("initialize", lambda _: None), _first)
     for line in sys.stdin:                                   # ends when the host closes the pipe or dies
@@ -82,6 +134,11 @@ def serve(handlers, ordered=False):
                 print("host:", m["error"].get("message"), file=sys.stderr, flush=True)
             continue
         fn, p = handlers.get(m["method"]), m.get("params") or {}
+        if m["method"] == "$/cancelRequest":
+            cancel(p.get("id"))
+            continue
+        if m.get("id") is not None:
+            _requests[m["id"]] = [False, []]                  # here, so that a cancel that follows at once finds it
         if ordered and not (fn and getattr(fn, "slow", lambda _: False)(p)):
             run(fn, m)
         else:

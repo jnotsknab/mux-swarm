@@ -73,6 +73,14 @@ public sealed class ExtensionGalleryAppTests : IDisposable
     private static string Panel(string app) => ExtensionPanels.Get(app, "view")?.View.ToString() ?? "";
 
     [Fact]
+    public void ANarrowSlidePanelIsNotCalledAPhone()
+    {
+        var view = File.ReadAllText(Path.Combine(PlatformContext.BaseDirectory, "Runtime", "gallery", "studio", "web", "view.js"));
+        Assert.DoesNotContain("On a phone", view);
+        Assert.Contains("This panel is narrow", view);
+    }
+
+    [Fact]
     public async Task KanbanIsOneBoardForThePageTheTerminalAndTheAgent()
     {
         var app = await Open("kanban");

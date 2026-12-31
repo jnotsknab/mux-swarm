@@ -735,7 +735,7 @@ internal sealed partial class TuiDriver
     [
         "/tiles                                  list what is open",
         "/tiles open <panel> [left|right|top|bottom|tab|float]   panel: chat, sessions, log, file <path>, <extension>/<id>",
-        "/tiles edit [path]                      change a sandbox file by hand: Ctrl+S saves, Ctrl+R reads it again, Esc leaves",
+        "/tiles edit [path]                      change a sandbox file by hand: Ctrl+S or F2 saves, Ctrl+R reads again, Esc leaves",
         "                                        (or Enter on a focused file tile; unsaved text is kept, also after closing)",
         "/tiles close [panel]                    closing the last extra tile returns to the normal screen",
         "/tiles focus <panel|left|right|up|down> (F6 cycles; Esc returns to the input box)",
