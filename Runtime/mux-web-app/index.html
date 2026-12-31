@@ -17344,6 +17344,75 @@ body.mux-xp-docked .input-area { --composer-right-inset: var(--mux-xp-dock); }
 })();
 </script>
 
+<!-- ===== Exposure warning: the server reports exposed=true when it listens beyond this computer with no login
+     (/api/health). A permanent strip on top, deliberately not dismissible or collapsible. It takes no focus, and
+     everything anchored to the top of the window moves down by its height so it covers nothing. ===== -->
+<style>
+/* mux.base with higher specificity: some of the offset rules are !important in that layer. */
+@layer mux.base {
+  .mux-exposed { position: fixed; top: 0; left: 0; right: 0; z-index: 100002; padding: 3px 10px;
+    padding-top: calc(3px + env(safe-area-inset-top, 0px)); background: #b00020; color: #fff; border-bottom: 2px solid #ffd60a;
+    font: 700 13px/1.3 var(--font-sans, system-ui, sans-serif); text-align: center; }
+  html.mux-exposed-on .app-container { padding-top: var(--mux-exposed-h); }
+  html.mux-exposed-on .app { padding-top: 0; }
+  html.mux-exposed-on :is(.sidebar, .mux-rail, .mux-xp, .mux-thr-frame, .mux-settings-backdrop, .mng-script-modal) { top: var(--mux-exposed-h); }
+  html.mux-exposed-on #muxEditorOverlay { top: var(--mux-exposed-h); }
+  html.mux-exposed-on .sidebar { height: calc(100dvh - var(--mux-exposed-h)); }
+  html.mux-exposed-on .mux-thr-frame { height: calc(100% - var(--mux-exposed-h)); }
+  html.mux-exposed-on .theme-panel { top: calc(60px + var(--mux-exposed-h)); }
+  html.mux-exposed-on :is(.mux-preview-panel.docked, .mux-preview-panel.maximized, .mng-panel.maximized) {
+    top: var(--mux-exposed-h) !important; height: calc(100dvh - var(--mux-exposed-h)) !important; }
+  @media (max-width: 640px) {
+    .mux-exposed { font-size: 12px; }
+    html.mux-exposed-on .mux-settings { max-height: 100%; }
+    html.mux-exposed-on .mux-preview-panel.open {
+      top: var(--mux-exposed-h) !important; height: calc(100dvh - var(--mux-exposed-h)) !important; }
+  }
+  @media (max-width: 720px) {
+    html.mux-exposed-on .mng-panel.open {
+      top: var(--mux-exposed-h) !important; height: calc(100dvh - var(--mux-exposed-h)) !important; }
+  }
+  /* Desktop shell: the strip is the top of the window, so it stays draggable and clear of native controls. */
+  html[data-mux-host] .mux-exposed { app-region: drag; -webkit-app-region: drag; }
+  html[data-mux-controls="native-left"] .mux-exposed { padding-left: 80px; }
+  html[data-mux-controls="native-right"] .mux-exposed { padding-right: 150px; }
+}
+</style>
+<script>
+(function(){
+  var root = document.documentElement, bar = null;
+  function fit(){ if (bar) root.style.setProperty('--mux-exposed-h', bar.offsetHeight + 'px'); }
+  // Floating windows and buttons keep a saved position: one dragged or restored under the strip is moved below it.
+  function clear(){
+    if (!bar) return;
+    document.querySelectorAll('.mux-preview-panel.open, .mng-panel.open, .mux-preview-fab, .mng-trigger').forEach(function(el){
+      var r = el.getBoundingClientRect(), h = bar.offsetHeight;
+      if (r.height && r.top < h) el.style.top = h + 'px';
+    });
+  }
+  ['pointerup', 'click', 'resize'].forEach(function(t){ window.addEventListener(t, function(){ setTimeout(clear, 0); }, true); });
+  function show(on){
+    if (on === !!bar) return;
+    if (!on) { bar.remove(); bar = null; root.classList.remove('mux-exposed-on'); return; }
+    bar = document.createElement('div');
+    bar.className = 'mux-exposed'; bar.setAttribute('role', 'alert');
+    bar.textContent = 'NO LOGIN: anyone who can reach this page can run commands on this computer. Fix: turn on serve.auth or bind to 127.0.0.1.';
+    document.body.prepend(bar);
+    fit(); root.classList.add('mux-exposed-on'); clear();
+    if (window.ResizeObserver) new ResizeObserver(fit).observe(bar);
+  }
+  // A failed request keeps the current state; the re-check covers a server restarted under an open page.
+  // The empty thread= asks the main server, not a thread's loopback child, also on a ?thread= page.
+  function check(){
+    fetch('/api/health?thread=').then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(h){ if (h) show(h.exposed === true); }).catch(function(){});
+  }
+  // A thread frame sits below its parent's strip and needs none of its own.
+  if (window.MuxThread && window.MuxThread.id && window.parent !== window) return;
+  check(); setInterval(check, 30000);
+})();
+</script>
+
 </body>
 </html>
 <!-- test comment for live diffs -->

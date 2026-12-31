@@ -2442,6 +2442,30 @@ Combine with `--daemon` for background triggers alongside the web UI. Combine wi
   `/speech live`. One Live socket at a time (`409` otherwise); same `serve.auth` gate as `/api`.
 - `POST /api/voice/transcribe`: raw audio body (`audio/wav`; `webm`/`ogg`/`mpeg` need ffmpeg on PATH, max 25 MB / 5 min) -> `{ text, ms, model }` via the local whisper.cpp assets from `/speech dictate`. Non-speech annotations are filtered and silence returns `""`; `429` when a transcription is already running, `503` when the assets are not installed. Same `serve.auth` gate as `/api`.
 
+### Exposure warning
+
+When the web UI is **bound beyond this computer and `serve.auth` is off** (or enabled with an empty token), anyone who
+can reach the port can run commands as the user running Mux. Mux then warns, and does nothing else: no dialog, no
+confirmation, and it still starts.
+
+- **Console:** a banner on stderr at serve start (stdout stays pure NDJSON), plus one `warning` event on the stream.
+  `console.suppressActionWarnings` does not silence it.
+- **Web UI:** a red strip across the top that stays while the server is exposed.
+- **API:** `GET /api/health` reports `"exposed": true`.
+
+"Beyond this computer" is any bind address other than `localhost` or a loopback IP (`127.0.0.0/8`, `::1`, and
+IPv4-mapped loopback): `0.0.0.0`, `::`, `*`, `+`, a LAN or tailnet address, or a host name (which listens on all
+interfaces). `--bind` counts the same as `serveAddress`.
+
+**Fix (either one, then restart):**
+
+```json
+"serve": { "auth": { "enabled": true, "token": "{MUX_SERVE_TOKEN}" } }
+```
+
+with `MUX_SERVE_TOKEN` set to a long random secret, or `"serveAddress": "127.0.0.1"`. With auth on there is no
+warning; add TLS in front if the network itself is not trusted, since the token travels over plain HTTP.
+
 ### Threads
 
 Several agent sessions at once, like running several TUIs side by side. The sessions rail's **Threads** list shows

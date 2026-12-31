@@ -1,4 +1,5 @@
 ﻿using System.Collections.Concurrent;
+using System.Net;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -92,7 +93,9 @@ public static partial class ServeMode
         MonacoAssets.EnsureInBackground(wwwroot, App.Config.Serve.Editor);
 
         var builder = WebApplication.CreateSlimBuilder();
-        builder.WebHost.UseUrls($"http://{App.ServeBindAddress}:{port}");
+        var bindAddress = App.ServeBindAddress;
+        _boundBeyondLoopback = !IsLoopbackBind(bindAddress);
+        builder.WebHost.UseUrls($"http://{bindAddress}:{port}");
         builder.Logging.ClearProviders();
 
         var app = builder.Build();
@@ -195,6 +198,8 @@ public static partial class ServeMode
             }
         }
         catch { /* non-fatal */ }
+
+        WarnIfExposed(bindAddress, port);
     }
 
     internal static async Task HandleWebSocket(HttpContext context)
@@ -562,6 +567,92 @@ public static partial class ServeMode
         _replayBuffer.Enqueue(line);
         while (_replayBuffer.Count > MaxReplay)
             _replayBuffer.TryDequeue(out _);
+    }
+
+    // ---- Exposure warning ------------------------------------------------
+    // Exposed = the web UI listens beyond this computer with no login. It only warns (console + web strip):
+    // the security boundary stays the bind address plus serve.auth, and nothing is blocked or refused.
+
+    /// <summary>Whether the address Kestrel was started on reaches beyond this computer. Captured at start, so a
+    /// later config edit cannot hide the warning while the old listener is still up.</summary>
+    private static bool _boundBeyondLoopback;
+
+    /// <summary>True while the running web UI is reachable from other devices and asks for no token.
+    /// Reported as <c>exposed</c> by <c>GET /api/health</c>.</summary>
+    internal static bool Exposed => _boundBeyondLoopback && !_authEnabled;
+
+    /// <summary>
+    /// Whether binding <paramref name="address"/> only accepts connections from this computer. Reads the address
+    /// the way Kestrel does: <c>localhost</c> or a loopback IP literal; every other host name (and <c>*</c>,
+    /// <c>+</c>, or a value with a stray port or space) listens on all interfaces.
+    /// </summary>
+    internal static bool IsLoopbackBind(string? address)
+    {
+        try
+        {
+            // UseUrls takes a ';' separated list: every entry has to be local.
+            var urls = $"http://{address}:1".Split(';', StringSplitOptions.RemoveEmptyEntries);
+            return urls.All(url =>
+            {
+                var host = BindingAddress.Parse(url).Host;
+                if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase)) return true;
+                if (!IPAddress.TryParse(host, out var ip)) return false;
+                return IPAddress.IsLoopback(ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip);
+            });
+        }
+        catch (FormatException) { return false; }
+    }
+
+    /// <summary>Test seam: record the bind address as <see cref="StartAsync"/> does, without Kestrel.</summary>
+    internal static void SetBoundAddressForTests(string? address) =>
+        _boundBeyondLoopback = address is not null && !IsLoopbackBind(address);
+
+    /// <summary>The startup warning, as plain lines.</summary>
+    /// <param name="address">The address that was bound.</param>
+    /// <param name="port">The port that was bound.</param>
+    /// <param name="authConfigured">serve.auth.enabled is set, but no token resolved.</param>
+    /// <param name="fromBindFlag">The address came from <c>--bind</c>, so editing serveAddress would not help.</param>
+    internal static string ExposureWarning(string address, int port, bool authConfigured, bool fromBindFlag)
+    {
+        var rule = new string('!', 78);
+        var auth = authConfigured ? "serve.auth is enabled but its token is empty" : "serve.auth is off";
+        var local = fromBindFlag
+            ? "start with --bind 127.0.0.1 (--bind overrides serveAddress)"
+            : "set \"serveAddress\": \"127.0.0.1\"";
+        return string.Join(Environment.NewLine,
+            "",
+            rule,
+            "  WARNING: THE MUX-SWARM WEB UI IS OPEN TO THE NETWORK WITHOUT A LOGIN",
+            rule,
+            $"  It listens on {address} port {port}, and {auth}.",
+            "  ANYONE who can reach that port can run any command on this computer as the",
+            "  user running Mux-Swarm, read and change its files, and use its model accounts.",
+            "",
+            "  FIX (either one in Configs/Config.json), then restart:",
+            "    1. Require a login:  \"serve\": { \"auth\": { \"enabled\": true, \"token\": \"{MUX_SERVE_TOKEN}\" } }",
+            "       and set the MUX_SERVE_TOKEN environment variable to a long random secret.",
+            $"    2. Or stay local:    {local}",
+            rule,
+            "");
+    }
+
+    /// <summary>
+    /// Print the startup warning when <see cref="Exposed"/>. The banner goes to stderr: stdout carries NDJSON in
+    /// serve and stdio mode, and the banner must stay readable when stdout is redirected. A one-line
+    /// <c>warning</c> event also goes to stdout for clients and logs that only read the stream.
+    /// </summary>
+    internal static void WarnIfExposed(string address, int port)
+    {
+        if (!Exposed) return;
+        var banner = ExposureWarning(address, port, App.Config.Serve?.Auth?.Enabled == true,
+            !string.IsNullOrWhiteSpace(App.ServeBindOverride));
+        // Console colors are process-wide terminal state: only touch them when both streams are the terminal.
+        var color = !Console.IsErrorRedirected && !Console.IsOutputRedirected;
+        MuxConsole.WriteWarning("The web UI is open to the network without a login: anyone who can reach it can run "
+            + "commands on this computer. Turn on serve.auth or bind to 127.0.0.1.");
+        if (color) Console.ForegroundColor = ConsoleColor.Red;
+        Console.Error.WriteLine(banner);
+        if (color) Console.ResetColor();
     }
 
     // ---- Opt-in auth (D2/D3) ----------------------------------------------
