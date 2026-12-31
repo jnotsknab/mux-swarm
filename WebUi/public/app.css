@@ -127,10 +127,11 @@ progress { appearance: none; width: 100%; height: 5px; border: 0; border-radius:
 .f-row:hover .f-acts, .f-row:focus-within .f-acts { opacity: 1; pointer-events: auto; }
 .f-menu { position: fixed; margin: 0; min-width: 180px; }
 .cat-body { padding: 4px 12px 14px; }
-.cat-n { color: var(--muted); }
+.cat-n { color: var(--muted); white-space: nowrap; flex: none; }
 .o-list { display: grid; gap: 6px; }
 .o-card { border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; }
-.o-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 3px 8px; }
+.o-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; width: 100%; min-height: 32px; padding: 3px 8px; }
+.o-head > * { flex: none; } .o-head > b, .o-head > .o-file { flex: 0 1 auto; min-width: 0; max-width: 100%; } .o-head > .grow { flex: 1; }
 .o-head b { font: 500 var(--code) var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .o-head .icon { transition: transform var(--t2) var(--out); }
 .o-head[aria-expanded="true"] .icon { transform: rotate(90deg); }
@@ -139,7 +140,7 @@ progress { appearance: none; width: 100%; height: 5px; border: 0; border-radius:
 .o-file { font-size: var(--small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .o-stat { font: 500 var(--code) var(--mono); } .o-stat .add { color: var(--green); } .o-stat .del { color: var(--red); }
 .o-body { margin: 0; border-radius: 0; border-top: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
-.o-body.diff { padding: 6px 0; }
+.o-body.diff { padding: 6px 0; white-space: pre-wrap; }
 .o-body i { font-style: normal; } .j-key { color: var(--blue); } .j-str { color: var(--green); } .j-num { color: var(--amber); }
 .ws-tabs { display: flex; gap: 2px; padding: 4px 6px 0; overflow-x: auto; flex: none; scrollbar-width: thin; scrollbar-color: var(--border) transparent; border-bottom: 1px solid var(--border); }
 .ws-tab { display: flex; align-items: center; flex: none; max-width: 220px; border: 1px solid transparent; border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; color: var(--muted); }
