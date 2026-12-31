@@ -257,6 +257,16 @@ public sealed class ExtensionGalleryUpdateTests : IDisposable
     }
 
     [Fact]
+    public async Task TheVeryFirstApp_OpensWithoutWaitingForALock()
+    {
+        Directory.Delete(Apps, recursive: true);                       // a new install has no apps folder yet
+        var time = System.Diagnostics.Stopwatch.StartNew();
+        var r = await ExtensionGallery.OpenAsync("board");
+        Assert.True(r.Ok, r.Message);
+        Assert.True(time.Elapsed < TimeSpan.FromSeconds(8), $"took {time.Elapsed}");
+    }
+
+    [Fact]
     public async Task TwoOpensAtTheSameTimeBothWork()
     {
         for (int round = 0; round < 12; round++)

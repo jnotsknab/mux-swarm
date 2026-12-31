@@ -138,7 +138,12 @@ internal static partial class ExtensionGallery
 
     private static FileStream? Alone(string name)
     {
-        try { return new FileStream(Beside(name, "lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+        try
+        {
+            // The very first app: without its folder the lock could never be taken, and the caller would wait for nothing.
+            Directory.CreateDirectory(Path.GetDirectoryName(Beside(name, "lock"))!);
+            return new FileStream(Beside(name, "lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
