@@ -172,4 +172,16 @@ public sealed class WebNextChatTests(BrowserFixture browser) : IClassFixture<Bro
             """);
         await Expect(c.Page.Locator(".files-strip > span")).ToHaveTextAsync("note.txt");
     });
+
+    [BrowserFact]
+    public Task Markdown_LinksBareAddresses_NestsLists_AndLeavesNamesWithUnderscores() => Run(async c =>
+    {
+        c.Emit(new { type = "stream", text = "see https://example.com/a_b. In MY_FILE_NAME, _this_ is stressed\n\n- one\n  - two" },
+            new { type = "stream_end" });
+        var reply = c.Page.Locator("[data-mux=msg-agent]");
+        await Expect(reply.Locator("a")).ToHaveAttributeAsync("href", "https://example.com/a_b");
+        await Expect(reply.Locator("em")).ToHaveTextAsync("this");
+        await Expect(reply).ToContainTextAsync("MY_FILE_NAME");
+        await Expect(reply.Locator("ul ul li")).ToHaveTextAsync("two");
+    });
 }

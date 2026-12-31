@@ -2,7 +2,8 @@
 import { html, Component } from 'mux';
 import { Code } from './fold.js';
 
-const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s][^*\n]*\*)|(\[[^\]\n]+\]\((?:https?:|mailto:)[^)\s]+\))/g;
+// code, **bold** or __bold__, *italic* or _italic_ (not inside a word: file_names stay), links and bare addresses.
+const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*|(?<!\w)__[^_\n]+__(?!\w))|(\*[^*\s][^*\n]*\*|(?<!\w)_[^_\s][^_\n]*_(?!\w))|(\[[^\]\n]+\]\((?:https?:|mailto:)[^)\s]+\))|(https?:\/\/[^\s<>"'`]*[^\s<>"'`.,;:!?)\]}])/g;
 function inline(text: string): any[] {
   const out: any[] = [];
   let at = 0;
@@ -12,6 +13,7 @@ function inline(text: string): any[] {
     if (m[1]) out.push(html`<code class=${t.length < 34 ? 'whole' : ''}>${t.slice(1, -1)}</code>`);
     else if (m[2]) out.push(html`<strong>${inline(t.slice(2, -2))}</strong>`);
     else if (m[3]) out.push(html`<em>${inline(t.slice(1, -1))}</em>`);
+    else if (m[5]) out.push(html`<a href=${t} target="_blank" rel="noopener noreferrer">${t}</a>`);
     else { const c = t.indexOf(']('); out.push(html`<a href=${t.slice(c + 2, -1)} target="_blank" rel="noopener noreferrer">${t.slice(1, c)}</a>`); }
     at = m.index + t.length;
   }
