@@ -721,7 +721,7 @@ pre.raw { margin: 0; max-width: 100%; overflow: auto; white-space: pre-wrap; ove
 .pm-list [aria-current="true"]:not([aria-selected="true"]) .marked::after { display: none; }
 /* Too short for a rule: the lozenge alone. */
 .spaces > button { --arm: 0px; } .chip-t { --from: 5px; }
-header > .face { margin-left: 12px; } header .hb .sign { margin-right: 6px; }
+header > .face { margin-left: 12px; } @media (max-width: 760px) { header > .hb + .logo { margin-left: 10px; } } header .hb .sign { margin-right: 6px; }
 /* The tile that has the keyboard carries the mark in colour; a tile without it shows it in grey, and only among several tabs. */
 .frame:not(.focused) .tab { --mark: var(--muted); } .frame:not(.focused) .tab:only-child > .marked::after { display: none; }
 .marked.ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -105,6 +105,8 @@ public class WebNextLookTests(BrowserFixture browser) : IClassFixture<BrowserFix
         await using var serve = await WebNextServe.StartAsync();
         await using var context = await browser.Browser.NewContextAsync(new() { ViewportSize = new() { Width = 1440, Height = 900 } });
         context.SetDefaultTimeout(10_000);
+        // Panels appear at once, so that positions can be compared.
+        await context.AddInitScriptAsync("localStorage.setItem('muxui.motion', '\"less\"')");
         if (settings is not null) await context.AddInitScriptAsync($"if (!localStorage.getItem('muxSettings.v1')) localStorage.setItem('muxSettings.v1', {JsonSerializer.Serialize(settings)});");
         var page = await context.NewPageAsync();
         var errors = new List<string>();
