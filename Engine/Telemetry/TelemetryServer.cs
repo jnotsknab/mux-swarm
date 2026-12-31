@@ -17,7 +17,8 @@ namespace MuxSwarm.Engine.Telemetry;
 /// <c>Runtime/mux-telemetry/index.html</c> (no chart library, no npm), editable without a
 /// rebuild like the web UI's <c>Runtime/mux-web-app</c>. Binds loopback by default via
 /// <c>serve.address</c> discipline; runs on its own port (default 6725) so it can live
-/// alongside --serve.
+/// alongside --serve. With <c>serve.auth</c> on, <c>/api/*</c> needs the same token as the web UI
+/// (<c>Authorization: Bearer</c> or <c>?token=</c>); the page itself loads and asks for it.
 /// </summary>
 public static class TelemetryServer
 {
@@ -38,6 +39,10 @@ public static class TelemetryServer
         builder.WebHost.UseUrls($"http://{address}:{port}");
         builder.Logging.ClearProviders();
         var app = builder.Build();
+
+        // serve.auth covers this port too: the data routes (/api/*) hold agent responses and tool calls.
+        var token = ServeMode.ResolvedAuthToken(App.Config.Serve?.Auth);
+        if (token is not null) ServeMode.UseAuthGate(app, token);
 
         app.MapGet("/", (HttpContext ctx) =>
         {
