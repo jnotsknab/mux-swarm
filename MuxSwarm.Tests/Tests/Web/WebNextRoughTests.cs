@@ -167,4 +167,20 @@ public class WebNextRoughTests(BrowserFixture browser) : IClassFixture<BrowserFi
             "box => { const limit = box.getBoundingClientRect().bottom; return Math.max(0, ...[...box.children].map(c => c.getBoundingClientRect()).filter(r => r.top < limit - 1).map(r => r.bottom - limit)); }");
         Assert.True(cut <= 1.5, $"a row is cut by {cut}px");
     });
+
+    [BrowserFact]
+    public async Task APickedReadingFont_HoldsForReplies_AlsoWhenTheThemeUsesTheInterfaceFontThere()
+    {
+        await using var serve = await WebNextServe.StartAsync();
+        await using var context = await browser.Browser.NewContextAsync();
+        await context.AddInitScriptAsync("localStorage.setItem('muxSettings.v1', JSON.stringify({ fontSans: 'Segoe UI', fontSerif: 'Georgia' }))");
+        var page = await context.NewPageAsync();
+        await page.RouteAsync(u => u.Contains("fonts.googleapis"), r => r.AbortAsync());
+        await page.GotoAsync(serve.Url + "/?ui=next");
+        await Expect(page.Locator("[data-mux=connection]")).ToHaveTextAsync("connected");
+
+        var family = await page.EvaluateAsync<string>("() => { document.documentElement.dataset.theme = 'bench'; const p = document.body.appendChild(document.createElement('div')); p.className = 'prose'; p.textContent = 'x'; return getComputedStyle(p).fontFamily; }");
+
+        Assert.StartsWith("Georgia", family.Trim('"'));
+    }
 }

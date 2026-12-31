@@ -60,6 +60,8 @@ export function applyPrefs() {
     set('--mono', font('fontMono', '"JetBrains Mono", "Cascadia Code", monospace'));
     set('--serif', font('fontSerif', 'Newsreader, "Iowan Old Style", Georgia, serif'));
     set('--ui', font('fontSans', '"IBM Plex Sans", system-ui, sans-serif'));
+    // Some themes read replies in the interface font; a picked reading font still wins there.
+    set('--prose', font('fontSerif', 'Newsreader, "Iowan Old Style", Georgia, serif'));
     root.dataset.width = pref('readingWidth');
     root.dataset.flat = String(!!pref('noGlass'));
     root.dataset.times = String(!!pref('showTimestamps'));
