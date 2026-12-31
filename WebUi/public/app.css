@@ -409,4 +409,7 @@ span.g-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-
 .g-script { width: min(960px, 96vw); height: min(720px, 90dvh); padding: 0; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--card); color: var(--text); box-shadow: var(--lift); } .g-script[open] { display: flex; flex-direction: column; animation: appear var(--t2) var(--out); } .g-script::backdrop { background: rgba(10, 14, 20, .45); }
 .g-host { flex: 1; min-height: 0; width: 100%; border: 0; resize: none; font: 400 var(--code)/1.6 var(--mono); background: var(--input); }
 @keyframes fade-in { from { opacity: 0; } }
+.g-active { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container (max-width: 480px) { .g-active { flex-basis: 100%; } .g-bar > .grow { display: none; } .g-panel .g-bar .btn { padding: 3px 8px; } }
+@media (max-width: 600px) { .g-script .g-run-id { flex-basis: 100%; order: 3; } }
 }

@@ -57,7 +57,7 @@ export function ScriptEditor({ run, rerun }: { run: string; rerun: () => void })
   }, [run]);
   return html`<dialog class="g-script" ref=${dialog} aria-label="Driver script" onCancel=${(e: any) => { e.preventDefault(); close(); }}
       onKeyDown=${(e: any) => { e.stopPropagation(); if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') { e.preventDefault(); void save(); } }}>
-    <div class="g-bar"><b>Driver script</b><small class="grow">${run}</small><small class=${note.bad ? 'error' : ''} role="status">${note.text}</small>
+    <div class="g-bar"><b>Driver script</b><small class="grow g-run-id">${run}</small><small class=${note.bad ? 'error' : ''} role="status">${note.text}</small>
       <button class="btn" title="Ctrl+S" onClick=${save}>Save</button><button class="btn" onClick=${saveRun}>Save and re-run</button><button class="btn quiet" onClick=${close}>Close</button></div>
     ${plain === null ? html`<div class="g-host" ref=${host}></div>` : html`<textarea class="g-host" spellcheck=${false} aria-label="Driver script">${plain}</textarea>`}</dialog>`;
 }
