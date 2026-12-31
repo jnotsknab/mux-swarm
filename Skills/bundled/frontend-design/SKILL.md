@@ -39,6 +39,12 @@ Use this skill whenever making visual/aesthetic decisions in a UI — choosing f
 
 ---
 
+## Selection and state
+
+Mark the selected item with something that belongs to the design: its type, a printed plate behind the words, an inverted icon. It must be found at a glance: a thin ornament under the words reads as a divider. A coloured bar on the left edge of a row or a notice (`border-left: 3px solid`, `box-shadow: inset 3px 0 0`, a `::before` strip) is the default of every generated UI: do not use it. The selected item must not move or change width, and state must not depend on colour alone.
+
+---
+
 ## Color
 
 **Use a 60-30-10 split:**

@@ -7,7 +7,7 @@ namespace MuxSwarm.Engine.Extensions;
 /// <summary>The agent's tools for mini apps and the page layout. Agents get them by listing <c>Apps</c> in mcpServers.</summary>
 internal static class AppTools
 {
-    internal const string Server = "Apps", OpenName = "app_open", UseName = "app_tool", LayoutName = "ui_layout";
+    internal const string Server = "Apps", OpenName = "app_open", UseName = "app_tool", LayoutName = "ui_layout", LookName = "ui_look";
 
     internal static IEnumerable<AITool> Build()
     {
@@ -16,22 +16,46 @@ internal static class AppTools
         [
             AIFunctionFactory.Create(Open, OpenName,
                 $"Turn on (or reload) the mini app in {ExtensionHub.AppsDirectory}/<name> and report whether the web page really drew it. " +
-                "Write the app's files with your file tools first; read the mini-apps skill. Errors are also in the folder's errors.log. An app the user kept is opened by its name too. An app's own tools are used with app_tool."),
+                "Write the app's files with your file tools first; read the mini-apps skill. Errors are also in the folder's errors.log. An app the user kept is opened by its name too, and so are the ready-made ones: "
+                + string.Join(", ", ExtensionGallery.List().Select(i => $"{i.Name} ({i.Title})")) + ". An app's own tools are used with app_tool. " +
+                (ExtensionGallery.List().Any(i => i.Name == "jobs") ? "\"Do this in the background\" means jobs: open it and add each task. " : "") + "An app may show other sites, play video, bring a theme, or watch something on this computer. For a loose wish about Mux (\"spice it up\", \"I want to see X while you work\") read the mux-guide skill first."),
             AIFunctionFactory.Create(Use, UseName,
                 "Use a tool of an open app or extension by name, also one opened after this session began. Omit tool to list its tools and their arguments."),
             AIFunctionFactory.Create(Layout, LayoutName,
-                "Read or change the panels of the web UI. ops is a JSON array, e.g. [{\"op\":\"open\",\"panel\":\"log\",\"side\":\"bottom\",\"target\":\"chat\"}]; " +
+                "Read or change the panels of the web UI, or the tiles when the user is at the terminal. ops is a JSON array, e.g. [{\"op\":\"open\",\"panel\":\"log\",\"side\":\"bottom\",\"target\":\"chat\"}]; " +
                 "ops: " + string.Join(", ", ExtensionLayout.Ops) + ". open puts a panel in a tile; {op:dock,panel,side:left|right|bottom} pins it to the " +
                 "window edge in every workspace; {op:float|max|close|focus,panel}; {op:move,panel,target,where:left|right|top|bottom|center}; " +
-                "{op:resize,panel,size:0-1}; {op:workspace,n:0-3}; {op:arrange,preset:dwindle|master|columns|grid}. Omit ops to read the current layout."),
+                "{op:resize,panel,size:0-1}; {op:workspace,n:0-3}; {op:arrange,preset:dwindle|master|columns|grid}. Omit ops to read the current layout. " +
+                "It moves panels only: colours, fonts and sizes are ui_look. What to do with a loose wish is in the mux-guide skill."),
+            AIFunctionFactory.Create(Look, LookName,
+                "Read or change how the whole web UI looks, live in the user's page. changes is a JSON object, e.g. {\"theme\":\"nord\",\"fontSize\":16}; omit it to read what is on and the list of themes. " +
+                "Keys: theme (an id or name from the list), scheme (light|dark|system), background, text, accent (#rrggbb, over the theme), readingFont, interfaceFont, codeFont (a font name), " +
+                "fontSize (11-22, standard 14), lineHeight, spacing, readingWidth (narrow|comfortable|wide), flat, menuOpacity, messageBoxOpacity, messageTimes, agentNames, topBar (true|false), motion (full|less|system). " +
+                "null puts a key back to the standard. {\"undo\":true} takes back what your last turn that changed the page did, look and panels. The user sees a notice with Undo. " +
+                "For a look of its own (message style, sidebar, background, effects) write a theme: skill mini-apps, then app_open, then theme here. For a loose wish (\"make it mine\", \"too bright\") read the mux-guide skill first."),
         ];
     }
 
     private static async Task<string> Open([Description("The app's folder name")] string name, CancellationToken cancellationToken)
     {
-        var r = ServeThreads.IsChild ? await ExtensionLink.OpenAsync(name, cancellationToken)
-            : await ExtensionHub.OpenAsync(name, byUser: false, ct: cancellationToken);
-        return (r.Ok ? "OK: " : "FAILED: ") + r.Message;
+        var r = ServeThreads.IsChild ? await ExtensionLink.OpenAsync(name, cancellationToken) : await ExtensionGallery.OpenForAgentAsync(name, cancellationToken);
+        if (!r.Ok) return "FAILED: " + r.Message;
+        var note = "";
+        if (r.State == "on" && AppsInTerminal.Active && ExtensionRegistry.Loaded.Extensions.FirstOrDefault(e => e.Name == name)?.Process is not null)
+            note = await AppsInTerminal.ShowAsync(name, "right", cancellationToken) is { } why ? ". " + why : ". It is next to the conversation";
+        return "OK: " + r.Message + note;
+    }
+
+    private static async Task<string> Look([Description("JSON object of changes; omit to read")] string? changes = null, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(changes)) return AppsInTerminal.Active ? AppsInTerminal.Look(null) : await ExtensionLook.AskAsync(null, ct: cancellationToken);
+        try
+        {
+            using var doc = JsonDocument.Parse(changes);
+            if (AppsInTerminal.Active) return AppsInTerminal.Look(doc.RootElement);
+            return doc.RootElement.ValueKind == JsonValueKind.Object ? await ExtensionLook.AskAsync(doc.RootElement.Clone(), ct: cancellationToken) : "FAILED: changes must be a JSON object";
+        }
+        catch (JsonException ex) { return "FAILED: changes is not JSON: " + ex.Message; }
     }
 
     private static async Task<string> Use([Description("The app's name")] string app, [Description("One of its tools; omit to list them")] string? tool = null,
@@ -41,32 +65,71 @@ internal static class AppTools
         if (!string.IsNullOrWhiteSpace(arguments))
             try { using var doc = JsonDocument.Parse(arguments); args = doc.RootElement.Clone(); }
             catch (JsonException ex) { return "FAILED: arguments is not JSON: " + ex.Message; }
-        return ServeThreads.IsChild ? await ExtensionLink.UseAsync(app, tool, args, cancellationToken) : await UseHere(app, tool, args, cancellationToken);
+        var open = ServeThreads.IsChild ? await ExtensionLink.ToolsAsync(app, cancellationToken) : OpenTools(app);
+        if (open is null) return "FAILED: the main process did not answer";
+        var allowed = open.Tools.Select(row => (row.Extension, row.Spec, Tool: Bind(row))).Where(t => Allowed(t.Tool, open.Apps.Contains(t.Extension))).ToList();
+        var mine = allowed.Where(t => t.Extension == app).ToList();
+        if (mine.Count == 0)
+            return $"FAILED: {app} is not open, has no tools, or is not available to you.{open.Note} Open apps with tools: "
+                + string.Join(", ", allowed.Select(t => t.Extension).Distinct().DefaultIfEmpty("none")) + ".";
+        var chosen = mine.FirstOrDefault(t => t.Spec.Name == tool);
+        if (chosen.Tool is null)
+            return string.Join("\n", mine.Select(t => $"{t.Spec.Name}: {t.Spec.Description} Arguments: {(t.Spec.Parameters.ValueKind == JsonValueKind.Object ? t.Spec.Parameters.GetRawText() : "{}")}"));
+        // Under its own name and through the same gates as a direct call, in the process where this agent runs.
+        var values = args.ValueKind == JsonValueKind.Object ? args.EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value) : [];
+        var context = new FunctionInvocationContext { Function = chosen.Tool, Arguments = new AIFunctionArguments(values) };
+        return (await ToolInterceptor.InvokeAsync(context, cancellationToken))?.ToString() ?? "";
     }
 
-    /// <summary>Run a tool of <paramref name="app"/>, or describe its tools.</summary>
-    internal static async Task<string> UseHere(string app, string? tool, JsonElement args, CancellationToken ct)
+    /// <summary>A tool of a running extension.</summary>
+    internal sealed record Row(string Extension, ExtensionToolSpec Spec);
+
+    /// <summary>Every tool that runs in this process, which extensions are mini apps, and what to say when <c>app</c> has none.</summary>
+    internal sealed record OpenSet(List<Row> Tools, HashSet<string> Apps, string Note);
+
+    internal static OpenSet OpenTools(string app)
     {
-        var tools = ExtensionRegistry.Loaded.Extensions.FirstOrDefault(e => e.Name == app)?.Tools ?? [];
-        if (ExtensionHost.Running.FirstOrDefault(p => p.Name == app && p.IsRunning) is not { } process || tools.Count == 0)
-            return $"FAILED: {app} is not open or has no tools.{(ExtensionHub.Find(app) is { Errors.Count: > 0 } row ? " " + string.Join("; ", row.Errors) + "." : "")} Open apps with tools: "
-                + string.Join(", ", ExtensionRegistry.Loaded.Extensions.Where(e => e.Tools.Count > 0 && ExtensionHost.Running.Any(p => p.Name == e.Name && p.IsRunning)).Select(e => e.Name).DefaultIfEmpty("none")) + "." + ExtensionHub.Known();
-        if (tools.FirstOrDefault(t => t.Name == tool) is not { } spec)
-            return string.Join("\n", tools.Select(t => $"{t.Name}: {t.Description} Arguments: {(t.Parameters.ValueKind == JsonValueKind.Object ? t.Parameters.GetRawText() : "{}")}"));
-        var reply = await process.RequestAsync("tool/call", new { name = spec.Name, arguments = args.ValueKind == JsonValueKind.Object ? args : JsonSerializer.SerializeToElement(new { }) },
-            TimeSpan.FromSeconds(spec.TimeoutSeconds ?? ExtensionRegistry.DefaultToolTimeoutSeconds), ct);
-        if (reply.ValueKind != JsonValueKind.Object) return "FAILED: no answer" + (process.LastOutput is { Length: > 0 } said ? ". Last output: " + said : "");
-        if (reply.TryGetProperty("error", out var error)) return "FAILED: " + (error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message", out var m) ? m.ToString() : error.ToString());
-        return reply.TryGetProperty("result", out var result) && result.ValueKind == JsonValueKind.Object && result.TryGetProperty("content", out var content)
-            ? content.ValueKind == JsonValueKind.String ? content.GetString()! : content.GetRawText() : "FAILED: the answer has no content";
+        var loaded = ExtensionRegistry.Loaded.Extensions.Where(e => ExtensionHost.Running.Any(p => p.Name == e.Name && p.IsRunning)).ToList();
+        var errors = ExtensionHub.Find(app) is { Errors.Count: > 0 } row ? " " + string.Join("; ", row.Errors) + "." : "";
+        return new([.. loaded.SelectMany(e => e.Tools.Select(t => new Row(e.Name, t)))],
+            [.. loaded.Where(e => ExtensionHub.IsApp(e.Name, e.Dir)).Select(e => e.Name)], errors + ExtensionHub.Known());
     }
 
-    private static string Layout([Description("JSON array of operations; omit to read")] string? ops = null)
+    private static ExtensionTool Bind(Row row)
     {
-        if (string.IsNullOrWhiteSpace(ops)) return JsonSerializer.Serialize(ExtensionLayout.Read());
+        var process = ExtensionHost.Running.FirstOrDefault(p => p.Name == row.Extension && p.IsRunning);
+        if (process is null)                                    // a thread: opened in the main process after this one started
+        {
+            process = ExtensionProcess.Remote(row.Extension);
+            process.Scope = ExtensionHost.ScopeOf(row.Extension, ExtensionHub.Config().Extensions.Agents);
+        }
+        return new ExtensionTool(process, row.Spec);
+    }
+
+    /// <summary>What a direct call would need: the agent is in the extension's scope, and has the tool by its own settings
+    /// or by the manifest. Listing <c>Apps</c> stands for the mini apps, which have no entry there.</summary>
+    private static bool Allowed(ExtensionTool tool, bool app)
+    {
+        var agent = State.HookWorker.Caller().Agent;
+        if (ExtensionTool.InScopeFor([tool], agent).Count == 0) return false;
+        if (app || ExtensionTool.IsGranted(tool, agent)) return true;
+        if (agent is null || App.SwarmConfig is not { } swarm) return false;
+        bool Has(string? name, List<string> servers, List<string> patterns) =>
+            string.Equals(name, agent, StringComparison.OrdinalIgnoreCase) && Common.ApplyToolFilter([tool], servers, patterns, agentName: agent).Count > 0;
+        return (swarm.SingleAgent is { } single && Has(single.Name, single.McpServers, single.ToolPatterns))
+            || swarm.Agents.Any(a => Has(a.Name, a.McpServers, a.ToolPatterns));
+    }
+
+    private static async Task<string> Layout([Description("JSON array of operations; omit to read")] string? ops = null, CancellationToken cancellationToken = default)
+    {
+        bool terminal = AppsInTerminal.Active;
+        if (string.IsNullOrWhiteSpace(ops))
+            return terminal ? $"The user is at the terminal. {AppsInTerminal.Tiles(["list"])}\nPanels: chat, sessions, log, file <path>, and the terminal view of an app: <app>/<panel>" : JsonSerializer.Serialize(ExtensionLayout.Read());
+        if (!terminal && ExtensionHub.Pages() == 0) return "FAILED: no web page is open, and there is no full-screen terminal";
         try
         {
             using var doc = JsonDocument.Parse($"{{\"ops\":{ops}}}");
+            if (terminal) return await AppsInTerminal.ApplyAsync(doc.RootElement.GetProperty("ops"), cancellationToken) is { } no ? "FAILED: " + no : "OK: done in the terminal";
             return ExtensionLayout.Apply("agent", doc.RootElement) is { } why ? "FAILED: " + why : "OK: sent to the open pages";
         }
         catch (JsonException ex) { return "FAILED: ops is not JSON: " + ex.Message; }

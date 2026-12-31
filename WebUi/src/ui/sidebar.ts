@@ -1,12 +1,13 @@
 // The sidebar (Wire): threads on top, saved sessions below. Every thread says what it is doing in one line.
 import { html, signal, useLayoutEffect, useEffect, useRef, useState } from 'mux';
 import { Icon } from './icons.js';
+import { ThreadFace, FACE_WORDS as WORD } from './faces.js';
 import { register } from './parts.js';
 import { viewing } from './chat.js';
 import { copy } from './fold.js';
 import { api } from '../api.js';
 import { loadHistory, type Session } from '../session.js';
-import { threads, maxThreads, current, sessions, agents, session, mapVersion, open, newThread, closeThread, renameThread, resume, send, pins, names, stored, toast } from '../app.js';
+import { threads, maxThreads, current, sessions, agents, session, mapVersion, open, newThread, closeThread, renameThread, resume, answer, pins, names, stored, toast } from '../app.js';
 import { saveSession, shareDialog } from './export.js';
 
 export const collapsed = stored('collapsed', false);
@@ -16,13 +17,14 @@ setInterval(() => { if (!document.hidden) tick.value++; }, 1000);
 const titles = stored<Record<string, string>>('titles', {});
 
 interface Row { id: string; name: string; state: string; now: string; since: number; agent: string; model: string; ctx: number; subs: any[]; s: Session }
-const WORD: Record<string, string> = { working: 'Working', waiting: 'Needs you', failed: 'Failed', unread: 'New reply', idle: 'Quiet' };
+
+export const stateOf = (s: Session) => (s.ask.value ? 'waiting' : s.working.value ? 'working' : s.failed.value ? 'failed' : s.unread.value ? 'unread' : s.finished.value ? 'done' : 'idle');
 
 export function rows(): Row[] {
   mapVersion.value;
   return [{ id: '', agent: '', name: null as string | null }, ...threads.value].map((t) => {
     const s = session(t.id), info = s.info.value;
-    const state = s.ask.value ? 'waiting' : s.working.value ? 'working' : s.failed.value ? 'failed' : s.unread.value ? 'unread' : 'idle';
+    const state = stateOf(s);
     return { id: t.id, s, state, name: t.name || s.title.value || (t.id ? 'New thread' : 'Main'), now: s.now.value, since: s.since.value,
       agent: s.agent.value || info.agent || t.agent || '', model: info.model || '', ctx: Math.round(info.tokenPct || 0), subs: s.subs.value };
   });
@@ -35,8 +37,6 @@ const when = (t: Row) => {
   if (t.state === 'working') return s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   return s < 60 ? 'now' : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h`;
 };
-/** Five shapes, so the state never depends on colour alone. */
-const Sign = ({ state }: { state: string }) => html`<span class=${'sign ' + state} role="img" aria-label=${WORD[state]} title=${WORD[state]}></span>`;
 const pick = (id: string) => { viewing.value = null; open(id); sidebarHooks.close(); };
 
 async function view(x: any) {
@@ -77,14 +77,14 @@ const Thread = register('sidebar.thread', function StockThread({ t }: { t: Row }
   const stop = (e: any) => e.stopPropagation();
   return html`<div class=${`thr wire is-${t.state}${on ? ' on' : ''}`} data-row=${t.id} data-nav role="button" tabindex="0" aria-current=${on} aria-label=${`${t.name}. ${WORD[t.state]}. ${t.now}`}
     onClick=${() => !editing && pick(t.id)} onDblClick=${() => { if (t.id) renaming.value = 't:' + t.id; }} onKeyDown=${key} onContextMenu=${(e: any) => openMenu(e, { thread: t.id })}>
-    <div class="l1"><${Sign} state=${t.state}/>${editing ? html`<${Rename} value=${t.name} label="Thread name" done=${(v: string | null) => { renaming.value = null; if (v !== null) renameThread(t.id, v); }}/>` : html`<span class="name" title=${t.name}>${t.name}</span>`}<time>${when(t)}</time></div>
+    <div class="l1"><${ThreadFace} id=${t.id} state=${t.state}/>${editing ? html`<${Rename} value=${t.name} label="Thread name" done=${(v: string | null) => { renaming.value = null; if (v !== null) renameThread(t.id, v); }}/>` : html`<span class="name marked" title=${t.name}>${t.name}</span>`}<time>${when(t)}</time></div>
     ${t.now && html`<div class="l2"><span key=${t.now} class="roll">${t.state === 'waiting' ? html`<b>Asks:</b> ` : t.state === 'failed' ? html`<b>Failed:</b> ` : t.state === 'unread' ? html`<b>New:</b> ` : ''}${t.now}</span></div>`}
     ${more.length > 0 && html`<div class="l3">${more.join(' · ')}</div>`}
     ${here && t.subs.length > 0 && t.state === 'working' && html`<ul class="subs" aria-label="Sub-agents">${t.subs.map((a) => html`<li key=${a.agent}><span class=${'sign ' + (a.done ? 'done' : 'working')}></span><b>${a.agent.replace(/Agent$/, '')}</b><span>${a.done ? 'done' : a.now}</span></li>`)}</ul>`}
     ${ask && !on && html`<div class="answer-here" onClick=${stop} onDblClick=${stop} onKeyDown=${stop}>
       <button class="ans" aria-expanded=${answers} onClick=${() => setAnswers(!answers)}>${answers ? 'Hide' : 'Answer here'}</button>
-      ${answers && html`<div class="choices">${opts.map((c, i) => html`<button key=${c} onClick=${() => send(ask.type === 'confirm_request' ? (i ? 'n' : 'y') : String(i + 1), t.s)}><kbd>${i + 1}</kbd><span>${c}</span></button>`)}
-        <form class="row" onSubmit=${(e: any) => { e.preventDefault(); if (text.trim()) { send(ask.type === 'input_request' ? text : '=' + text, t.s); setText(''); } }}><input class="field" aria-label="Your answer" placeholder="Your own answer" value=${text} onInput=${(e: any) => setText(e.target.value)}/></form></div>`}</div>`}
+      ${answers && html`<div class="choices">${opts.map((c, i) => html`<button key=${c} disabled=${t.s.ask.value!.sent.value} onClick=${() => answer(t.s.ask.value!, ask.type === 'confirm_request' ? (i ? 'n' : 'y') : String(i + 1), t.s)}><kbd>${i + 1}</kbd><span>${c}</span></button>`)}
+        <form class="row" onSubmit=${(e: any) => { e.preventDefault(); if (text.trim() && answer(t.s.ask.value!, ask.type === 'input_request' ? text : '=' + text, t.s)) setText(''); }}><input class="field" aria-label="Your answer" placeholder="Your own answer" value=${text} onInput=${(e: any) => setText(e.target.value)}/></form></div>`}</div>`}
     <button class="more" aria-label=${'Actions for ' + t.name} title="Actions" onClick=${(e: any) => openMenu(e, { thread: t.id })}>···</button></div>`;
 });
 
@@ -115,7 +115,7 @@ const SessionRow = register('sidebar.session', function StockSession({ x, group,
   return html`<div class=${'ses' + (on ? ' on' : '')} data-row=${x.name} data-nav role="button" tabindex="0" aria-current=${on} aria-label=${`${title}, ${at}, ${x.turnCount} messages`}
     onClick=${() => !editing && view(x)} onDblClick=${(e: any) => { if (editing || e.target.closest('button, input')) return; viewing.value = null; resume(x.name); }} onContextMenu=${(e: any) => openMenu(e, { saved: x.name })}
     onKeyDown=${(e: any) => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); view(x); } if (e.key === 'F2') { e.preventDefault(); renaming.value = 's:' + x.name; } if (e.key === 'p') togglePin(x.name); }}>
-    ${editing ? html`<${Rename} value=${title} label="Session name" done=${(v: string | null) => { renaming.value = null; if (v !== null) names.value = { ...names.peek(), [x.name]: v }; }}/>` : html`<span class="name" title=${title}>${title}</span>`}
+    ${editing ? html`<${Rename} value=${title} label="Session name" done=${(v: string | null) => { renaming.value = null; if (v !== null) names.value = { ...names.peek(), [x.name]: v }; }}/>` : html`<span class="name marked" title=${title}>${title}</span>`}
     <time>${at}</time>
     <span class="acts"><button class=${pinned ? 'pinned' : ''} aria-label=${pinned ? 'Unpin' : 'Pin'} title=${pinned ? 'Unpin (P)' : 'Pin (P)'} onClick=${(e: any) => { e.stopPropagation(); togglePin(x.name); }}><${Icon} name="pin" size=${14}/></button>
       <button aria-label="Actions" title="Actions" onClick=${(e: any) => openMenu(e, { saved: x.name })}>···</button></span>
@@ -199,7 +199,7 @@ function Rail() {
   return html`<div class="rail">
     <button class="rb" aria-label="Open the sidebar" title="Open the sidebar (Ctrl+B)" onClick=${() => sidebarHooks.toggle()}><${Icon} name="chevron"/></button>
     <${NewThread} rail/><span class="rule"></span>
-    ${all.map((t, i) => html`<button key=${t.id} class=${`rb chip-t is-${t.state}`} aria-current=${current.value === t.id} aria-label=${`${t.name}: ${WORD[t.state]}`} title=${`${t.name}\n${WORD[t.state]}: ${t.now}`} onClick=${() => pick(t.id)}><b>${i || 'M'}</b><${Sign} state=${t.state}/></button>`)}
+    ${all.map((t) => html`<button key=${t.id} class=${`rb chip-t is-${t.state}`} aria-current=${current.value === t.id} aria-label=${`${t.name}: ${WORD[t.state]}`} title=${`${t.name}\n${WORD[t.state]}: ${t.now}`} onClick=${() => pick(t.id)}><${ThreadFace} id=${t.id} state=${t.state} label=""/></button>`)}
     <span class="rule"></span><button class="rb" aria-label="Previous sessions" title="Previous sessions" onClick=${() => { collapsed.value = false; }}><${Icon} name="list"/></button></div>`;
 }
 
@@ -217,7 +217,7 @@ function Sidebar({ rail }: { rail?: boolean }) {
     <div class="dock-top"><${NewThread}/><button class="ib" aria-label="Collapse the sidebar" title="Ctrl+B" onClick=${() => sidebarHooks.toggle()}><span class="flip"><${Icon} name="chevron"/></span></button></div>
     <label class="dock-search"><${Icon} name="search" size=${14}/><input type="search" aria-label="Search threads and sessions" placeholder="Search" value=${query.value} onInput=${(e: any) => { query.value = e.target.value; }} onKeyDown=${(e: any) => { if (e.key === 'Escape' && query.value) { e.stopPropagation(); query.value = ''; } }}/></label>
     <div class="dock-scroll scroll"><${Threads}/><${Sessions}/></div>
-    <nav class="dock-foot" aria-label="Mux">${[['extensions', 'Extensions', 'puzzle'], ['panels', 'Panels', 'plus'], ['settings', 'Settings', 'sun'], ['commands', 'Commands', 'terminal']].map(([k, label, icon]) => html`<button key=${k} title=${label} onClick=${() => sidebarHooks.foot(k)}><${Icon} name=${icon}/><span>${label}</span></button>`)}</nav>
+    <nav class="dock-foot" aria-label="Mux">${[['extensions', 'Extensions', 'puzzle'], ['panels', 'Panels', 'panels'], ['settings', 'Settings', 'settings'], ['commands', 'Commands', 'slash']].map(([k, label, icon]) => html`<button key=${k} title=${label} onClick=${() => sidebarHooks.foot(k)}><${Icon} name=${icon}/><span>${label}</span></button>`)}</nav>
   </div>`;
 }
 export const SidebarPanel = register('sidebar', Sidebar);

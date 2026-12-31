@@ -1,0 +1,14 @@
+/* Only in the desktop shell (html[data-mux-controls], set by ui/host.ts): the header is the title bar. */
+html[data-mux-controls] #app > header { user-select: none; -webkit-user-select: none; app-region: drag; -webkit-app-region: drag; }
+html[data-mux-controls] #app > header :is(button, a, input, select, textarea, [popover]) { app-region: no-drag; -webkit-app-region: no-drag; }
+html[data-mux-controls="web"] #app > header { padding-right: 146px; }
+html[data-mux-controls="native-left"] #app > header { padding-left: 80px; }
+html[data-mux-controls="native-right"] #app > header { padding-right: 126px; }
+.host-controls { position: fixed; top: 0; right: 0; z-index: 30; display: flex; height: 43px; app-region: no-drag; -webkit-app-region: no-drag; }
+.host-controls button { width: 46px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
+.host-controls button:hover { background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); }
+.host-controls button.close:hover { background: #c42b1c; color: #fff; }
+.host-controls button:focus-visible { outline: 1.5px solid var(--accent); outline-offset: -3px; }
+/* With the header hidden the buttons keep a strip of their own, so they never cover a tile. */
+html[data-mux-controls="web"] #app:has(> .show-header) { padding-top: 30px; }
+body:has(.show-header) .host-controls { height: 30px; }

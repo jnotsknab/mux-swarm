@@ -1,8 +1,8 @@
 /* The browser panel and the voice controls. */
 .bv { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .bv-tabs { display: flex; align-items: center; gap: 2px; padding: 4px 8px 0; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; border-bottom: 1px solid var(--border); flex: none; }
-.bv-tab { display: flex; align-items: center; flex: 0 1 180px; min-width: 92px; border-bottom: 2px solid transparent; color: var(--muted); }
-.bv-tab[data-active="true"] { border-bottom-color: var(--accent); color: var(--text); }
+.bv-tab { display: flex; align-items: center; flex: 0 1 180px; min-width: 92px; color: var(--muted); }
+.bv-tab[data-active="true"] { color: var(--text); }
 .bv-tab > button { min-height: 30px; }
 .bv-tab > button:first-child { flex: 1; min-width: 0; padding: 0 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; font-size: var(--small); }
 .bv-x { display: grid; place-items: center; width: 24px; opacity: .6; } .bv-x:hover { opacity: 1; }
@@ -34,7 +34,7 @@
 .voice-row > span { flex: 1 1 180px; } .voice-row small { display: block; color: var(--muted); }
 .voice-row > .field, .voice-row > form { flex: 0 1 260px; }
 .voice-switch { flex: 0 1 260px; }
-.voice-draft { padding: 8px 10px; border-left: 2px solid var(--edge); white-space: pre-wrap; }
+.voice-draft { padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); white-space: pre-wrap; }
 :root[data-motion="less"] .voice-b, :root[data-motion="less"] .live-dot { animation: none !important; }
 /* In a narrow message box the two voice buttons must not squeeze the model's name. */
 @container (max-width: 420px) { .composer .row > .voice-b { width: 32px; margin-left: -6px; } .toolbar > .ctx { margin-left: 0; } .toolbar > .ctx i { display: none; } }

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from './vendor/mux-vendor.js';
 export * from './vendor/mux-vendor.js';
 export { Icon } from './ui/icons.js';
 export { Markdown } from './ui/md.js';
+export { ThreadFace, FACE_WORDS } from './ui/faces.js';
 
 /** Like useState, but the value survives reloads, layout moves and restarts. */
 export function useStored<T>(host: any, key: string, initial: T): [T, (next: T | ((old: T) => T)) => void] {

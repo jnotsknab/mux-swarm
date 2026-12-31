@@ -752,6 +752,22 @@ public static partial class MuxConsole
         static string? Locked(Func<string?> run) { lock (ConsoleLock) return run(); }
     }
 
+    /// <summary>Run <c>/tiles</c> for an agent. It never opens the picker, never starts an app (the caller does that by the
+    /// agent's rules) and leaves the keyboard where the user has it.</summary>
+    internal static string? TuiAgentTileCommand(string[] args)
+    {
+        if (!TuiActive) return "Tiles need the full-screen TUI (console.renderEngine = frame).";
+        var driver = _driver!;
+        if (driver.FrameEngine) driver.SetTileApps(Tui.TileApps.Load());
+        lock (ConsoleLock)
+        {
+            bool had = driver.TilesActive;
+            var message = driver.AgentTileCommand(args);
+            if (!had) driver.HintFirstTile();
+            return message;
+        }
+    }
+
     /// <summary>Switch the driver's palette scope without tearing it down (menu &lt;-&gt; session).</summary>
     public static void SetPaletteScope(bool topLevel)
     {

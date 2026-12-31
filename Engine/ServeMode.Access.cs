@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Http;
@@ -16,13 +15,18 @@ public static partial class ServeMode
     internal static bool AccessChangeAllowed => !_isThreadChild && (_authEnabled || _loopbackOnly);
 
     /// <summary>
+    /// Whether the page may turn config editing on: only with sign-in, also on a loopback-only server. The files hold
+    /// keys and name the programs that are started, so "can reach the page" is not enough.
+    /// </summary>
+    internal static bool ConfigAccessAllowed => !_isThreadChild && _authEnabled;
+
+    /// <summary>
     /// <c>POST /api/serve-access</c> <c>{"editable": bool, "configExposed": bool}</c> (either or both): set
     /// <c>serve.editable</c> / <c>serve.configExposed</c> now and in Config.json. 403 unless
-    /// <see cref="AccessChangeAllowed"/>.
+    /// <see cref="AccessChangeAllowed"/>; turning <c>configExposed</c> on also needs <see cref="ConfigAccessAllowed"/>.
+    /// Turning it off is always allowed.
     /// </summary>
     internal static void MapServeAccess(IEndpointRouteBuilder app) => app.MapPost("/api/serve-access", HandleServeAccess);
-
-    private static readonly object _accessLock = new();
 
     private static async Task HandleServeAccess(HttpContext context)
     {
@@ -44,10 +48,15 @@ public static partial class ServeMode
             await WriteJson(context, 400, new { error = "Expected { editable: true|false } and/or { configExposed: true|false }" });
             return;
         }
+        if (exposed == true && !ConfigAccessAllowed)
+        {
+            await WriteJson(context, 403, new { error = "Config editing can only be turned on from the page when sign-in is on. Set serve.auth.enabled to true and serve.auth.token to a secret of your own in Config.json, restart, then sign in." });
+            return;
+        }
 
         try
         {
-            lock (_accessLock) SaveAccess(PlatformContext.ConfigPath, editable, exposed);
+            SaveAccess(editable, exposed);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
@@ -62,15 +71,10 @@ public static partial class ServeMode
     }
 
     /// <summary>Set the two flags in the file as it is on disk, so nothing else in it changes.</summary>
-    private static void SaveAccess(string path, bool? editable, bool? exposed)
+    private static void SaveAccess(bool? editable, bool? exposed) => ConfigFile.Update(root =>
     {
-        var read = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
-        var root = (File.Exists(path) ? JsonNode.Parse(File.ReadAllText(path), documentOptions: read) : null) as JsonObject ?? new JsonObject();
-        if (root["serve"] is not JsonObject serve) root["serve"] = serve = new JsonObject();
+        var serve = root.Section("serve");
         if (editable is { } e) serve["editable"] = e;
         if (exposed is { } x) serve["configExposed"] = x;
-        var tmp = path + ".tmp";
-        File.WriteAllText(tmp, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-        File.Move(tmp, path, overwrite: true);
-    }
+    });
 }

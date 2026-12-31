@@ -8,7 +8,7 @@ import { opt, type Session, type Item, type SubRow } from '../session.js';
 import { Above } from './ext.js';
 import { Clamp, CopyButton, anchor, folds, over, previewLines } from './fold.js';
 import { Group, Single, ToolCard, secs } from './tools.js';
-import { cur, send, resume, threads, maxThreads, sessions, health } from '../app.js';
+import { cur, answer, resume, threads, maxThreads, sessions, health } from '../app.js';
 import { setPref } from '../prefs.js';
 import { Thumbs, Sent, pathText } from './files/chips.js';
 import { remote, setRemote } from './graph/remote.js';
@@ -31,15 +31,15 @@ const Reasoning = register('message.reasoning', function StockReasoning({ it }: 
 });
 
 const Ask = register('prompt.card', function StockAsk({ it, session }: { it: Item; session: Session }) {
-  const { type, prompt, choices = [], bailout, secret, delimiter } = it.ev, a = it.answer.value;
+  const { type, prompt, choices = [], bailout, secret, delimiter } = it.ev, a = it.answer.value, sent = it.sent.value;
   const el = useRef<any>(null), [text, setText] = useState(''), [picked, setPicked] = useState<number[]>([]);
   const multi = type === 'multiselect_request';
   const opts: string[] = type === 'confirm_request' ? ['Yes', 'No'] : bailout && choices.length >= 2 ? choices.slice(0, -2) : choices;
-  const reply = (v: string) => send(v, session);
+  const reply = (v: string | string[]) => answer(it, v, session);
   const custom = () => {
     const v = text.trim();
     if (type === 'input_request') {
-      if (delimiter) { for (const l of text.split('\n')) reply(l || ' '); reply(delimiter); } else if (v) reply(text); else if (it.ev.default) reply(it.ev.default);
+      if (delimiter) { reply([...text.split('\n').map((l) => l || ' '), delimiter]); } else if (v) reply(text); else if (it.ev.default) reply(it.ev.default);
     } else if (v) reply((multi && picked.length ? picked.join(',') + ',' : '') + '=' + v);
   };
   const submitMulti = () => reply(picked.join(',') || (bailout ? 'cancel' : '1'));
@@ -56,7 +56,7 @@ const Ask = register('prompt.card', function StockAsk({ it, session }: { it: Ite
     return html`<div class="ask done"><${Markdown} text=${prompt || ''} chips=${opt('fileChips', true)}/><p class="answer"><${Icon} name=${a === '(closed)' || a === 'cancel' ? 'x' : 'check'} size=${14}/> ${label}</p></div>`;
   }
   const key = (e: any) => {
-    if (e.target.matches('input,textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target.matches('input,textarea') || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
     const n = +e.key;
     if (n >= 1 && n <= Math.min(9, opts.length)) { e.preventDefault(); choose(n - 1); }
     else if (e.key === 'Enter' && multi && e.target === el.current) { e.preventDefault(); submitMulti(); }
@@ -64,13 +64,13 @@ const Ask = register('prompt.card', function StockAsk({ it, session }: { it: Ite
   };
   const free = type === 'input_request' || (bailout && type !== 'confirm_request');
   return html`<div class="ask" ref=${el} tabindex="-1" role="group" aria-label="The agent has a question" data-mux="ask" onKeyDown=${key}><${Markdown} text=${prompt || 'The agent needs an answer.'}/>
-    ${opts.length > 0 && html`<div class="opts">${opts.map((o, i) => html`<button type="button" key=${i} class="opt" aria-pressed=${multi ? picked.includes(i + 1) : undefined} onClick=${() => choose(i)}>${i < 9 && html`<kbd>${i + 1}</kbd>`}<span>${o}</span></button>`)}</div>`}
-    <div class="row wrap">${multi && html`<button type="button" class="btn main" onClick=${submitMulti}>Send ${picked.length} selected</button>`}
+    ${opts.length > 0 && html`<div class="opts">${opts.map((o, i) => html`<button type="button" key=${i} class="opt" aria-pressed=${multi ? picked.includes(i + 1) : undefined} disabled=${sent} onClick=${() => choose(i)}>${i < 9 && html`<kbd>${i + 1}</kbd>`}<span>${o}</span></button>`)}</div>`}
+    <div class="row wrap">${multi && html`<button type="button" class="btn main" disabled=${sent} onClick=${submitMulti}>Send ${picked.length} selected</button>`}
       ${free && html`<form class="row grow" onSubmit=${(e: any) => { e.preventDefault(); custom(); }}>
         ${delimiter ? html`<textarea class="field" rows="3" aria-label="Your answer" value=${text} onInput=${(e: any) => setText(e.target.value)}></textarea>`
           : html`<input class="field" type=${secret ? 'password' : 'text'} autocomplete="off" aria-label="Your answer" placeholder=${type === 'input_request' ? it.ev.default || 'Your answer' : 'Or write your own answer'} value=${text} onInput=${(e: any) => setText(e.target.value)}/>`}
-        <button class="btn">Send</button></form>`}
-      ${bailout && html`<button type="button" class="btn quiet" onClick=${() => reply('cancel')}>Cancel</button>`}</div>
+        <button class="btn" disabled=${sent}>Send</button></form>`}
+      ${bailout && html`<button type="button" class="btn quiet" disabled=${sent} onClick=${() => reply('cancel')}>Cancel</button>`}</div>
     <p class="keys">${opts.length > 0 && html`<span><kbd>1</kbd>–<kbd>${Math.min(9, opts.length)}</kbd> ${multi ? 'toggle' : 'pick'}</span>`}${multi && html`<span><kbd>Enter</kbd> send</span>`}${bailout && html`<span><kbd>Esc</kbd> cancel</span>`}</p></div>`;
 });
 
@@ -106,7 +106,7 @@ const AgentMessage = register('message.agent', function StockAgent({ it, session
 function TurnEnd({ it, latest }: { it: any; latest: boolean }) {
   it.v.value;
   const tokens = opt('showTokens', true) && !opt('hideAllPills', false) && it.tokens > 0;
-  const banner = latest && it.path && opt('showSavedBanner', true) && !opt('hideAllPills', false);
+  const banner = latest && it.path && opt('showSavedBanner', false) && !opt('hideAllPills', false);
   if (!tokens && !banner && !(it.ms >= 1000)) return null;
   const mode = opt('pathMode', 'full'), path: string = it.path;
   const shown = mode === 'compact' ? path.split(/[\\/]/).slice(-3).join('/') : mode === 'redacted' ? path.replace(/^([A-Za-z]:\\Users\\|\/(?:home|Users)\/)[^\\/]+/, '$1••••') : path;

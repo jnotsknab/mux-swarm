@@ -23,7 +23,7 @@ namespace MuxSwarm.Engine.Acp;
 /// session/close; agent_message_chunk, agent_thought_chunk, tool_call/tool_call_update,
 /// usage_update; stopReason end_turn|cancelled. A single active session per process.
 /// </summary>
-public sealed class AcpServer
+public sealed partial class AcpServer
 {
     private readonly Func<AcpInputReader, AcpResume?, Task> _runSession;
     private readonly string _version;
@@ -112,6 +112,7 @@ public sealed class AcpServer
         MuxConsole.AcpActive = true;
         MuxConsole.AcpSink = OnMuxEvent;
         AskUserHandler = AskUserAsync;
+        SingleAgentOrchestrator.TurnAnswered += OnTurnAnswered;
 
         // Read AND dispatch on a DEDICATED thread, never the thread pool. During startup MCP
         // init spawns many subprocess connections concurrently, which can saturate the pool
@@ -148,6 +149,7 @@ public sealed class AcpServer
             _reader?.CloseSession();
             MuxConsole.AcpSink = null;
             AskUserHandler = null;
+            SingleAgentOrchestrator.TurnAnswered -= OnTurnAnswered;
             ReleasePendingRequests();   // client gone: release waiting requests
             try { if (_sessionTask is not null) await _sessionTask; } catch { /* session teardown best-effort */ }
         }
@@ -184,6 +186,7 @@ public sealed class AcpServer
             {
                 case "initialize":
                     _clientCaps = AcpProtocol.ParseClientCaps(prms);
+                    ClientAnswersQuestions = AnswersQuestions(prms);
                     Respond(id, AcpProtocol.InitializeResult(_version, loadSession: true));
                     break;
 
@@ -403,6 +406,7 @@ public sealed class AcpServer
     private async Task<string> AskUserAsync(string question, string type, IReadOnlyList<string> choices, string? callId)
     {
         string? sid = _sessionId;
+        if (sid is not null && ClientAnswersQuestions) return await AskMuxClientAsync(sid, question, type, choices, callId);
         bool confirm = type == "confirm";
         if (sid is null || (!confirm && choices.Count == 0) || type is not ("confirm" or "select" or "multi_select"))
             return "This client cannot collect a typed answer mid-turn. Ask the question in your reply and end your turn, "
@@ -497,7 +501,7 @@ public sealed class AcpServer
             // session may have already taken over (guards the InputOverride clobber race).
             finally { if (ReferenceEquals(MuxConsole.InputOverride, reader)) MuxConsole.InputOverride = Console.In; }
         });
-
+        _sessionTask.ContinueWith(_ => FailOpenPrompt(reader), TaskScheduler.Default);
     }
 
     /// <summary>
@@ -634,6 +638,8 @@ public sealed class AcpServer
 
         // Defer the response: it is sent when the orchestrator finishes this turn and re-enters
         // ReadInput (OnTurnBoundary). Begin a fresh assistant message id for this turn.
+        _turnOutcome = null;
+        if (_sessionTask is not { IsCompleted: true }) _turnError = null;   // of a loop that is gone it is the reason
         _pendingPromptId = id;
         _cancelRequested = false;
         _currentMessageId = "msg_" + (++_messageCounter);
@@ -655,6 +661,7 @@ public sealed class AcpServer
         // A blank/whitespace prompt would be treated as quit by the orchestrator; substitute a
         // no-op nudge so the turn still produces a clean end_turn.
         _reader.Push(string.IsNullOrWhiteSpace(text) ? "(no input)" : text);
+        if (_sessionTask is { IsCompleted: true }) FailOpenPrompt(_reader);
     }
 
     /// <summary>
@@ -679,7 +686,9 @@ public sealed class AcpServer
 
         string stop = _cancelRequested ? AcpProtocol.StopReason.Cancelled : AcpProtocol.StopReason.EndTurn;
         _cancelRequested = false;
-        Respond(id, new Dictionary<string, object?> { ["stopReason"] = stop });
+        var result = new Dictionary<string, object?> { ["stopReason"] = stop };
+        AddOutcome(result);
+        Respond(id, result);
     }
 
     // ----- outbound: Mux event -> ACP session/update ------------------------------------
@@ -722,6 +731,7 @@ public sealed class AcpServer
             // Diagnostics / unmapped frames -> stderr so the client may surface logs.
             case "error":
             case "warning":
+                if (type == "error") _turnError = Str(payload, "message");
                 Log($"{type}: {Str(payload, "message")}");
                 break;
             default:

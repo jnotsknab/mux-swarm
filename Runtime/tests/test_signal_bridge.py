@@ -38,7 +38,9 @@ def test_confirm_input_secret_cancel():
     s.on_event({"type": "confirm_request", "prompt": "Go?", "bailout": True})
     assert s.answer_for_text("/cancel") == "cancel"
     s.on_event({"type": "confirm_request", "prompt": "Go?"})
-    assert s.answer_for_text("Yes") == "y"
+    assert s.answer_for_text("Yes") == "Yes"
+    s.on_event({"type": "confirm_request", "prompt": "Go?"})
+    assert s.answer_for_text("you must NOT") == "you must NOT"   # never turned into a yes
     s.on_event({"type": "input_request", "prompt": "Name?"})
     assert s.answer_for_text("J") == "J"
     out = s.on_event({"type": "input_request", "prompt": "Key", "secret": True})
@@ -346,3 +348,10 @@ def test_logs_panel_with_a_pairing_code_is_never_relayed():
     out = s.on_event({"type": "prompt"})
     assert "ABC123" not in " ".join(getattr(o, "text", o) for o in out)
 
+
+def test_refused_shell_line_shows_the_reason_and_offers_no_agent():
+    s = sb.MuxSession()
+    s.sent("!whoami", plain=True)
+    out = s.on_event({"type": "error", "message": "Commands starting with ! only run in the terminal."})
+    assert len(out) == 1 and "only run in the terminal" in out[0]
+    assert s.on_event({"type": "prompt", "message": "> "}) == []

@@ -241,12 +241,12 @@ runtime **zero-auth-by-design** behind an nginx perimeter.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `configExposed` | `false` | When true, the native config-editor endpoints (`GET`/`PUT /api/config-files/{config\|swarm}`) are enabled, letting the web app read and edit `Config.json` / `Swarm.json` in the browser (Monaco). Server-side validates JSON before writing (a parse error returns 422, file untouched). Independent of `editable`. |
+| `configExposed` | `false` | Needs `auth.enabled`: without sign-in it has no effect. When true, the native config-editor endpoints (`GET`/`PUT /api/config-files/{config\|swarm}`) are enabled, letting the web app read and edit `Config.json` / `Swarm.json` in the browser (Monaco). Server-side validates JSON before writing (a parse error returns 422, file untouched). Independent of `editable`. |
 | `editable` | `false` | When true, IDE write endpoints (`POST /api/save`, `POST /api/fs`) are enabled for the **sandbox** root only. Sessions stay read-only. When false they return `403`. |
 | `fileEvents` | `true` | When true, files created, modified, renamed or deleted while a tool call runs (any tool: file tools, REPL, shell, MCP servers) are reported as `file_changed` events `{path, change, tool}` on the serve/stdio stream. They never reach the model. Watched: workspace, sandbox, `filesystem.allowedPaths` (skips `.git`, `bin`, `obj`, `node_modules`, `.venv`, temp files, `fileEventsIgnore` matches, and Mux's own state: `Telemetry`, `repl`, `delegations`, `Runtime/browser`, `Runtime/whisper`, `cliproxy`, `Backups`, the browser profiles, the vector store and the knowledge-graph file; max 50 per tool call; a background job does not use up a later call's budget). The watchers run while serving; a home folder or drive root is never watched, and a watcher error (e.g. the Linux inotify limit) is reported once. The web UI's Follow agent mode uses them. False disables the watchers and the event. |
 | `fileEventsIgnore` | `["*.log", "*.lock"]` | Glob patterns for changes that are never reported (so Follow skips them). No `/` = match the file name (`*.log`); with `/` = match the end of the path (`docs/generated/**`); `*` and `?` stay in one folder, `**` crosses folders; case-insensitive on Windows/macOS. Setting the key replaces the defaults, so `[]` follows logs too. Build/VCS folders, editor temp files and Mux's own state are always skipped. |
 | `browser.enabled` | `true` | Built-in browser in the preview panel (globe button): tabs, address bar, back/forward/reload, live view with mouse/keyboard input. Uses an installed Chromium browser by default (`engine`); otherwise a pinned Chrome for Testing build (~200 MB, SHA-256 checked) is downloaded from Google on first use into `Runtime/browser/<version>`; Mux does not ship it. Runs with a loopback-only DevTools port; the panel talks to it through `/api/browser` + `/api/browser/ws` (behind `serve.auth`). |
-| `browser.engine` | `"auto"` | Which browser runs. `auto` = the first installed Chrome, Edge, Brave or Chromium, falling back to managed (no download when one is installed; an installed browser measured ~40% less memory than the managed build). `managed` = the pinned Chrome for Testing build above, downloaded on first use. `chrome` / `edge` / `brave` / `chromium` = that installed browser; starting fails with a clear message if it is missing. Installed browsers run as a separate headless instance with their own profile (`BrowserProfiles/<engine>` in the install folder), never your everyday profile. Firefox and Safari are not supported (no DevTools screencast). |
+| `browser.engine` | `"auto"` | Which browser runs. `auto` = the first installed Chrome, Brave or Chromium (never Edge, which signs in to the Windows account by itself and shows it to websites, also in Mux's own profile), falling back to managed (no download when one is installed; an installed browser measured ~40% less memory than the managed build). `managed` = the pinned Chrome for Testing build above, downloaded on first use. `chrome` / `edge` / `brave` / `chromium` = that installed browser; starting fails with a clear message if it is missing. Installed browsers run as a separate headless instance with their own profile (`BrowserProfiles/<engine>` in the install folder), never your everyday profile. Firefox and Safari are not supported (no DevTools screencast). |
 | `browser.playwright` | `true` | The built-in `Playwright` MCP server attaches to this browser (`--cdp-endpoint`; launch-only flags such as `--browser`/`--executable-path`/`--user-data-dir`/`--headless` are dropped), so you can watch and take over the agent's tabs. Only while `browser.enabled`. To have the agent use a real installed browser, set `browser.engine` instead of pinning one in the Playwright entry. |
 | `browser.headless` | `true` | False also opens a real browser window (desktop sessions), still mirrored in the panel. |
 | *(identity)* | automatic | The browser presents the User-Agent and client hints of a Chromium browser installed on this machine (the one `browser.engine` runs, else the first found), else of the managed version, instead of `HeadlessChrome`. `GET /api/browser` reports the identity in use. |
@@ -1133,7 +1133,8 @@ Flags can be combined. Common stacks:
 /cost all       Per-model matrixed breakdown: system/tools/cached/input/output/reasoning, session + rolling, $
 /init           Analyze the workspace and scaffold a project context file (AGENTS.md)
 /review         AI review of the working-tree diff (read-only findings)
-!<command>      Run a shell command and inject its output into the conversation context
+!<command>      Run a shell command and inject its output into the conversation context (terminal only; refused
+                for everything that comes through --serve: page, threads, bridges, workflow steps started there)
 /tokens         Show the current token / context breakdown
 /context [n]    Show usage, or set the context window (/context <n|64k|max>)
 /prune [kind]   Deterministic local context trim, no model call (dupes | tools | stale; bare = all)
@@ -1221,6 +1222,8 @@ Flags can be combined. Common stacks:
 /onboard undo   Restore Config.json, Swarm.json, BRAIN.md, MEMORY.md from the latest onboarding backup
 /tools          List available MCP + native tools
 /skills         List loaded skills
+/apps           Mini apps and ready-made apps: list; open, close, update <name>; on [agent] gives an agent the app tools
+/tiles          Tiles next to the conversation (see Tiles and sidebars)
 /theme          View or switch the TUI color theme (21 presets; bare /theme opens a picker; /theme <name> sets one)
 /layout         Switch the input box shape: standard, rule, bracket, box, bubble, smooth, rail, bare (saved as
                 console.tui compose.shape; colours stay with /theme)
@@ -1989,46 +1992,62 @@ Extensions customize Mux without rebuilding it. An extension is a folder holding
 
 ### Customizing the web UI (`web` block)
 
-When a user asks to restyle the web UI (fonts, colors, chat bubbles, composer, reading width,
-light/dark), build an extension with a `web` block. It is static content only: CSS, fonts and
-images, served from the extension folder. Extension JavaScript is never served.
+A theme can restyle everything in the web page: colours, type, message style, sidebar, message box, tiles, background. It is an
+extension, or a mini app in `<sandbox>/apps`, with a `web` block: CSS, fonts and pictures, no code, so it needs no trust. Agents make one
+with the bundled `mini-apps` skill (part `references/themes.md`, with a complete example), open it with `app_open` and turn it on with `ui_look`.
 
 ```jsonc
-// <install>/Extensions/paper/extension.json
+// <install>/Extensions/paper/extension.json, or <sandbox>/apps/paper/extension.json
 {
   "name": "paper",
   "web": {
+    "api": 1,                              // made for the current page; without it the theme counts as one for the classic page
     "themes": [ {
-      "id": "paper",                       // a-z, 0-9, '-' (max 32); web id "ext-paper"
+      "id": "paper",                       // a-z, 0-9, '-' (max 32)
       "name": "Paper",
-      "variants": {                        // optional; omit for one mode and use "vars" instead
-        "light": { "vars": { "--bg": "#faf8f2", "--text": "#1f1d1a", "--accent": "#b4532a" }, "tui": "paper-light" },
-        "dark":  { "vars": { "--bg": "#22201d", "--text": "#f1ede4", "--accent": "#d9784f" } }
+      "variants": {                        // optional; one palette only: "vars" here instead
+        "light": { "vars": { "--bg": "#faf8f2", "--card": "#fffdf8", "--text": "#1f1d1a", "--muted": "#6a645a", "--accent": "#a4461f" } },
+        "dark":  { "vars": { "--bg": "#22201d", "--card": "#2a2724", "--text": "#f1ede4", "--muted": "#b3aa9c", "--accent": "#e08a5f" } }
       },
       "defaultVariant": "system",          // light | dark | system (follows the OS)
-      "css": ["paper.css"],                // applied only while this theme is active
+      "css": ["paper.css"],                // on the page only while this theme is chosen
       "fonts": [ { "family": "Literata", "src": "fonts/literata.woff2", "weight": "200 900" } ]
     } ],
-    "css": [],                             // optional: applied whenever the extension is enabled
-    "assets": "web/"                       // folder served at /ext/paper/ (default web/)
+    "css": [],                             // optional: always on while the extension is on
+    "assets": "web/"                       // the folder with these files (default web/)
   }
 }
 ```
 
 ```css
-/* web/paper.css: override tokens, target data-mux hooks. No !important needed. */
-:root {
-  --mux-font-prose: "Literata", Georgia, serif;
-  --mux-prose-size: 16px;
-  --mux-prose-leading: 1.65;
-  --mux-content-max: 720px;
-  --mux-bubble-radius: 18px;
-  --mux-composer-radius: 20px;
-  --mux-composer-bg: var(--bg);
-  --mux-header-border: transparent;
-}
-[data-mux="msg-user"] .bubble { box-shadow: none; }
+/* web/paper.css: no @layer and no !important needed */
+:root { --prose: "Literata", Georgia, serif; --radius: 10px; }
+[data-mux="msg-user"] { background: var(--tint); border-radius: 14px; padding: 8px 14px; }
 ```
+
+- `vars` take every token below by its own name. What is left out is derived: `--card`, `--input`, `--edge`, `--tint`, `--on-accent`; a `--muted`
+  too pale to read is moved towards the text colour.
+- The theme's `css` stands outside the page's layers (`@layer base, ext`) and after them, so it wins. The user's own choices win over it: font size and
+  fonts from Settings, own colours. `web.css` files are for components; put their rules into `@layer ext`.
+- When the app or extension of the chosen theme is closed, turned off or deleted, the look from before comes back.
+- A theme that hides or covers the top bar or the message box is taken off by the page, with a notice. `?safe=1` behind the address opens the page with the
+  standard look and layout, without extension styles and replaced parts; nothing is forgotten.
+- `ui_look` measures the contrast of the text on screen and names what is below 4.5 to 1.
+
+| Token | What |
+|---|---|
+| `--bg` / `--card` / `--input` | Page and sidebar / panels / fields and menus |
+| `--text` / `--muted` / `--accent` / `--on-accent` | Text / quiet text / accent / text on the accent |
+| `--border` / `--edge` / `--tint` | Thin lines / stronger lines / hover and selection |
+| `--green` / `--amber` / `--red` / `--blue` | Done / waiting / failed / information |
+| `--ui` / `--prose` / `--serif` / `--mono` | Fonts of the interface / replies / serif / code |
+| `--ui-size` / `--small` / `--prose-size` / `--code` | Font sizes |
+| `--radius` / `--lift` | Corners / shadow of floating parts |
+| `--t1` / `--t2` / `--t3` / `--out` / `--in` | Speeds and easing; 0 when the user reduces motion |
+
+**Parts** (`[data-mux="..."]`, stable; class names are not): `header`, `sidebar`, `panel`, `transcript`, `splash`, `splash-title`, `msg-user`, `msg-agent`,
+`thinking`, `tool`, `tool-group`, `sub-agents`, `ask`, `composer`, `composer-input`, `composer-actions`, `palette`, `settings`, `files`, `editor`, `tool-output`,
+`browser`, `log`, `footer`. The root element carries `data-theme`, `data-scheme` (`light` or `dark`) and `data-motion` (`full` or `less`).
 
 - Paths are relative to `assets` and must stay inside it (no `..`, absolute paths or symlinks out).
   Types: css, woff2, woff, ttf, otf, svg, png, webp, json. Limits: CSS 256 KB per file, fonts 2 MB,
@@ -2038,7 +2057,12 @@ images, served from the extension folder. Extension JavaScript is never served.
   TUI-mapped theme with the same `ext-` id.
 - `/extensions reload` (or `/refresh`) re-reads manifests and sends `ui_themes_changed` on `/ws`;
   open web UIs re-fetch `/api/themes` and swap the CSS without a page reload.
-- `/share` guests only receive these theme assets; nothing else is exposed.
+- `/share` guests only receive these theme assets; nothing else is exposed. Files of a mini app are served only under its unguessable revision address.
+
+#### Classic page only
+
+The page before 0.16 has other tokens and parts. What follows applies to it alone. Its themes have no `"api": 1`; the current page takes over their
+colours, not their style sheets. Its theme ids start with `ext-`.
 
 **Layers.** The web app orders its CSS as `@layer mux.base, mux.strong, mux.theme, mux.ext, mux.user`.
 Extension CSS loads into `mux.ext`, so it beats the base styles and the theme colors without
@@ -2091,7 +2115,7 @@ collapses the composer to a slim bar (`/` or Ctrl+Shift+Space reopens it; it als
 Typing `@` and a few letters in the composer lists sandbox files (the Files panel's index); picking one attaches it like an
 upload, so the message carries a `[file: <path>]` reference.
 
-**Default theme: Gazette.** New installs (and Settings > Reset) open in Gazette: a 760px centered reading column,
+**Default theme: Gazette (classic page).** New installs (and Settings > Reset) open in Gazette: a 760px centered reading column,
 the bundled Newsreader serif for all text (`--font-serif`; change it under Settings > Typography > Reading font; code,
 diffs and tool output stay monospace), square 3px corners and hairline rules, and a stacked composer (full-width input,
 controls below), with Paper (light) and Ink (dark) variants that follow the system scheme. Every other built-in preset
@@ -2142,6 +2166,7 @@ page's full authority, so it loads only for an extension in `extensions.trusted`
   `socket: true` (pictures, high rates) only the extension's own WebSocket receives it.
 - Files: `initialize` names a `dataDir` (`Extensions/.data/<name>`) for every extension with `web.api`. Writing there never reloads the
   extension, and the files outlive Keep, Delete and updates. Pages read them at `host.dataUrl(path)`.
+- Saved sessions: `dispatchEvent(new CustomEvent('mux:open-session', { detail: { name, title } }))` shows one in the conversation panel, to read.
 - Local web programs: `frame/open` `{ upstream, headers? }` shows a program that listens on `http://127.0.0.1:<port>` inside a panel. It gets
   its own port next to serve's (serve port + 10 to 17, same bind address) and answers `{ port, ticket }` for `host.frameUrl({ port, ticket }, path)`.
   Only pages that got the ticket can load it; the program sees neither the ticket nor serve's token. `headers` are added to each request.
@@ -2150,15 +2175,37 @@ page's full authority, so it loads only for an extension in `extensions.trusted`
 - Layout: process requests `layout/get` and `layout/apply` `{ ops }` (also `POST /api/layout` and the `ui_layout` tool). Ops: `open`,
   `close`, `focus`, `float`, `max`, `move`, `swap`, `resize`, `dock`, `toggleDock`, `dockSize`, `workspace`, `send`, `arrange`, `apply`.
 
+**Selection in web UI themes and components.** The page marks what is selected with a nameplate, a solid plate with pointed ends that holds
+the words in reverse, never with a coloured bar at an edge. A component gets the same mark with class `marked` around the words and `aria-current="true"` on the row; a theme
+changes its colours with `--mark` (default `--text`) and `--on-mark` (default `--bg`). New themes and components should not add left bars.
+
+**Thread faces.** Every thread has a small figure made from its id that shows its state (`idle`, `working`, `waiting`, `unread`, `failed`, `done`).
+A component that replaces `sidebar.thread` gets the row as `t` (`t.id`, `t.name`, `t.state`, `t.now`, `t.agent`, `t.model`, `t.ctx`) and can draw it:
+`import { ThreadFace, FACE_WORDS } from 'mux'`, then `` html`<${ThreadFace} id=${t.id} state=${t.state} size=${26}/>` ``. It is an image named by the
+state word; `label=""` hides it from screen readers where the word is already there. The id `''` is the main conversation. CSS: `.face`, `--face`
+(size), `--ink` (figure), `--cut` (eyes and badge, the colour behind it).
+
 **Mini apps** are extensions in `<sandbox>/apps/<name>/`. A folder on disk does nothing until it is opened (`app_open` tool, or
 `POST /api/apps/<name>/open`). No approval is asked unless a sandbox backend or an intercepting extension is configured; then the user
 turns each new app on in the web UI. `POST /api/apps` creates one from a template (`blank`, `checklist`, `timer`), `.../keep` moves it
-to `Extensions/` and trusts it, `DELETE /api/apps/<name>` moves it to `apps/.trash`. Agents get `app_open`, `app_tool` and `ui_layout` by
-listing `Apps` in `mcpServers`; the bundled `mini-apps` skill is their guide. `app_tool` uses a tool of any open app, also of one opened
-after the session began.
+to `Extensions/` and trusts it, `DELETE /api/apps/<name>` moves it to `apps/.trash`. Agents get `app_open`, `app_tool`, `ui_layout` and `ui_look` by
+listing `Apps` in `mcpServers`; the bundled skills `mux-guide` and `mini-apps` are their guide. `app_tool` uses a tool of any open app, also of one opened
+after the session began. It is no way around other settings: `extensions.agents` and every `intercepts` rule apply as in a direct call of
+`<extension>_<tool>`, and an extension that is not a mini app needs its entry in the agent's `mcpServers` or `toolPatterns`.
+
+**Turning apps on.** New installs have extensions on, and `/setup` gives `Apps` to the default agent and to CodeAgent. An older setup has neither until
+the user types `/apps on` (or `/apps on <agent>`): it sets `extensions.enabled`, adds `"Apps"` to that agent's `mcpServers`, changes nothing else, and the
+agent has the tools from its next session on. An extension with code still needs its own trust.
+
+**Other sites in an app.** A component may show another site in an `<iframe>`; it runs in its own space. Video players work, go full screen, and keep
+playing when the panel is moved, docked or in another workspace. YouTube needs `referrerpolicy="strict-origin-when-cross-origin"`. Pictures may come from any
+https address; scripts, styles, fonts, sound and video files must be files of the app.
+
+**At the terminal** the same tools act on the terminal, when no web page is open: `app_open` puts the app's terminal view into a tile next to the conversation,
+`ui_layout` moves tiles (`apply`, `resize`, `swap` and `dockSize` are for the web page), `ui_look` sets the colour theme.
 
 **Ready-made apps** ship in `Runtime/gallery` and are only files until opened, from the Extensions panel, with `/apps open <name>`, or
-`POST /api/gallery/<name>/open` (`GET /api/gallery` lists them). Opening copies the app into `<sandbox>/apps/<name>`; from then on it is an
+`POST /api/gallery/<name>/open` (`GET /api/gallery` lists them). An agent opens one by its name with `app_open`. Opening copies the app into `<sandbox>/apps/<name>`; from then on it is an
 ordinary mini app. When a newer app ships with Mux, a copy nobody changed follows it silently: at the next start or when
 it is opened, never while it runs. A changed copy, or an old one without a record of what was copied, opens as it is and gets
 "Update available" in the Extensions panel and in `/apps`; `/apps update <name>` or `POST /api/gallery/<name>/update` stops it, moves the
@@ -2166,6 +2213,15 @@ old folder to `<sandbox>/apps/.backup/<name>-<date>`, keeps files that were adde
 touched, and a kept app is never offered an update. `/apps` lists what is there, `/apps close <name>` closes one. A kept app stays listed and opens by its name.
 The Kanban board (`/board`) is one file shared by the web page, the terminal and the agent. The Live window builds its
 container image only when you press Prepare, and never starts Docker.
+
+**Jobs** (`/apps open jobs`, then the Jobs panel or `/jobs`) runs tasks in plain words in the background. Each job is its own Mux process
+(`--acp`) with its own saved session: the same lead agent, config and tools as a new `/agent` session, but it knows nothing of the open conversation, does not
+appear under Threads and does not count towards `serve.threads.max`. It costs as much memory as a thread, so one job runs at a time; up to 3 can be allowed.
+A job shows its output, the time it took and its answer, and "Open the session" reads the whole session. A question of the agent is shown as
+"Needs you" and waits for the user without a time limit. Operations that need a security approval are refused inside a job, as in every web session.
+Stop ends the turn and keeps the session. Jobs stop when Mux or the app closes; they are then listed as interrupted and are not started again,
+while waiting jobs go on at the next start. The agent can queue and read jobs (`add`, `list`, `result`), not answer or stop them. `/jobs add <task>`,
+`/jobs stop <number>` and `/jobs clear` work in the terminal. Jobs does not run in a sandbox backend, because it could not start Mux there.
 
 ### Extension processes
 
@@ -2198,8 +2254,9 @@ Extensions not listed apply to every agent; `/extensions` shows the scope.
 
 Mux and the process exchange newline-delimited JSON-RPC 2.0 over stdin/stdout:
 
-- First message: notification `initialize` with `{ protocolVersion: 1, muxVersion, name, dir, dataDir }`
-  (`dir` = the extension folder as the process sees it; `dataDir` = its writable folder: always for an extension with `web.api`, otherwise only when sandboxed).
+- First message: notification `initialize` with `{ protocolVersion: 1, muxVersion, name, dir, dataDir, folders, mux }`
+  (`folders` = where agents may work, for tools that take a path from an agent; empty when sandboxed; `dir` = the extension folder as the process sees it; `dataDir` = its writable folder: always for an extension with `web.api`, otherwise only when sandboxed).
+  `mux` (not in a sandbox) = `{ command, cwd, sessions }`: how to start another Mux on the same config and workspace; add a mode such as `--acp`.
 - Each subscribed event: notification `event` whose params are the hook payload (`event`, `timestamp`,
   plus `agent`, `tool`, `args`, `text`, `summary`, `goalId` as set). The event names and the fields each
   one carries are listed in the table under ## Event Hooks.
@@ -2516,7 +2573,7 @@ Launch with `mux-swarm --serve` (default port 6723) or `mux-swarm --serve 8080` 
 
 Binds to loopback (`127.0.0.1`) by default, so it is reachable only from the host machine. Set `serveAddress` to `0.0.0.0` to expose it on LAN/Tailscale (`http://<host-ip>:<port>`); pair that with `serve.auth` and your own perimeter.
 
-Features: streaming responses, markdown rendering, plan mode prompts, live diffs panel, theme engine (17 presets plus extension web themes, see Customizing the web UI), file browser, drag-drop upload, voice input, auto-reconnect. Single static HTML file, zero dependencies.
+Streaming replies, plan and question cards, diffs, themes, files with an editor, drag-and-drop upload, voice, browser panel, threads, tiles, apps, automatic reconnect.
 
 Combine with `--daemon` for background triggers alongside the web UI. Combine with `--register` for persistence across reboots.
 
@@ -2527,6 +2584,30 @@ Combine with `--daemon` for background triggers alongside the web UI. Combine wi
   connection from the `speech` config (no key reaches the browser) and hands requests to the lead agent exactly like
   `/speech live`. One Live socket at a time (`409` otherwise); same `serve.auth` gate as `/api`.
 - `POST /api/voice/transcribe`: raw audio body (`audio/wav`; `webm`/`ogg`/`mpeg` need ffmpeg on PATH, max 25 MB / 5 min) -> `{ text, ms, model }` via the local whisper.cpp assets from `/speech dictate`. Non-speech annotations are filtered and silence returns `""`; `429` when a transcription is already running, `503` when the assets are not installed. Same `serve.auth` gate as `/api`.
+
+### The page
+
+A sidebar with threads and saved sessions, a workspace of panels, and a message box in the Chat panel.
+
+- **Panels:** chat, log, sessions, files, workspace (editor), output, tools, skills, extensions, commands, settings, graph, workflows, browser, voice, and those
+  of extensions and apps (`<name>/<component>`). Open them with **+** in the top bar or with Ctrl+K, which also finds threads, sessions and commands.
+- **Tiles:** a panel is a tile, a tab in one, a floating window, or docked left, right or bottom. Drag a title to move it, a gap to resize. There are four
+  workspaces; docks stay in all of them. Alt+arrows move the focus, Alt+Shift+arrows the panel, Alt+Ctrl+arrows resize; Alt+1 to 4 choose a workspace, Alt+Shift+1
+  to 4 send the panel there; Alt+F fills the workspace, Alt+V floats, Alt+Q closes, Ctrl+B shows or hides the sidebar. The Layout menu has templates, saves
+  your own and resets everything. A phone shows one panel at a time. The terminal has the same tiles (see Tiles and sidebars).
+- **Settings:** looks, text, conversation, tool calls, message box, editor, voice, automation, sessions, server and updates; with search, Export and Import. They belong
+  to this browser. Editing files or configuration from the page is turned on under Server and updates.
+- **Extensions:** what is installed, mini apps, ready-made apps, and the source of each, edited while it runs.
+
+### Look
+
+Theme, light or dark, own colours, fonts, sizes and motion are kept in the browser (Settings, Theme and colours, and Text; the quick menu in the top bar).
+An agent with the `Apps` tools changes them with **`ui_look`**: `{ "theme": "nord", "fontSize": 16 }`, live in the open page. Without arguments it reads the look, the
+list of themes, and what is hard to read. Keys: `theme`, `scheme`, `background`, `text`, `accent`, `readingFont`, `interfaceFont`, `codeFont`, `fontSize`, `lineHeight`, `spacing`,
+`readingWidth`, `flat`, `menuOpacity`, `messageBoxOpacity`, `messageTimes`, `agentNames`, `topBar`, `motion`; `null` is the standard. Nothing outside the look can be changed with it.
+Values that are not valid, fonts that cannot be found, and text that would vanish in its background are refused, and then nothing changes. The user sees one notice
+with Undo; the same step back is in Settings, Theme and colours, and `{ "undo": true }`: it takes back the look and the panels an agent changed in its last turn. A thread
+changes the look of the page it is shown in. Your own themes: Customizing the web UI. API: the page answers `ui_look` events on `/ws` with `POST /api/look`.
 
 ### Exposure warning
 
@@ -2665,6 +2746,9 @@ GitHub Copilot CLI agent panel, the Intelligent Terminal) drive a Mux single-age
   and `tool_result` carries `callId` + `isError` (additive fields).
 - `ask_user` under ACP: confirm/select/multi_select -> `session/request_permission` on the
   same tool call; free-text asks tell the model to ask in its reply (never reads stdin).
+- A client that announces `clientCapabilities._meta.mux.askUser: true` gets every question as a `_mux/ask_user` request
+  `{ sessionId, toolCallId, question, type, options }` and answers `{ text }`, `{ selected: [index] }` or `{ cancelled: true }`; `ask_user` is then
+  available without plan mode, and the `session/prompt` result carries `_meta.mux` `{ outcome: ok|failed|timeout|interrupted, error? }`.
 - Filesystem + terminal execution and tool permission gating deliberately stay inside Mux's
   own tool layer (not rerouted through the ACP client) - this is spec-compliant (those
   client capabilities are optional).

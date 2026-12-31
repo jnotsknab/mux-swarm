@@ -236,4 +236,36 @@ public class TuiTilePickerTests : IDisposable
             Assert.Null(VtScreen.Difference(before, _screen, _screen.Height - 6));
         }
     }
+
+    [Fact]
+    public void AnAgent_StartsNothing_AsksNothing_AndLeavesTheKeyboard()
+    {
+        Assert.Contains("not running", _d.AgentTileCommand(["dock", "vault", "left"]));
+        Assert.Contains("not running", _d.AgentTileCommand(["open", "vault"]));
+        _d.AgentTileCommand(["open", "s"]);
+        Assert.Null(_d.TakeTilePick());
+        Assert.Empty(_started);
+        Show("vault");
+        Assert.Null(_d.AgentTileCommand(["open", "vault/view", "right"]));
+        Assert.Null(_d.AgentTileCommand(["focus", "vault"]));
+        Assert.Null(_d.TileKeys);                          // the user goes on typing in the input box
+        Assert.Contains("vault/view", Open);
+        Assert.Null(_d.AgentTileCommand(["dock", "vault", "left"]));
+        Assert.Equal(["vault/view"], _d.Tiles!.Docks.Left.Tabs);
+    }
+
+    [Fact]
+    public async Task AnAgentsDock_StartsTheAppByTheAgentsRules()
+    {
+        var (tiles, config) = (AppsInTerminal.Tiles, ExtensionHub.Config);
+        var ran = new List<string>();
+        try
+        {
+            AppsInTerminal.Tiles = a => { ran.Add(string.Join(' ', a)); return null; };
+            ExtensionHub.Config = () => new MuxSwarm.Engine.AppConfig();      // extensions are off: the agent's way refuses
+            Assert.NotNull(await AppsInTerminal.ApplyAsync(JsonDocument.Parse("""[{"op":"dock","panel":"vault/view","side":"left"}]""").RootElement, default));
+            Assert.Empty(ran);
+        }
+        finally { (AppsInTerminal.Tiles, ExtensionHub.Config) = (tiles, config); }
+    }
 }

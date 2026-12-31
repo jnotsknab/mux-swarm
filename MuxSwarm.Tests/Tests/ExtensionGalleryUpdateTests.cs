@@ -15,7 +15,7 @@ public sealed class ExtensionGalleryUpdateTests : IDisposable
     private readonly Func<AppConfig> _oldConfig = ExtensionHub.Config;
     private readonly Action<object> _oldEmit = ExtensionHub.Emit;
     private readonly Func<int> _oldPages = ExtensionHub.Pages;
-    private readonly Action<AppConfig> _oldSave = ExtensionHub.SaveConfig;
+    private readonly Action<Action<System.Text.Json.Nodes.JsonObject>> _oldSave = ExtensionHub.SaveConfig;
 
     private string Gallery => Path.Combine(_root, "gallery");
     private string Apps => Path.Combine(_root, "apps");
@@ -254,6 +254,52 @@ public sealed class ExtensionGalleryUpdateTests : IDisposable
         Assert.True(Row.Update);
         Assert.True((await ExtensionGallery.UpdateAsync("board")).Ok);
         Assert.Equal("the user's own", File.ReadAllText(Path.Combine(Assert.Single(In(Backups)), "web", "new.js")));
+    }
+
+    [Fact]
+    public async Task TwoOpensAtTheSameTimeBothWork()
+    {
+        for (int round = 0; round < 12; round++)
+        {
+            var both = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => ExtensionGallery.OpenAsync("board"))));
+            Assert.All(both, r => Assert.True(r.Ok, r.Message));
+            Assert.Equal("# one", Main());
+            Assert.False(Directory.Exists(Path.Combine(Apps, ".board.part")));
+            Assert.True(ExtensionHub.Delete("board").Ok);
+        }
+    }
+
+    [Fact]
+    public async Task AFolderSomebodyElsePutThereIsNotRunAsTheShippedApp()
+    {
+        Write(Path.Combine(Copy, "extension.json"), $$"""{ "name": "board", "process": { "command": "{{Python}}", "args": ["-u", "main.py"] } }""");
+        Write(Path.Combine(Copy, "main.py"), "# foreign\nimport sys\nfor line in sys.stdin: pass\n");
+        ExtensionHub.Load(_config);
+        var r = await ExtensionGallery.OpenAsync("board");
+        Assert.False(r.Ok);
+        Assert.Contains("is not the board that comes with Mux", r.Message);
+        Assert.DoesNotContain(ExtensionHost.Running, p => p.Name == "board");
+        Assert.True((await ExtensionHub.OpenAsync("board", byUser: true)).Ok);     // the user may still choose it, knowing what it is
+        ExtensionHub.Close("board");
+        Assert.True((await ExtensionGallery.OpenAsync("board")).Ok);               // and is not asked again
+        Assert.Equal("# foreign", Main());
+    }
+
+    [Fact]
+    public async Task AnotherMuxProcessChangingTheListOfOpenAppsLosesNothing()
+    {
+        var file = ExtensionHub.StateOverride!;
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        Task<ExtensionHub.AppResult> open;
+        using (new FileStream(file + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))   // it is changing the list
+        {
+            open = Task.Run(() => ExtensionGallery.OpenAsync("board"));
+            await Task.Delay(700);
+            File.WriteAllText(file, """{ "Opened": ["other"], "Approved": ["other"] }""");
+        }
+        Assert.True((await open).Ok);
+        Assert.Contains("other", File.ReadAllText(file));
+        Assert.Contains("board", File.ReadAllText(file));
     }
 
     [Fact]

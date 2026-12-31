@@ -55,7 +55,7 @@ def test_custom_cancel_confirm_input_secret():
     assert s.answer_for_button("cancel") == "cancel"
     out = s.on_event({"type": "confirm_request", "prompt": "Delete?", "default": False})
     assert out[0].buttons == [("Yes", "y"), ("No", "n")]
-    assert s.answer_for_text("yes please") == "y"
+    assert s.answer_for_text("you must NOT delete it") == "you must NOT delete it"   # never turned into a yes
     s.on_event({"type": "input_request", "prompt": "Name?"})
     assert s.answer_for_text("Sam") == "Sam"
     out = s.on_event({"type": "input_request", "prompt": "Key", "secret": True})
@@ -414,3 +414,10 @@ def test_logs_panel_with_a_pairing_code_is_never_relayed():
     out = s.on_event({"type": "prompt"})
     assert "ABC123" not in " ".join(getattr(o, "text", o) for o in out)
 
+
+def test_refused_shell_line_shows_the_reason_and_offers_no_agent():
+    s = db.MuxSession()
+    s.sent("!whoami", plain=True)
+    out = s.on_event({"type": "error", "message": "Commands starting with ! only run in the terminal."})
+    assert len(out) == 1 and "only run in the terminal" in out[0].text
+    assert s.on_event({"type": "prompt", "message": "> "}) == []

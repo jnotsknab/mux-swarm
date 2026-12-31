@@ -173,7 +173,7 @@ public static partial class MuxConsole
 
     /// <summary>True on the async flow of a daemon job. It runs beside the user's session, so it leaves the session's
     /// footer and status (effort, model, session id, counters) alone.</summary>
-    private static bool BackgroundRun => _serveOrigin.Value is { Origin: "daemon" };
+    internal static bool BackgroundRun => _serveOrigin.Value is { Origin: "daemon" };
 
     /// <summary>Tag every EmitJson frame on the calling async flow (and its child tasks) with an
     /// origin + lane for the serve/stdio NDJSON stream. Returns a scope that clears the tag on
@@ -310,7 +310,35 @@ public static partial class MuxConsole
         ind.CancelNoWait();
     }
 
+    /// <summary>
+    /// Whether the line <see cref="ReadInput"/> returned last was entered on this computer (terminal, stdin or a script
+    /// started there), not through the web server. Only such a line may run as a <c>!</c> shell command.
+    /// </summary>
+    internal static bool InputIsLocal { get; private set; }
+
+    /// <summary>What a web page or chat bridge is told instead of running its <c>!</c> line.</summary>
+    internal const string ShellRefused = "Commands starting with ! only run in the terminal, so this was not run or sent. Ask the agent to run it instead.";
+
+    /// <summary>
+    /// The next line for the idle prompt (menu or session). While serving, everything but the terminal itself counts as
+    /// the web: the page, threads, bridges, extension lines and the steps of a workflow. A <c>!</c> line from there is
+    /// refused here for every mode. Answers to questions do not come through here.
+    /// </summary>
     public static string? ReadInput(CancellationToken ct = default)
+    {
+        while (true)
+        {
+            bool local = !ServeMode.IsServing || InputOverride == Console.In;
+            var line = ReadInputLine(ct);
+            // A script that ran out hands over to the web page while serving (else to the keyboard).
+            InputIsLocal = local;
+            if (local || line is null || !SingleAgentOrchestrator.IsShellEscape(line.Trim())) return line;
+            WriteError(ShellRefused);
+            WriteInline($"[{PromptColor}]> [/]", "> ");   // tells the clients that the prompt is free again
+        }
+    }
+
+    private static string? ReadInputLine(CancellationToken ct)
     {
         // Live-region TUI owns the input box (pinned at the bottom). Only for real keyboard
         // input without a multi-line delimiter; stdio/serve and workflow input are unaffected.
@@ -328,7 +356,8 @@ public static partial class MuxConsole
             var line = InputOverride.ReadLine();
             if (line == null)
             {
-                //exhausted workflow return to keyboard input
+                //exhausted workflow return to keyboard input (or to the web page, which has no keyboard)
+                if (ServeMode.IsServing) { ServeMode.TakeInput(); return ServeMode.ReadIdleLine(); }
                 InputOverride = Console.In;
                 return Console.ReadLine();
             }
@@ -492,7 +521,25 @@ public static partial class MuxConsole
         return PromptChoice.Picked(sel);
     }
 
-    /// <summary>Confirm with cancel bailout: returns yes/no, or Cancelled when the user backs out.</summary>
+    /// <summary>
+    /// True only for a clear yes: <c>y</c> or <c>yes</c>, in any case, with or without a final dot. A sentence that
+    /// merely starts with "y" ("you must NOT ...") approves nothing.
+    /// </summary>
+    internal static bool IsYes(string? answer) => Plain(answer) is "y" or "yes";
+
+    internal static bool IsNo(string? answer) => Plain(answer) is "n" or "no";
+
+    private static string Plain(string? answer) => (answer ?? "").Trim().TrimEnd('.').TrimEnd().ToLowerInvariant();
+
+    private static PromptChoice YesNoOrText(string input, bool defaultValue)
+    {
+        if (input.StartsWith('=')) input = input[1..].Trim();   // how clients mark typed text
+        if (input.Length == 0) return PromptChoice.Picked(defaultValue ? "yes" : "no");
+        return IsYes(input) ? PromptChoice.Picked("yes") : IsNo(input) ? PromptChoice.Picked("no") : PromptChoice.CustomText(input);
+    }
+
+    /// <summary>Confirm with cancel bailout: returns yes/no, the user's own words (Custom, not a yes), or Cancelled
+    /// when the user backs out.</summary>
     public static PromptChoice ConfirmChoice(string message, bool defaultValue = true)
     {
         lock (ConsoleLock) { StopActiveIndicator_NoLock(); }
@@ -516,8 +563,7 @@ public static partial class MuxConsole
             if (input.Equals("cancel", StringComparison.OrdinalIgnoreCase)
                 || input.Equals("esc", StringComparison.OrdinalIgnoreCase))
                 return PromptChoice.Cancel();
-            if (input.Length == 0) return PromptChoice.Picked(defaultValue ? "yes" : "no");
-            return PromptChoice.Picked(input.StartsWith("y", StringComparison.OrdinalIgnoreCase) ? "yes" : "no");
+            return YesNoOrText(input, defaultValue);
         }
         if (InputOverride != Console.In)
         {
@@ -525,8 +571,7 @@ public static partial class MuxConsole
             if (input.Equals("cancel", StringComparison.OrdinalIgnoreCase)
                 || input.Equals("esc", StringComparison.OrdinalIgnoreCase))
                 return PromptChoice.Cancel();
-            if (input.Length == 0) return PromptChoice.Picked(defaultValue ? "yes" : "no");
-            return PromptChoice.Picked(input.StartsWith("y", StringComparison.OrdinalIgnoreCase) ? "yes" : "no");
+            return YesNoOrText(input, defaultValue);
         }
 
         using var _stdinOwn = EscapeKeyListener.SuspendInput();  // exclusive stdin: Esc listener must not steal prompt keys
@@ -1885,8 +1930,8 @@ public static partial class MuxConsole
         if (StdioMode)
         {
             EmitJson("confirm_request", D(("prompt", message), ("default", defaultValue)));
-            var input = InputOverride.ReadLine()?.Trim().ToLowerInvariant() ?? string.Empty;
-            return string.IsNullOrEmpty(input) ? defaultValue : input.StartsWith('y');
+            var input = InputOverride.ReadLine()?.Trim() ?? string.Empty;
+            return YesNoOrText(input, defaultValue) is { Custom: false, Value: "yes" };
         }
 
         using var _stdinOwn = EscapeKeyListener.SuspendInput();  // exclusive stdin: Esc listener must not steal prompt keys
@@ -2483,6 +2528,8 @@ public static partial class MuxConsole
     {
         if (StdioMode)
         {
+            // The page and the chat bridges cannot run ! commands, so their help does not offer them.
+            if (ServeMode.IsServing) helpText = string.Join('\n', helpText.Split('\n').Where(l => !l.TrimStart().StartsWith("!<command>", StringComparison.Ordinal)));
             WriteBody(helpText);
             return;
         }

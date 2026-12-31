@@ -42,7 +42,7 @@ function Tabs() {
     if (!d) return null;
     const shut = async (e: any) => { e.stopPropagation(); if (await docs.close(id)) forget(id); };
     return html`<div key=${id} class=${'ws-tab' + (docs.active.value === id ? ' on' : '')} onAuxClick=${(e: any) => e.button === 1 && shut(e)}>
-      <button role="tab" aria-selected=${docs.active.value === id} title=${d.meta?.path || id.replace(/^url:/, '')} onClick=${() => docs.select(id)}>${d.dirty && html`<span class="ws-dot" role="img" aria-label="unsaved changes"></span>`}${d.name}</button>
+      <button role="tab" aria-selected=${docs.active.value === id} title=${d.meta?.path || id.replace(/^url:/, '')} onClick=${() => docs.select(id)}>${d.dirty && html`<span class="ws-dot" role="img" aria-label="unsaved changes"></span>`}<span class="marked ell">${d.name}</span></button>
       <button class="ws-x" title="Close" aria-label=${'Close ' + d.name} onClick=${shut}><${Icon} name="x" size=${12}/></button></div>`;
   })}</div>`;
 }
@@ -63,11 +63,11 @@ function Bar({ d }: { d?: docs.Doc }) {
   return html`<div class="ws-bar"><${Address} shown=${d ? (d.kind === 'url' ? d.id.slice(4) : d.rel ?? d.meta?.path ?? d.id) : ''} full=${d?.meta?.path}/>
     ${d && tool('refresh', 'Reload', reload)}
     ${d && tool('external', 'Open in a new tab', external)}
-    ${meta && tool('send', 'Mention in the message', () => mention(d!.rel ?? meta.path))}
+    ${meta && tool('mention', 'Mention in the message', () => mention(d!.rel ?? meta.path))}
     ${meta && tool('copy', 'Copy path', () => copyText(meta.path))}
     ${meta && tool('download', 'Download', () => download(fileUrl(meta.path, true)))}
-    ${meta && canOpenNative() && tool('play', 'Open with default app', () => openNative(meta.path))}
-    ${tool('activity', 'Follow agent: open files as the agent writes them', () => { docs.setFollow(!docs.follow.peek()); toast(docs.follow.peek() ? 'Following the agent.' : 'Follow is off.'); }, docs.follow.value)}
+    ${meta && canOpenNative() && tool('launch', 'Open with default app', () => openNative(meta.path))}
+    ${tool('follow', 'Follow agent: open files as the agent writes them', () => { docs.setFollow(!docs.follow.peek()); toast(docs.follow.peek() ? 'Following the agent.' : 'Follow is off.'); }, docs.follow.value)}
     ${!isPhone() && tool('max', max ? 'Restore' : 'Fill the workspace', () => act('max', 'workspace'), max)}</div>`;
 }
 

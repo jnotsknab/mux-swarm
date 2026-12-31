@@ -13,7 +13,7 @@ internal sealed record TileApp(string Name, string Title, string Detail, string 
     {
         "not trusted" => $"{Title} is not trusted yet. Allow it in /extensions, then open it here.",
         "turned off" => $"{Title} is turned off. Turn it on in /extensions, then open it here.",
-        "extensions off" => "Extensions are off: /set extensions.enabled on, then /refresh.",
+        "extensions off" => AppsCommand.Off,
         _ => HasTerminalView ? null : TileApps.NoTerminalView(this),
     };
 }

@@ -38,29 +38,46 @@ internal static partial class FrameProxy
         string bind, int servePort)
     {
         if (!Local().IsMatch(upstream)) throw new ArgumentException("a framed program must listen on http://127.0.0.1:<port>");
-        await CloseAsync(extension);
-        var ticket = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(24));
-        string host = bind is "localhost" ? "127.0.0.1" : bind;
-        for (int slot = 0; ; slot++)
+        // One at a time per extension: two at once would each open a port, and only the last one is ever closed.
+        var turn = Turns.GetOrAdd(extension, _ => new SemaphoreSlim(1));
+        await turn.WaitAsync();
+        try
         {
-            int port = slot < Slots && servePort > 0 ? servePort + FirstOffset + slot : 0;
-            if (port != 0 && Frames.Values.Any(f => f.Port == port)) continue;
-            var builder = WebApplication.CreateSlimBuilder();
-            builder.WebHost.UseUrls($"http://{host}:{port}");
-            builder.Logging.ClearProviders();
-            var app = builder.Build();
-            var frame = new Frame { Upstream = upstream, Ticket = ticket, Headers = headers, App = app, Port = port };
-            app.UseWebSockets();
-            app.Run(context => HandleAsync(context, frame));
-            try { await app.StartAsync(); }
-            catch (Exception ex) when (port != 0 && ex is (IOException or System.Net.Sockets.SocketException)) { await app.DisposeAsync(); continue; }    // taken or not allowed: try the next one
-            frame.Port = new Uri(app.Urls.First()).Port;
-            Frames[extension] = frame;
-            return (frame.Port, ticket);
+            await CloseNowAsync(extension);
+            var ticket = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(24));
+            string host = bind is "localhost" ? "127.0.0.1" : bind;
+            for (int slot = 0; ; slot++)
+            {
+                int port = slot < Slots && servePort > 0 ? servePort + FirstOffset + slot : 0;
+                if (port != 0 && Frames.Values.Any(f => f.Port == port)) continue;
+                var builder = WebApplication.CreateSlimBuilder();
+                builder.WebHost.UseUrls($"http://{host}:{port}");
+                builder.Logging.ClearProviders();
+                var app = builder.Build();
+                var frame = new Frame { Upstream = upstream, Ticket = ticket, Headers = headers, App = app, Port = port };
+                app.UseWebSockets();
+                app.Run(context => HandleAsync(context, frame));
+                try { await app.StartAsync(); }
+                catch (Exception ex) when (port != 0 && ex is (IOException or System.Net.Sockets.SocketException)) { await app.DisposeAsync(); continue; }    // taken or not allowed: try the next one
+                frame.Port = new Uri(app.Urls.First()).Port;
+                Frames[extension] = frame;
+                return (frame.Port, ticket);
+            }
         }
+        finally { turn.Release(); }
     }
 
     internal static async Task CloseAsync(string extension)
+    {
+        var turn = Turns.GetOrAdd(extension, _ => new SemaphoreSlim(1));
+        await turn.WaitAsync();
+        try { await CloseNowAsync(extension); }
+        finally { turn.Release(); }
+    }
+
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> Turns = new(StringComparer.Ordinal);
+
+    private static async Task CloseNowAsync(string extension)
     {
         if (!Frames.TryRemove(extension, out var frame)) return;
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(1));

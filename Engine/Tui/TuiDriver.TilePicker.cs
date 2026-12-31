@@ -189,7 +189,7 @@ internal sealed partial class TuiDriver
         if (apps)
             return verb switch
             {
-                "" => Of([("open", "start it and show it", null), ("close", "turn it off; its data stays", null), ("update", "take the newer version", null)]),
+                "" => Of([("open", "start it and show it", null), ("close", "turn it off; its data stays", null), ("update", "take the newer version", null), ("on", "turn apps on", null)]),
                 "open" or "close" or "update" when done.Length == 1 => Of(known.Where(a => a.Group != TileApps.Installed && (verb != "close" || a.State == "on"))
                     .Select(a => (a.Name, $"{a.Title}: {a.Detail}", (string?)a.Title))),
                 _ => [],

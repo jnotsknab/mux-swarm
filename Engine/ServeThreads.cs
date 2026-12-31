@@ -39,6 +39,7 @@ internal static class ServeThreads
 
     /// <summary>Marks a process as a thread child (set only in a child's environment, cleared at its startup).</summary>
     internal const string ChildEnv = "MUX_THREAD_CHILD";
+    private const string ParentEnv = "MUX_THREAD_PARENT";
 
     /// <summary>Path of the one-shot file holding a thread child's serve token (read and deleted by the child).</summary>
     internal const string ChildTokenFileEnv = "MUX_THREAD_TOKEN_FILE";
@@ -79,9 +80,31 @@ internal static class ServeThreads
     {
         IsChild = Environment.GetEnvironmentVariable(ChildEnv) == "1";
         _childTokenFile = IsChild ? Environment.GetEnvironmentVariable(ChildTokenFileEnv) : null;
+        if (IsChild && int.TryParse(Environment.GetEnvironmentVariable(ParentEnv), out int parent)) EndWith(parent);
         Environment.SetEnvironmentVariable(ChildEnv, null);
         Environment.SetEnvironmentVariable(ChildTokenFileEnv, null);
+        Environment.SetEnvironmentVariable(ParentEnv, null);
     }
+
+    /// <summary>
+    /// A server that is killed (or ends on SIGTERM) cannot stop its threads, so each one ends by itself when its server is
+    /// gone. On Windows the job object does that. Elsewhere the system gives an orphan another parent, which also shows when
+    /// the dead server was not collected yet.
+    /// </summary>
+    private static void EndWith(int parent)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        new Thread(() =>
+        {
+            while (getppid() == parent) Thread.Sleep(1000);
+            // The exit handlers stop what this thread started (its MCP servers), but never take longer than this.
+            new Thread(() => { Thread.Sleep(10_000); Process.GetCurrentProcess().Kill(); }) { IsBackground = true }.Start();
+            Environment.Exit(0);
+        }) { IsBackground = true, Name = "thread-parent-watch" }.Start();
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc")]
+    private static extern int getppid();
 
     /// <summary>
     /// A thread child's serve token: read from its token file, which is then deleted. Null when the parent runs
@@ -353,6 +376,7 @@ internal static class ServeThreads
             psi.ArgumentList.Add(a);
         if (!string.IsNullOrWhiteSpace(agent)) { psi.ArgumentList.Add("--agent"); psi.ArgumentList.Add(agent); }
         psi.Environment[ChildEnv] = "1";
+        psi.Environment[ParentEnv] = Environment.ProcessId.ToString();
         if (tokenFile is not null) psi.Environment[ChildTokenFileEnv] = tokenFile;
         else psi.Environment.Remove(ChildTokenFileEnv);
         return psi;

@@ -1087,11 +1087,29 @@ internal sealed partial class TuiDriver
         if (match[0].App is { } app)
         {
             if (app.Blocked is { } blocked) { why = blocked; return null; }
+            if (_agentAsks) { why = $"{app.Name} is not running. Open it first (app_open)."; return null; }
             string panel = _starting.GetValueOrDefault(app.Name)?.Panel ?? match[0].Panel;
             StartApp(app, panel);
             return panel;
         }
         return match[0].Panel;
+    }
+
+    private bool _agentAsks;
+
+    /// <summary><see cref="TileCommand"/> for an agent: nothing is started, no list is asked for, the keyboard stays.</summary>
+    internal string? AgentTileCommand(string[] args)
+    {
+        var (keys, dock, editing) = (_tileKeys, _dockFocus, _editing);
+        _agentAsks = true;
+        try { return TileCommand(args); }
+        finally
+        {
+            _agentAsks = false;
+            _tilePick = null;
+            if (keys is null || _tiles is { } t && EveryTile(t).Contains(keys)) (_tileKeys, _dockFocus, _editing) = (keys, dock, editing);
+            Repaint();
+        }
     }
 
     /// <summary>Run <c>/tiles ...</c> (arguments after the command word). Returns a message for the user, or null.</summary>
@@ -1278,7 +1296,7 @@ internal sealed partial class TuiDriver
                     if (loaded is not { Ws.Count: 4 } || loaded.Cur is < 0 or > 3 || !Tiling.IsSound(loaded)) return $"{file} is not a tile layout.";
                     _autoTiles.Clear(); _hiddenAuto.Clear(); _tileKeys = null; _dockFocus = null;
                     // Apps of the layout that are not running are started, with the usual rules.
-                    foreach (var id in EveryTile(loaded).Where(p => ExtKey(p) is not null && ExtPanel(p) is null).ToList())
+                    foreach (var id in EveryTile(loaded).Where(p => !_agentAsks && ExtKey(p) is not null && ExtPanel(p) is null).ToList())
                         if (_tileApps.FirstOrDefault(a => a.Name == ExtOf(id) && a.Group != TileApps.Installed) is { Blocked: null, State: not "needs your OK" } app) StartApp(app, id);
                     layout = loaded;
                 }

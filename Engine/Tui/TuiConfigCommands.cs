@@ -750,7 +750,7 @@ internal static partial class TuiConfigCommands
         if (string.IsNullOrWhiteSpace(description)) description = descDefault;
 
         // MCP servers (multi-select from the configured servers in Config.json).
-        var available = (Cfg.McpServers?.Keys ?? Enumerable.Empty<string>())
+        var available = (Cfg.McpServers?.Keys ?? Enumerable.Empty<string>()).Append(Extensions.AppTools.Server).Distinct()
             .OrderBy(s => s, System.StringComparer.OrdinalIgnoreCase).ToList();
         var chosenServers = new List<string>();
         if (available.Count > 0)
@@ -1468,7 +1468,7 @@ internal static partial class TuiConfigCommands
             }
             case "mcpServers":
             {
-                var available = (Cfg.McpServers?.Keys ?? Enumerable.Empty<string>())
+                var available = (Cfg.McpServers?.Keys ?? Enumerable.Empty<string>()).Append(Extensions.AppTools.Server).Distinct()
                     .OrderBy(s => s, System.StringComparer.OrdinalIgnoreCase).ToList();
                 if (available.Count == 0) return Bad("No MCP servers configured in Config.json.");
                 var picked = MuxConsole.MultiSelect(

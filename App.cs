@@ -206,6 +206,10 @@ internal class App
             : "Established connection to at least one MCP server.");
     }
 
+    // A registration that nothing refers to is collected, and its handler goes with it. The web server's own handler then
+    // keeps the process alive, so a service manager waits for its timeout and kills it.
+    private static System.Runtime.InteropServices.PosixSignalRegistration? _sigterm;
+
     public App()
     {
         _ = ProcessCleanup.Instance;
@@ -231,7 +235,7 @@ internal class App
             Engine.Telemetry.TraceStore.Shutdown();
         };
         
-        System.Runtime.InteropServices.PosixSignalRegistration.Create(
+        _sigterm = System.Runtime.InteropServices.PosixSignalRegistration.Create(
             System.Runtime.InteropServices.PosixSignal.SIGTERM, _ =>
             {
                 Process.GetCurrentProcess().Kill();
@@ -440,7 +444,7 @@ internal class App
         }
 
         
-        if (_watchDogEnabled && !ServeThreads.IsChild)   // a thread is stopped on purpose; never restart it
+        if (_watchDogEnabled && !ServeThreads.IsChild && !parsed.AcpMode)   // a thread or an ACP client's Mux is stopped on purpose; never restart it
             Common.StartExternalWatchdog(args: args, baseDir: BaseDir, cts: new CancellationTokenSource());
         
         // A serve thread never runs the daemon (even via startupArgs): triggers and bridges stay in the main process,

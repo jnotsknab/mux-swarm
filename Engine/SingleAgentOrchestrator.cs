@@ -38,6 +38,7 @@ public static class SingleAgentOrchestrator
         public uint Cached, Tokens, ToolCalls;
         public long CumInput, CumOutput, CumCached;
         public int Threshold = 80_000;
+        public bool PendingCompaction, PendingReseed;
     }
 
     // A run nobody is sitting in front of (a daemon job) counts into its own meter, so it never changes what the
@@ -58,7 +59,8 @@ public static class SingleAgentOrchestrator
     // Session tool-call count surfaced as the footer "calls N" chip; cleared on /wipe.
     private static uint _sessionToolCalls { get => Meter.ToolCalls; set => Meter.ToolCalls = value; }
 
-    private static bool _pendingCompaction;
+    // After /compact, /undo or /retry the next turn puts the history back into the new session.
+    private static bool _pendingCompaction { get => Meter.PendingCompaction; set => Meter.PendingCompaction = value; }
 
     // Mid-turn steering (Ctrl+N "by the way"): the user composes a follow-up WHILE the agent is
     // working. It is queued here and spliced into the SAME turn's shared message list on the next
@@ -94,12 +96,15 @@ public static class SingleAgentOrchestrator
     internal static readonly SteerLog TurnSteers = new();
 
     /// <summary><see cref="MidTurnSteerClient"/>'s <c>onInjected</c>: remember the note and where it was sent.</summary>
-    internal static void RecordSteer(IReadOnlyList<ChatMessage> request, ChatMessage note) => TurnSteers.Record(request, note);
+    internal static void RecordSteer(IReadOnlyList<ChatMessage> request, ChatMessage note)
+    {
+        if (!MuxConsole.BackgroundRun) TurnSteers.Record(request, note);
+    }
 
     // Put this turn's steers back into the session's history (the framework never commits them).
     internal static void RestoreTurnSteers(AgentSession session)
     {
-        if (TurnSteers.IsEmpty) return;
+        if (MuxConsole.BackgroundRun || TurnSteers.IsEmpty) return;
         var notes = TurnSteers.Take();
         if (!session.TryGetInMemoryChatHistory(out var history) || history is null) history = new List<ChatMessage>();
         if (SteerLog.RestoreInto(history, notes) > 0) session.SetInMemoryChatHistory(history);
@@ -142,7 +147,8 @@ public static class SingleAgentOrchestrator
 
     internal static string? DrainSteer()
     {
-        if (_pendingSteer.IsEmpty) return null;
+        // A daemon job runs beside the user's turn: what the user writes is never for the job.
+        if (MuxConsole.BackgroundRun || _pendingSteer.IsEmpty) return null;
         var sb = new StringBuilder();
         while (_pendingSteer.TryDequeue(out var s))
         {
@@ -154,7 +160,7 @@ public static class SingleAgentOrchestrator
 
     // Batch6: set after /undo or /retry rebuilds the provider session, so the next
     // turn replays the trimmed conversationHistory into the fresh session (one-shot).
-    private static bool _pendingReseed;
+    private static bool _pendingReseed { get => Meter.PendingReseed; set => Meter.PendingReseed = value; }
 
     // Batch6: exposed read-only to /api/status for a web context-usage meter.
     internal static uint SessionTokens => _sessionTokens;
@@ -949,7 +955,7 @@ public static class SingleAgentOrchestrator
         // saved session, so an early /qc, ACP session switch, cancellation or error leaves no empty claimed folder.
         var sessionDirClaim = new System.Runtime.CompilerServices.StrongBox<string?>(resumedSessionDir);
         // The user's own lead (not a daemon/webhook run): known for the whole session, from before its first prompt.
-        string? lead = agentDef is null ? (teamScope?.LeadDef ?? GetCurrSingleAgentDef())?.Name : null;
+        string? lead = !daemonRun ? (teamScope?.LeadDef ?? GetCurrSingleAgentDef())?.Name : null;
         if (lead != null) LeadName = lead;
         if (daemonRun) _ownMeter.Value = new SessionMeter();   // flows into this run only
         try
@@ -1033,7 +1039,7 @@ public static class SingleAgentOrchestrator
         }
 
         HookWorker.SetGoalId(goalId);
-        ClearAfterTurn();
+        if (!daemonRun) ClearAfterTurn();
         var resolvedModelId = "";
         using var sessionSpan = OtelTracer.GetSource().StartActivity("agent_session");
 
@@ -1133,7 +1139,7 @@ public static class SingleAgentOrchestrator
             4                                                   // listSkills, readSkill, sleep, mux_refresh
             + (hasVision ? 1 : 0)                               // analyze_image
             + filteredTools.Count                               // filtered MCP tools
-            + ((shouldPlan || systemPromptOverride != null) ? 1 : 0) // ask_user
+            + ((shouldPlan || systemPromptOverride != null || Acp.AcpServer.ClientAnswersQuestions) ? 1 : 0) // ask_user
             + (allowSubAgents ? 1 : 0)                          // delegate_to_agent_lite
             + (allowParallelSubAgents ? 1 : 0)                  // delegate_parallel
             + (teamScope?.Tools.Count ?? 0)                     // team lead tools
@@ -1223,6 +1229,7 @@ public static class SingleAgentOrchestrator
                     {
                         string shellCmd = firstInput.Trim()[1..].Trim();
                         if (shellCmd.Length == 0) { MuxConsole.WriteMuted("Usage: !<command>"); continue; }
+                        if (!MuxConsole.InputIsLocal) { MuxConsole.WriteError(MuxConsole.ShellRefused); continue; }
                         ShellCapture.Result r = await ShellCapture.RunAsync(
                             shellCmd, PlatformContext.WorkspaceRoot, 60, 60_000, cancellationToken);
                         string output = string.IsNullOrWhiteSpace(r.Combined) ? "(no output)" : r.Combined;
@@ -1683,7 +1690,7 @@ public static class SingleAgentOrchestrator
             .. filteredTools
         ];
 
-        if (shouldPlan || systemPromptOverride != null) singleAgentTools.Add(LocalAiFunctions.AskUserTool);
+        if (shouldPlan || systemPromptOverride != null || Acp.AcpServer.ClientAnswersQuestions) singleAgentTools.Add(LocalAiFunctions.AskUserTool);
 
         if (allowSubAgents)
         {
@@ -1889,7 +1896,7 @@ public static class SingleAgentOrchestrator
         }
 
         string currentGoal = initialGoal;
-        bool interactiveLead = agentDef is null;   // daemon/webhook runs (agentDef) are not the user's session
+        bool interactiveLead = !daemonRun;   // daemon/webhook runs are not the user's session, with or without their own agent
 
         // A new persisted session claims a unique folder up front: several Mux processes sharing one
         // Sessions directory (serve threads, ACP, parallel CLI runs) can start in the same second.
@@ -2276,8 +2283,11 @@ public static class SingleAgentOrchestrator
 
             // Drop any steer left over from a previous (e.g. cancelled) turn so it cannot leak
             // into this fresh goal; mid-turn steers are only meaningful within their own turn.
-            while (_pendingSteer.TryDequeue(out _)) { }
-            TurnSteers.Take();
+            if (!daemonRun)
+            {
+                DrainSteer();
+                TurnSteers.Take();
+            }
 
             conversationHistory.Add(new ChatMessage(ChatRole.User, currentGoal));
 
@@ -2356,7 +2366,7 @@ public static class SingleAgentOrchestrator
             int stuckCount = 0;
 
             using var turnCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            bool steerBox = MuxConsole.SteerInputDuringTurn;
+            bool steerBox = interactiveLead && MuxConsole.SteerInputDuringTurn;
             if (steerBox) MuxConsole.TuiSetTurnInput(true);
             // Esc cancels the turn; Ctrl+E expands the latest large tool result inline (mid-stream)
         // without cancelling - so the user can read full output while the agent keeps working.
@@ -3028,6 +3038,7 @@ public static class SingleAgentOrchestrator
                 {
                     string shellCmd = metaCmd[1..].Trim();
                     if (shellCmd.Length == 0) { MuxConsole.WriteMuted("Usage: !<command>"); }
+                    else if (!MuxConsole.InputIsLocal) { MuxConsole.WriteError(MuxConsole.ShellRefused); }
                     else
                     {
                         ShellCapture.Result r = await ShellCapture.RunAsync(

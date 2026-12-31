@@ -31,7 +31,19 @@ internal static partial class ExtensionGallery
 
     /// <summary>Copy the app if it is not there yet, and open it. An app the user kept or changed is never
     /// overwritten; an untouched copy is brought up to date first (see <see cref="Refresh"/>).</summary>
-    internal static async Task<ExtensionHub.AppResult> OpenAsync(string name, CancellationToken ct = default)
+    internal static async Task<ExtensionHub.AppResult> OpenAsync(string name, CancellationToken ct = default, bool byUser = true)
+    {
+        // Each opening starts the app anew: two at once would end each other's process. The second one finds it open.
+        if (!Ships(name)) return new(false, $"no ready-made app is named {name}");
+        var turn = Turns.GetOrAdd(name, _ => new SemaphoreSlim(1));
+        await turn.WaitAsync(ct);
+        try { return await OpenNowAsync(name, byUser, ct); }
+        finally { turn.Release(); }
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> Turns = new(StringComparer.Ordinal);
+
+    private static async Task<ExtensionHub.AppResult> OpenNowAsync(string name, bool byUser, CancellationToken ct)
     {
         if (List().FirstOrDefault(i => i.Name == name) is not { } item) return new(false, $"no ready-made app is named {name}");
         if (item.State == "on")
@@ -47,22 +59,42 @@ internal static partial class ExtensionGallery
             return new(true, "started again", "on");
         }
         if (ExtensionHub.Find(name) is { Kind: "extension" }) return new(false, $"{name} is installed but not running; turn it on in the extensions list");
-        Refresh(name);                                                 // also puts back a copy whose update was interrupted
-        var target = Target(name);
-        if (!File.Exists(Path.Combine(target, "extension.json")))
+        if (PutInPlace(name) is { } why) return new(false, why);
+        return await ExtensionHub.OpenAsync(name, byUser, ct: ct);
+    }
+
+    // Make sure the app's folder is there. One at a time, also between Mux processes: a second opener waits and finds it.
+    private static string? PutInPlace(string name)
+    {
+        lock (ExtensionHub.Gate)
         {
+            Refresh(name);                                             // also puts back a copy whose update was interrupted
+            var target = Target(name);
+            bool There() => File.Exists(Path.Combine(target, "extension.json"));
+            FileStream? alone = null;
+            for (int i = 0; i < 200 && !There() && (alone = Alone(name)) is null; i++) Thread.Sleep(50);
+            using var held = alone;
+            if (There())
+                // A folder with this name that Mux did not make and the user never opened is somebody else's program.
+                return ReadRecord(name) is null && !ExtensionHub.WasOpened(name) && Compare(name) is { Clean: false }
+                    ? $"{target} is not the {name} that comes with Mux. Move it away first, or open it from the list of mini apps if you trust it" : null;
             // Copied beside its place and then moved: a copy that stops halfway never looks like a finished app.
-            if (Directory.Exists(target)) return new(false, $"{target} exists but is not an app; move it away first");
+            if (Directory.Exists(target)) return $"{target} exists but is not an app; move it away first";
             try
             {
                 Build(name, Beside(name, "part"));
                 Directory.Move(Beside(name, "part"), target);
                 WriteRecord(name, Sources(name).ToDictionary(f => f.Key, f => Hash(f.Value)!));
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new(false, $"could not copy {name}: {ex.Message}"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"could not copy {name}: {ex.Message}"; }
+            return null;
         }
-        return await ExtensionHub.OpenAsync(name, byUser: true, ct: ct);
     }
+
+    /// <summary>For the agent's <c>app_open</c>: an app in the apps folder, a kept one, or a ready-made one by its name.</summary>
+    internal static Task<ExtensionHub.AppResult> OpenForAgentAsync(string name, CancellationToken ct) =>
+        ExtensionHub.Config().Extensions.Enabled && ExtensionHub.Find(name) is null && List().Any(i => i.Name == name)
+            ? OpenAsync(name, ct, byUser: false) : ExtensionHub.OpenAsync(name, byUser: false, ct: ct);
 }
 
 /// <summary><c>/apps</c>: list, open and close mini apps and the ready-made ones, in the terminal and anywhere else.</summary>
@@ -71,10 +103,12 @@ internal static class AppsCommand
     internal static bool Matches(string line) =>
         line.Equals("/apps", StringComparison.OrdinalIgnoreCase) || line.StartsWith("/apps ", StringComparison.OrdinalIgnoreCase);
 
+    internal const string Off = "Apps are off. /apps on turns them on, also for the default agent.";
+
     /// <summary>Open a ready-made, own or kept app because the user asked for it.</summary>
     internal static async Task<ExtensionHub.AppResult> OpenAsync(string name, CancellationToken ct = default)
     {
-        if (!ExtensionHub.Config().Extensions.Enabled) return new(false, "Extensions are off: /set extensions.enabled on, then /refresh");
+        if (!ExtensionHub.Config().Extensions.Enabled) return new(false, Off);
         bool gallery = ExtensionGallery.List().Any(i => i.Name == name) && ExtensionHub.Find(name) is null or { Kind: "app" };
         return gallery ? await ExtensionGallery.OpenAsync(name, ct) : await ExtensionHub.OpenAsync(name, byUser: true, ct: ct);
     }
@@ -90,7 +124,8 @@ internal static class AppsCommand
     internal static async Task RunAsync(string line, CancellationToken ct = default)
     {
         var args = line.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Skip(1).ToArray();
-        if (!ExtensionHub.Config().Extensions.Enabled) { MuxConsole.WriteWarning("Extensions are off: /set extensions.enabled on, then /refresh"); return; }
+        if (args is ["on"] or ["on", _]) { AppsSetup.Run(args.ElementAtOrDefault(1)); return; }
+        if (!ExtensionHub.Config().Extensions.Enabled) { MuxConsole.WriteWarning(Off); return; }
         if (args.Length > 1 && args[0] is "open" or "close" or "update") args = [args[0], Named(args[1..])];
         if (args is ["open", var open])
         {
@@ -110,7 +145,7 @@ internal static class AppsCommand
             if (r.Ok) MuxConsole.WriteInfo(r.Message); else MuxConsole.WriteWarning(r.Message);
             return;
         }
-        if (args.Length > 0) { MuxConsole.WriteInfo("Usage: /apps, /apps open <name>, /apps close <name>, /apps update <name>"); return; }
+        if (args.Length > 0) { MuxConsole.WriteInfo("Usage: /apps, /apps open <name>, /apps close <name>, /apps update <name>, /apps on [agent]"); return; }
         var shipped = ExtensionGallery.List();
         foreach (var i in shipped)
         {

@@ -29,6 +29,10 @@ public static class Setup
         _appConfig.McpServers ??= new Dictionary<string, McpServerConfig>(StringComparer.OrdinalIgnoreCase);
         _appConfig.LlmProviders ??= [];
         _appConfig.Filesystem ??= new FilesystemConfig();
+        // "serve": null and the like in the file mean the defaults; these are read without a check from the start on.
+        _appConfig.Serve ??= new ServeConfig();
+        _appConfig.Console ??= new ConsoleConfig();
+        _appConfig.Extensions ??= new Engine.Extensions.ExtensionsConfig();
 
         _appConfig.Filesystem.AllowedPaths ??= new List<string>();
     }
@@ -120,6 +124,8 @@ public static class Setup
         // New installs keep the input box up while the agent works and steer from it; configs that predate the
         // key (or never ran setup) stay on the "hide" default.
         _appConfig.Console.InputDuringTurn = "steer";
+        // The same for apps and themes: a new install can use them at once. An extension still needs its own trust.
+        _appConfig.Extensions.Enabled = true;
 
         if (!StepCheckDependencies()) return false;
 
