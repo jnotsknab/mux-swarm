@@ -268,9 +268,10 @@ addEventListener('paste', (e) => {
   e.preventDefault();
   void upload(cur(), files);
 });
-addEventListener('dragover', (e) => { if (hasFiles(e)) { if (!e.defaultPrevented) document.documentElement.classList.add('dropping'); e.preventDefault(); } });
-addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.documentElement.classList.remove('dropping'); });
-addEventListener('drop', (e) => {
+// On the document, so this runs before the window-wide guard that refuses drops nothing wants.
+document.addEventListener('dragover', (e) => { if (hasFiles(e)) { if (!e.defaultPrevented) document.documentElement.classList.add('dropping'); e.preventDefault(); } });
+document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.documentElement.classList.remove('dropping'); });
+document.addEventListener('drop', (e) => {
   document.documentElement.classList.remove('dropping');
   if (e.defaultPrevented || !e.dataTransfer?.files.length) return;
   e.preventDefault();

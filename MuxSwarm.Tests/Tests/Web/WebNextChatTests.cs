@@ -160,4 +160,16 @@ public sealed class WebNextChatTests(BrowserFixture browser) : IClassFixture<Bro
         await Expect(c.Page.Locator("[data-mux=log]")).ToContainTextAsync("disk nearly full");
         await Expect(c.Page.Locator("[data-mux=log]")).ToContainTextAsync("Loaded 3 agents");
     });
+
+    [BrowserFact]
+    public Task AFileDroppedOnTheConversation_IsAttached() => Run(async c =>
+    {
+        await c.Page.RouteAsync("**/api/upload*", route => route.FulfillAsync(new() { ContentType = "application/json",
+            Body = """{"filename":"uploads/note.txt","name":"note.txt"}""" }));
+        await c.Transcript.EvaluateAsync("""
+            el => { const data = new DataTransfer(); data.items.add(new File(['hi'], 'note.txt', { type: 'text/plain' }));
+              el.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true })); }
+            """);
+        await Expect(c.Page.Locator(".files-strip > span")).ToHaveTextAsync("note.txt");
+    });
 }
