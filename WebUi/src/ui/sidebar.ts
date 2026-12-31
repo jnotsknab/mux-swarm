@@ -3,6 +3,7 @@ import { html, signal, useLayoutEffect, useEffect, useRef, useState } from 'mux'
 import { Icon } from './icons.js';
 import { register } from './parts.js';
 import { viewing } from './chat.js';
+import { copy } from './fold.js';
 import { api } from '../api.js';
 import { loadHistory, type Session } from '../session.js';
 import { threads, maxThreads, current, sessions, agents, session, mapVersion, open, newThread, closeThread, renameThread, resume, send, pins, names, stored, toast } from '../app.js';
@@ -106,17 +107,18 @@ async function fetchTitle(x: any) {
 }
 const togglePin = (name: string) => { pins.value = pins.peek().includes(name) ? pins.peek().filter((p) => p !== name) : [...pins.peek(), name]; };
 
-const SessionRow = register('sidebar.session', function StockSession({ x, group }: any) {
+const SessionRow = register('sidebar.session', function StockSession({ x, group, snippet }: any) {
   useEffect(() => { fetchTitle(x); }, [x.name, titles.value]);
   const on = viewing.value?.name === x.name, editing = renaming.value === 's:' + x.name, pinned = pins.value.includes(x.name), d = new Date(x.mtime), title = titleOf(x);
   const at = group === 'Today' || group === 'Yesterday' ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   return html`<div class=${'ses' + (on ? ' on' : '')} data-row=${x.name} data-nav role="button" tabindex="0" aria-current=${on} aria-label=${`${title}, ${at}, ${x.turnCount} messages`}
-    onClick=${() => !editing && view(x)} onContextMenu=${(e: any) => openMenu(e, { saved: x.name })}
+    onClick=${() => !editing && view(x)} onDblClick=${(e: any) => { if (editing || e.target.closest('button, input')) return; viewing.value = null; resume(x.name); }} onContextMenu=${(e: any) => openMenu(e, { saved: x.name })}
     onKeyDown=${(e: any) => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); view(x); } if (e.key === 'F2') { e.preventDefault(); renaming.value = 's:' + x.name; } if (e.key === 'p') togglePin(x.name); }}>
     ${editing ? html`<${Rename} value=${title} label="Session name" done=${(v: string | null) => { renaming.value = null; if (v !== null) names.value = { ...names.peek(), [x.name]: v }; }}/>` : html`<span class="name" title=${title}>${title}</span>`}
     <time>${at}</time>
     <span class="acts"><button class=${pinned ? 'pinned' : ''} aria-label=${pinned ? 'Unpin' : 'Pin'} title=${pinned ? 'Unpin (P)' : 'Pin (P)'} onClick=${(e: any) => { e.stopPropagation(); togglePin(x.name); }}><${Icon} name="pin" size=${14}/></button>
-      <button aria-label="Actions" title="Actions" onClick=${(e: any) => openMenu(e, { saved: x.name })}>···</button></span></div>`;
+      <button aria-label="Actions" title="Actions" onClick=${(e: any) => openMenu(e, { saved: x.name })}>···</button></span>
+    ${snippet && html`<small class="snip">${snippet}</small>`}</div>`;
 });
 
 const Threads = register('sidebar.section:threads', function StockThreads() {
@@ -131,14 +133,24 @@ const Sessions = register('sidebar.section:sessions', function StockSessions() {
   // What is open above is not "previous": a conversation appears here once its thread moves on.
   mapVersion.value;
   const live = new Set(['', ...threads.value.map((t) => t.id)].map((id) => (session(id).info.value.session as string) || session(id).saved.value));
-  const hit = sessions.value.filter((x) => !live.has(x.name) && q.every((w) => (titleOf(x) + ' ' + x.name).toLowerCase().includes(w)));
+  // Titles answer at once; what was said is searched by serve, a moment after the typing stops.
+  const words = q.join(' '), [deep, setDeep] = useState<{ q: string; found: Record<string, string>; complete: boolean }>({ q: '', found: {}, complete: true });
+  useEffect(() => {
+    if (words.length < 2) return;
+    let live = true;
+    const t = setTimeout(() => api('/api/session-search?q=' + encodeURIComponent(words)).then((r) => { if (live) setDeep({ q: words, found: Object.fromEntries(r.items.map((i: any) => [i.name, i.snippet])), complete: r.complete }); }, () => {}), 250);
+    return () => { live = false; clearTimeout(t); };
+  }, [words]);
+  const text = deep.q === words && words.length >= 2 ? deep.found : {};
+  const hit = sessions.value.filter((x) => !live.has(x.name) && (x.name in text || q.every((w) => (titleOf(x) + ' ' + x.name).toLowerCase().includes(w))));
   const pinned = hit.filter((x) => pins.value.includes(x.name)), rest = hit.filter((x) => !pins.value.includes(x.name)), page = shown.value;
   const groups: [string, any[]][] = [];
   for (const x of rest.slice(0, page)) { const g = bucket(x.mtime); if (groups[groups.length - 1]?.[0] !== g) groups.push([g, []]); groups[groups.length - 1][1].push(x); }
   return html`<section class="prev" aria-label="Previous sessions"><h2>Previous sessions<small>${q.length ? `${hit.length} found` : hit.length}</small></h2>
     ${!hit.length && !q.length && html`<p class="empty">Nothing saved yet.</p>`}
-    ${pinned.length > 0 && html`<h3><${Icon} name="pin" size=${14}/> Pinned</h3>${pinned.map((x) => html`<${SessionRow} key=${x.name} x=${x} group="Pinned"/>`)}`}
-    ${groups.map(([g, list]) => html`<h3 key=${'h' + g}>${g}</h3>${list.map((x) => html`<${SessionRow} key=${x.name} x=${x} group=${g}/>`)}`)}
+    ${pinned.length > 0 && html`<h3><${Icon} name="pin" size=${14}/> Pinned</h3>${pinned.map((x) => html`<${SessionRow} key=${x.name} x=${x} group="Pinned" snippet=${text[x.name]}/>`)}`}
+    ${groups.map(([g, list]) => html`<h3 key=${'h' + g}>${g}</h3>${list.map((x) => html`<${SessionRow} key=${x.name} x=${x} group=${g} snippet=${text[x.name]}/>`)}`)}
+    ${q.length > 0 && deep.q === words && !deep.complete && html`<p class="empty">Older sessions were not all searched. Add a word to narrow it.</p>`}
     ${rest.length > page && html`<button class="btn quiet showmore" data-nav onClick=${() => { shown.value += 100; }}>Show ${Math.min(100, rest.length - page)} older</button>`}</section>`;
 });
 
@@ -156,7 +168,7 @@ export function RowMenu() {
   const t = m.thread !== undefined ? rows().find((r) => r.id === m.thread) : null;
   const x = m.saved ? sessions.value.find((s) => s.name === m.saved) : null;
   if (!t && !x) return null;
-  return html`<div class="rowmenu" role="menu" ref=${el} onKeyDown=${(e: any) => { if (e.key === 'Escape') { e.stopPropagation(); menu.value = null; } }} style=${`left:${Math.max(8, m.x - 200)}px;top:${Math.max(8, Math.min(m.y, innerHeight - 320))}px`}>
+  return html`<div class="rowmenu" role="menu" ref=${el} onKeyDown=${(e: any) => { if (e.key === 'Escape') { e.stopPropagation(); menu.value = null; } }} style=${`left:${Math.max(8, m.x - 200)}px;top:${Math.max(8, Math.min(m.y, innerHeight - 350))}px`}>
     ${t && html`<p><b>${t.name}</b>${[t.agent, t.model].filter(Boolean).join(' · ')} ${t.ctx ? ` · context ${t.ctx}%` : ''}</p>
       ${t.id && html`<button role="menuitem" onClick=${run(() => { renaming.value = 't:' + t.id; })}>Rename<kbd>F2</kbd></button>`}
       <button role="menuitem" disabled=${t.state !== 'working' && t.state !== 'waiting'} onClick=${run(() => t.s.stop())}>Stop the current turn<kbd>Esc</kbd></button>
@@ -165,6 +177,7 @@ export function RowMenu() {
     ${x && html`<p><b>${titleOf(x)}</b>${x.turnCount} messages</p>
       <button role="menuitem" onClick=${run(() => { viewing.value = null; resume(x.name); sidebarHooks.close(); })}>Resume here</button>
       <button role="menuitem" disabled=${threads.value.length >= maxThreads.value} onClick=${run(() => { viewing.value = null; resume(x.name, true); sidebarHooks.close(); })}>Resume in a new thread</button>
+      <button role="menuitem" onClick=${run(() => { void copy(x.name, 'Session ID copied.'); })}>Copy ID</button>
       <button role="menuitem" onClick=${run(() => togglePin(x.name))}>${pins.value.includes(x.name) ? 'Unpin' : 'Pin'}<kbd>P</kbd></button>
       <button role="menuitem" onClick=${run(() => { renaming.value = 's:' + x.name; })}>Rename<kbd>F2</kbd></button>
       <button role="menuitem" onClick=${run(() => { void saveSession('md', x.name, titleOf(x)); })}>Save as Markdown</button>

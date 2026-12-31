@@ -48,7 +48,7 @@ export function applyPrefs() {
     for (const key of ['fontMono', 'fontSans', 'fontSerif']) if (pref(key) !== defaults[key]) fetchFont(pref<string>(key), pref<Font[]>('customFonts') || []);
     const size = pref<number>('uiFontSize') / defaults.uiFontSize, sized = size !== 1;
     set('--ui-size', sized ? `${15 * size}px` : null); set('--small', sized ? `${13 * size}px` : null);
-    set('--prose-size', sized ? `${17 * size}px` : null); set('--code', sized ? `${12.5 * size}px` : null);
+    set('--prose-size', sized ? `${17 * size}px` : null); set('--code', sized ? `${13 * size}px` : null);
     set('--scale', String(size));
     set('--lh', String(pref<number>('uiLineHeight') / defaults.uiLineHeight));
     set('--space', String(pref<number>('uiSpacingScale')));
@@ -60,6 +60,8 @@ export function applyPrefs() {
     set('--mono', font('fontMono', '"JetBrains Mono", "Cascadia Code", monospace'));
     set('--serif', font('fontSerif', 'Newsreader, "Iowan Old Style", Georgia, serif'));
     set('--ui', font('fontSans', '"IBM Plex Sans", system-ui, sans-serif'));
+    // Some themes read replies in the interface font; a picked reading font still wins there.
+    set('--prose', font('fontSerif', 'Newsreader, "Iowan Old Style", Georgia, serif'));
     root.dataset.width = pref('readingWidth');
     root.dataset.flat = String(!!pref('noGlass'));
     root.dataset.times = String(!!pref('showTimestamps'));

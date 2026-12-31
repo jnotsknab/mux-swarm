@@ -295,3 +295,11 @@ singleAgent name, `Orchestrator`, each agent name). Saves the slot's model to Sw
 slot's effort are kept). When a session is running, the session switches to it live before its next turn
 (right away at an idle prompt, after the current turn otherwise; swarm modes from the next goal), keeping the
 session, and emits `{ "type": "model_changed", "agent", "model" }`. Response `{ slot, model, previous, live }`.
+
+## Changing access from the page
+
+- `POST /api/serve-access` with `{"editable": true|false, "configExposed": true|false}` (either or both) sets `serve.editable` / `serve.configExposed` at once and in Config.json. It answers 403 unless `serve.auth` is on (the request is then signed in) or the server listens on loopback only. A reverse proxy in front of a loopback server counts as loopback: turn on `serve.auth` there.
+
+## Searching saved sessions
+
+- `GET /api/session-search?q=words` returns `{items: [{name, snippet}], complete}`: sessions whose user and agent text holds every word. `complete` is false when the search stopped early (50 hits, 2000 sessions or 3 seconds).

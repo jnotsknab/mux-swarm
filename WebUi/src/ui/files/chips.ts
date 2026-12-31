@@ -11,6 +11,8 @@ import { lookup, fileUrl, download, copyText, size, canOpenNative, openNative, u
 // so only those inside inline code are tried.
 const ABS = /(?:file:\/\/\/?[^\s<>"'`]+|[A-Za-z]:[\\/][^\s<>"'`|?*]*?\.[A-Za-z0-9]{1,8}|\\\\[^\s<>"'`|?*\\]+\\[^\s<>"'`|?*]*?\.[A-Za-z0-9]{1,8}|(?<![^\s([])\/(?:[\w.@+-]+\/)+[\w.@+-]+\.[A-Za-z0-9]{1,8})(?=[\s)\],.;:!?'"]*(?:\s|$))/g;
 const REL = /^(?:\.\/)?[\w.@+-]+(?:\/[\w.@+-]+)+\.[A-Za-z0-9]{1,8}$/;
+/** A bare file name in inline code: tried as a file of the sandbox, a chip only if serve finds it. */
+const BARE = /^[\w@+-][\w.@+-]*\.(md|txt|py|js|ts|tsx|jsx|cs|json|ya?ml|toml|html|css|csv|tsv|log|sh|ps1|c|h|cpp|rs|go|java|sql|xml|ini|cfg|pdf|png|jpe?g|gif|svg|webp|mp3|mp4|zip)$/i;
 const trim = (p: string) => p.replace(/[.,;:]+$/, '');
 
 function useMeta(path: string): Meta | null {
@@ -57,7 +59,7 @@ export function pathText(text: string): any {
 }
 export function pathCode(code: string, plain: any): any {
   const t = code.trim();
-  if (!pref('fileChips') || !(REL.test(t) || [...t.matchAll(ABS)][0]?.[0] === t)) return plain;
+  if (!pref('fileChips') || !(REL.test(t) || BARE.test(t) || [...t.matchAll(ABS)][0]?.[0] === t)) return plain;
   return html`<${PathRef} key=${t} path=${t}>${plain}<//>`;
 }
 

@@ -233,7 +233,7 @@ function Welcome({ session }: { session: Session }) {
     <div class="row wrap">${!session.mode.value && html`<button type="button" class="btn" onClick=${() => run(session, '/agent')}>New session</button>`}
       ${last && html`<button type="button" class="btn" onClick=${() => resume(last.name)}>Resume last</button>`}</div>
     ${tip && html`<p class="tip">${tip}</p>`}
-    <p class="keys"><span><kbd>/</kbd> commands</span><span><kbd>@</kbd> files</span><span><kbd>↑</kbd> history</span><span><kbd>Esc</kbd> stop</span><span><kbd>Ctrl L</kbd> clear the screen</span></p></div>`;
+    <p class="keys"><span><kbd>/</kbd> commands</span><span><kbd>@</kbd> files</span><span><kbd>!</kbd> run a command yourself</span><span><kbd>↑</kbd> history</span><span><kbd>Esc</kbd> stop</span><span><kbd>Ctrl L</kbd> clear the screen</span></p></div>`;
 }
 
 /** A saved conversation: the end first, earlier parts on request. What is being read stays in place. */
@@ -249,9 +249,21 @@ function Past({ parts, asked }: { parts: any[]; asked: number }) {
 
 function Saved() {
   const v = viewing.value!;
+  // Esc leaves the saved session, like Back. A menu, dialog or field with text takes it first.
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => {
+      const at = e.target as any;
+      if (e.key !== 'Escape' || e.defaultPrevented || (at?.matches?.('input, textarea') && at.value) || document.querySelector(':popover-open, dialog[open], .rowmenu')) return;
+      e.preventDefault(); e.stopPropagation();
+      viewing.value = null;
+    };
+    addEventListener('keydown', esc, true);
+    return () => removeEventListener('keydown', esc, true);
+  }, []);
   return html`<div class="chat"><div class="thead saved"><span class="nm">${v.title}</span><small>Saved session</small><span class="grow"></span>
       <button class="btn main" onClick=${() => { viewing.value = null; void resume(v.name); }}>Resume here</button>
       ${threads.value.length < maxThreads.value && html`<button class="btn" onClick=${() => { viewing.value = null; void resume(v.name, true); }}>In a new thread</button>`}
+      <${CopyButton} text=${v.name} label="Copy session ID" what="Session ID copied."/>
       <button class="btn quiet" onClick=${() => { viewing.value = null; }}>Back</button></div>
     <div class="transcript" role="log"><div class="column">${!v.parts ? html`<p class="note info">Loading…</p>` : html`<${Past} parts=${v.parts} asked=${0}/>`}</div></div></div>`;
 }
