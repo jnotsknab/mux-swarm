@@ -11,6 +11,7 @@ import { Group, Single, ToolCard, secs } from './tools.js';
 import { cur, send, resume, threads, maxThreads, sessions, health } from '../app.js';
 import { setPref } from '../prefs.js';
 import { Thumbs, Sent, pathText } from './files/chips.js';
+import { remote, setRemote } from './graph/remote.js';
 
 /** The saved session being read (from the sidebar), or null. */
 export const viewing = signal<{ name: string; title: string; parts: any[] | null } | null>(null);
@@ -315,5 +316,6 @@ const Body = register('transcript', Transcript);
 export function Chat() {
   if (viewing.value) return html`<${Saved}/>`;
   const session = cur();
-  return html`<div class="chat" key=${session.id}><${Body} key=${session.id}/><div class="above"><${Above}/></div><${Composer} session=${session}/></div>`;
+  return html`<div class="chat" key=${session.id}><${Body} key=${session.id}/><div class="above">${!session.id && remote.value && session.conn.value !== 'open' && html`<div class="turn-on" data-mux="remote-off"><span class="grow"><b>${remote.value.label}</b> does not let this page in, or is not running.</span>
+      <button class="btn" onClick=${() => dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'graph' }))}>Sign in under Graph</button><button class="btn quiet" onClick=${() => { setRemote(null); session.connect(); }}>Back to this server</button></div>`}<${Above}/></div><${Composer} session=${session}/></div>`;
 }

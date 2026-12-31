@@ -127,4 +127,52 @@ public class WebNextAccessTests(BrowserFixture browser) : IClassFixture<BrowserF
         Assert.Equal(["""{"configExposed":true}"""], sent);
         Assert.Empty(errors);
     }
+
+    [BrowserFact]
+    public async Task ALinkedRuntimeWithSignIn_SaysSo_TakesItsOwnToken_AndGetsASessionStarted()
+    {
+        const string peer = "peer.invalid:6723", own = "own-server-token", secret = "peer-secret";
+        await using var serve = await WebNextServe.StartAsync();
+        await using var context = await browser.Browser.NewContextAsync();
+        context.SetDefaultTimeout(10_000);
+        await context.AddInitScriptAsync($"sessionStorage.setItem('mux.auth.token', '{own}'); localStorage.setItem('mux.nodeGraph.v1', JSON.stringify({{ nodes: [{{ id: 'p', label: 'Peer', url: '{peer}' }}], edges: [] }}))");
+        var page = await context.NewPageAsync();
+        var errors = new List<string>();
+        page.PageError += (_, e) => errors.Add(e);
+        var sockets = new List<string>();
+        var lines = new List<string>();
+        await page.RouteAsync($"http://{peer}/**", route => route.FulfillAsync(new() { Status = 401 }));
+        await page.RouteWebSocketAsync(url => url.Contains(peer), socket =>
+        {
+            sockets.Add(socket.Url);
+            if (!socket.Url.Contains("token=" + secret)) { _ = socket.CloseAsync(); return; }
+            socket.OnMessage(frame => lines.Add(frame.Text ?? ""));
+            socket.Send("{\"type\":\"replay_start\"}");
+            socket.Send("{\"type\":\"replay_end\"}");
+        });
+        await page.GotoAsync(serve.Url + "/?ui=next");
+        await Assertions.Expect(page.Locator("[data-mux=connection]")).ToHaveTextAsync("connected");
+        await page.EvaluateAsync("dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'graph' }))");
+
+        var node = page.Locator("[data-node=p]");
+        await Assertions.Expect(node).ToHaveAttributeAsync("aria-label", "Peer, needs sign-in");
+        await node.FocusAsync();
+        await node.PressAsync("Enter");
+        await page.GetByLabel("Access token of Peer").FillAsync(secret);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Sign in", Exact = true }).ClickAsync();
+        await Assertions.Expect(node).ToHaveAttributeAsync("aria-label", "Peer, online");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Chat with it here" }).ClickAsync();
+        var box = page.Locator("[data-mux=composer-input]");
+        await Assertions.Expect(box).ToBeVisibleAsync();
+        await box.FillAsync("hello there");
+        await Assertions.Expect(page.Locator(".composer .send")).ToBeEnabledAsync();
+        await box.PressAsync("Enter");
+        for (var i = 0; i < 100 && lines.Count < 2; i++) await page.WaitForTimeoutAsync(50);
+
+        Assert.Equal(["/agent", "hello there"], lines);
+        Assert.DoesNotContain(sockets, url => url.Contains(own));
+        Assert.Equal(secret, await page.EvaluateAsync<string>($"sessionStorage.getItem('muxui.peer.{peer}')"));
+        Assert.Null(await page.EvaluateAsync<string?>($"localStorage.getItem('muxui.peer.{peer}')"));
+        Assert.Empty(errors);
+    }
 }

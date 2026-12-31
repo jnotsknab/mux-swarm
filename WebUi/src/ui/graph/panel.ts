@@ -5,6 +5,7 @@ import { Icon } from '../icons.js';
 import { toast, session } from '../../app.js';
 import { graph, statuses, selected, nodeOf, addNode, updateNode, deleteNode, setMain, setActive, setView, addEdge, deleteEdge, peersOf, probe, probeAll, seed, httpUrl, wsScheme, normalizeUrl, NODE_W, NODE_H, type Node } from './store.js';
 import { remote, setRemote } from './remote.js';
+import { peerToken, peerKept, setPeerToken, peersChanged } from './peers.js';
 import { Bridge } from './bridge.js';
 import { running } from './flows.js';
 
@@ -111,7 +112,7 @@ function Canvas({ svg, onAdd }: { svg: any; onAdd: (at: { x: number; y: number }
       ${g.nodes.map((n) => html`<g key=${n.id} data-node=${n.id} transform=${`translate(${n.x},${n.y})`} tabindex="0" role="button" aria-label=${`${n.label}, ${statuses.value[n.id] || 'unknown'}`}
           class=${'g-node' + (selected.value === n.id ? ' selected' : '') + (g.mainId === n.id ? ' main' : '') + (g.activeId === n.id ? ' active' : '')}
           onKeyDown=${(e: any) => { const d = ({ ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] } as any)[e.key]; if (d && !e.altKey) { e.preventDefault(); updateNode(n.id, { x: n.x + d[0], y: n.y + d[1] }); } else if (e.key === 'Enter') selected.value = n.id; }}>
-        <rect width=${NODE_W} height=${NODE_H} rx="3"/><circle class=${'g-dot ' + (statuses.value[n.id] || '')} cx="11" cy="13" r="4"/>
+        <rect width=${NODE_W} height=${NODE_H} rx="3"/><circle class=${'g-dot ' + (statuses.value[n.id] || '').replace('needs sign-in', 'signin')} cx="11" cy="13" r="4"/>
         <text class="name" x="22" y="17">${cut(n.label, 17)}${g.mainId === n.id ? ' (main)' : ''}</text><text x="12" y="35">${cut(n.url || '—', 22)}</text>
         <text x="12" y="49">${n.kind}${g.activeId === n.id ? ' · active' : ''}</text><circle class="port" data-port=${n.id} cx=${NODE_W} cy=${NODE_H / 2} r="6"/></g>`)}
     </g></svg>`;
@@ -131,7 +132,11 @@ async function newTab(n: Node) {
   if (!w) return toast('Popup blocked. Allow popups to open the node in a new tab: ' + u);
   w.opener = null; w.location.replace(u.toString());
 }
-function chatHere(n: Node | null) {
+async function chatHere(n: Node | null) {
+  if (n && n.url !== location.host && await probe(n) !== 'online') {
+    selected.value = n.id;
+    return toast(statuses.peek()[n.id] === 'needs sign-in' ? `${n.label} needs sign-in: enter its access token first.` : `${n.label} cannot be reached.`);
+  }
   setRemote(n && n.url !== location.host ? { url: n.url, label: n.label, scheme: wsScheme(n) } : null);
   if (n) setActive(n.id);
   session('').connect();
@@ -153,6 +158,20 @@ function view(n: Node) {
   viewing.value = n.id;
 }
 
+/** Another runtime that asks for sign-in: its token, kept for this tab unless asked for longer. */
+function SignIn({ n }: { n: Node }) {
+  const [value, set] = useState(''), [keep, setKeep] = useState(peerKept(n.url));
+  peersChanged.value;
+  const state = statuses.value[n.id], held = !!peerToken(n.url);
+  if (n.url === location.host || (state !== 'needs sign-in' && !held)) return null;
+  const use = (e: any) => { e.preventDefault(); if (!value.trim()) return; setPeerToken(n.url, value.trim(), keep); set(''); statuses.value = { ...statuses.peek(), [n.id]: 'unknown' }; void probe(n); };
+  return html`<form class="g-signin" onSubmit=${use}>
+    ${state === 'needs sign-in' && html`<p class="set-hint" role="alert">${held ? 'It did not accept the token. Enter it again.' : 'It runs, but asks for sign-in. Enter its access token.'} The token is sent to ${n.url} only.</p>`}
+    ${state === 'needs sign-in' && html`<div class="row"><input class="field grow" type="password" autocomplete="off" aria-label=${'Access token of ' + n.label} placeholder="Access token" value=${value} onInput=${(e: any) => set(e.target.value)}/><button class="btn main">Sign in</button></div>
+      <label class="g-keep"><input type="checkbox" checked=${keep} onChange=${(e: any) => setKeep(e.target.checked)}/> Keep it in this browser (otherwise until the tab closes)</label>`}
+    ${held && html`<button type="button" class="btn quiet" onClick=${() => { setPeerToken(n.url, ''); void probe(n); }}>Forget its token</button>`}</form>`;
+}
+
 function NodeForm({ n }: { n: Node }) {
   const g = graph.value, peers = peersOf(n.id), links = g.edges.filter((e) => e.from === n.id || e.to === n.id);
   const free = g.nodes.filter((o) => o.id !== n.id && !peers.includes(o));
@@ -160,6 +179,7 @@ function NodeForm({ n }: { n: Node }) {
   return html`<section class="g-section"><h3>Selected node <small>${statuses.value[n.id] || 'not tested'}</small></h3>
     <input class="field" key=${'l' + n.id} aria-label="Label" placeholder="Label" value=${n.label} onChange=${(e: any) => updateNode(n.id, { label: e.target.value.trim() || n.label })}/>
     <input class="field" key=${'u' + n.id} aria-label="Address" placeholder="host:port" value=${n.url} onChange=${(e: any) => { updateNode(n.id, { url: normalizeUrl(e.target.value) }); probe(nodeOf(n.id)!); }}/>
+    <${SignIn} key=${'s' + n.id} n=${n}/>
     <div class="row wrap"><button class="btn main" title="This runtime's full page, inside the panel" onClick=${() => view(n)}>Open</button><button class="btn" onClick=${() => newTab(n)}>New tab</button>
       <button class="btn" onClick=${() => probe(n)}>Test connection</button>
       ${here ? html`<button class="btn" onClick=${() => chatHere(null)}>Stop chatting with it</button>` : n.url !== location.host && html`<button class="btn" title="The main chat of this window talks to this runtime" onClick=${() => chatHere(n)}>Chat with it here</button>`}</div>
@@ -209,7 +229,7 @@ export function GraphPanel() {
           ${n ? html`<${NodeForm} n=${n}/>` : html`<p class="muted">Select a node on the canvas, or choose Add.</p>`}
           ${n && html`<${Bridge} key=${n.id} from=${n}/>`}
           <section class="g-section"><h3>Nodes</h3>${g.nodes.map((o) => html`<button key=${o.id} class="g-item" aria-current=${o.id === selected.value} title=${o.url} onClick=${() => { selected.value = o.id; }}>
-            <span class=${'g-dot ' + (statuses.value[o.id] || '')}></span><span class="grow">${o.label}</span>${g.mainId === o.id && html`<small>main</small>`}${g.activeId === o.id && html`<small>active</small>`}</button>`)}
+            <span class=${'g-dot ' + (statuses.value[o.id] || '').replace('needs sign-in', 'signin')}></span><span class="grow">${o.label}</span>${g.mainId === o.id && html`<small>main</small>`}${g.activeId === o.id && html`<small>active</small>`}</button>`)}
             ${!g.nodes.length && html`<p class="muted">No nodes yet.</p>`}</section>
           <details class="g-section"><summary>Tips</summary><p class="muted">Drag nodes to move them. Drag from the port on the right edge to link two. Double-click empty space to add one. Scroll or pinch to zoom. Right-click a link to remove it.</p></details>
         </div>`}
