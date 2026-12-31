@@ -52,12 +52,12 @@ public static partial class ServeMode
             case "close":
                 ExtensionPanels.Close(ext, id, byUser: true);
                 break;
-            case "press" or "submit" or "select":
+            case "press" or "submit" or "select" or "key" or "click":   // the last two come from a canvas
                 if (key is null) { await WriteJson(context, 400, new { error = "'key' is required" }); return; }
                 ExtensionPanels.SendEvent(ext, id, key, type, value is { Length: > 4000 } ? value[..4000] : value);
                 break;
             default:
-                await WriteJson(context, 400, new { error = "'type' must be press, submit, select or close" });
+                await WriteJson(context, 400, new { error = "'type' must be press, submit, select, key, click or close" });
                 return;
         }
         await WriteJson(context, 200, new { ok = true });

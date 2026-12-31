@@ -2131,16 +2131,30 @@ page's full authority, so it loads only for an extension in `extensions.trusted`
 - Live reload: a change under the assets folder gives a new `rev` and a `ui_apps_changed` event on `/ws`; a change outside it also
   restarts the process. A broken edit keeps the last good version. Errors go to `errors.log` in the extension folder.
 - Page to process: `POST /api/ext/<name>/call` `{ method, params }`, or WebSocket `/api/ext/<name>/ws` for high rates and binary
-  frames (`[uint32 LE header length][header JSON][bytes]`, max 8 MB). The process receives `app/call`.
-- Process to pages: request or notification `app/emit` `{ event, data?, base64? }`; pages receive `ext_event`.
+  frames (`[uint32 LE header length][header JSON][bytes]`, max 8 MB). The process receives `app/call`. In a component:
+  `host.call(method, params, { timeoutMs })` (default 30 s) and `host.connect((event, data, bytes) => ...)`.
+- Process to pages: request or notification `app/emit` `{ event, data?, base64?, socket? }`; pages receive `ext_event`. With
+  `socket: true` (pictures, high rates) only the extension's own WebSocket receives it.
+- Files: `initialize` names a `dataDir` (`Extensions/.data/<name>`) for every extension with `web.api`. Writing there never reloads the
+  extension, and the files outlive Keep, Delete and updates. Pages read them at `host.dataUrl(path)`.
+- Local web programs: `frame/open` `{ upstream, headers? }` shows a program that listens on `http://127.0.0.1:<port>` inside a panel. It gets
+  its own port next to serve's (serve port + 10 to 17, same bind address) and answers `{ port, ticket }` for `host.frameUrl({ port, ticket }, path)`.
+  Only pages that got the ticket can load it; the program sees neither the ticket nor serve's token. `headers` are added to each request.
+- Threads: an extension with components and without `intercepts` or `events` runs once, in the main serve process. Tool calls and commands
+  of a thread are forwarded to it, so every thread and the page work on the same data.
 - Layout: process requests `layout/get` and `layout/apply` `{ ops }` (also `POST /api/layout` and the `ui_layout` tool). Ops: `open`,
   `close`, `focus`, `float`, `max`, `move`, `swap`, `resize`, `dock`, `toggleDock`, `dockSize`, `workspace`, `send`, `arrange`, `apply`.
 
 **Mini apps** are extensions in `<sandbox>/apps/<name>/`. A folder on disk does nothing until it is opened (`app_open` tool, or
 `POST /api/apps/<name>/open`). No approval is asked unless a sandbox backend or an intercepting extension is configured; then the user
 turns each new app on in the web UI. `POST /api/apps` creates one from a template (`blank`, `checklist`, `timer`), `.../keep` moves it
-to `Extensions/` and trusts it, `DELETE /api/apps/<name>` moves it to `apps/.trash`. Agents get `app_open` and `ui_layout` by listing
-`Apps` in `mcpServers`; the bundled `mini-apps` skill is their guide.
+to `Extensions/` and trusts it, `DELETE /api/apps/<name>` moves it to `apps/.trash`. Agents get `app_open`, `app_tool` and `ui_layout` by
+listing `Apps` in `mcpServers`; the bundled `mini-apps` skill is their guide. `app_tool` uses a tool of any open app, also of one opened
+after the session began.
+
+**Ready-made apps** ship in `Runtime/gallery` and are only files until opened, from the Extensions panel, with `/apps open <name>`, or
+`POST /api/gallery/<name>/open` (`GET /api/gallery` lists them). Opening copies the app into `<sandbox>/apps/<name>`; from then on it is an
+ordinary mini app. A copy that exists is never overwritten. `/apps` lists what is there, `/apps close <name>` closes one.
 
 ### Extension processes
 
@@ -2174,7 +2188,7 @@ Extensions not listed apply to every agent; `/extensions` shows the scope.
 Mux and the process exchange newline-delimited JSON-RPC 2.0 over stdin/stdout:
 
 - First message: notification `initialize` with `{ protocolVersion: 1, muxVersion, name, dir, dataDir }`
-  (`dir` = the extension folder as the process sees it; `dataDir` = its writable folder when sandboxed, else absent).
+  (`dir` = the extension folder as the process sees it; `dataDir` = its writable folder: always for an extension with `web.api`, otherwise only when sandboxed).
 - Each subscribed event: notification `event` whose params are the hook payload (`event`, `timestamp`,
   plus `agent`, `tool`, `args`, `text`, `summary`, `goalId` as set). The event names and the fields each
   one carries are listed in the table under ## Event Hooks.
@@ -2247,7 +2261,9 @@ or a JSON-RPC `error`). Requests are answered while a command, tool or event is 
 | `ui/close` | `{ id }` | `{ closed }`: closes panel `id` |
 | `prompt/submit` | `{ text }` | `{ queued: true }`: sent to the agent as the next user turn |
 | `command/run` | `{ line }` | `{ queued: true }`: runs a slash command as if typed |
-| `app/emit` | `{ event, data?, base64? }` | `{}`: pushes an event to every open web page (also valid as a notification) |
+| `app/emit` | `{ event, data?, base64?, socket? }` | `{}`: pushes an event to every open web page, or only to the extension's own sockets (also valid as a notification) |
+| `frame/open` | `{ upstream, headers? }` | `{ port, ticket }`: shows a local web program in a panel (serve only) |
+| `frame/close` | none | `{}` |
 | `layout/get` | none | `{ layout, panels }`: what the web UI last saved |
 | `layout/apply` | `{ ops }` | `{}`: opens, moves or arranges web UI panels |
 | `status/set` | `{ key, text? }` | `{ changed }`: keyed status text in the footer (chip `<name>.<key>`; empty text removes it). Same as the `footer/set` notification, with an answer |
