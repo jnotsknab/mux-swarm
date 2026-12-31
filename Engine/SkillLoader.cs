@@ -196,7 +196,8 @@ public static class SkillLoader
         }
         heading = heading.Trim('#', ' ').Replace("`", "");
         if (heading.Length == 0) return null;
-        int at = heads.FindIndex(h => h.Title.StartsWith(heading, StringComparison.OrdinalIgnoreCase));
+        int at = heads.FindIndex(h => h.Title.Equals(heading, StringComparison.OrdinalIgnoreCase));
+        if (at < 0) at = heads.FindIndex(h => h.Title.StartsWith(heading, StringComparison.OrdinalIgnoreCase));
         if (at < 0) at = heads.FindIndex(h => h.Title.Contains(heading, StringComparison.OrdinalIgnoreCase));
         if (at < 0) return null;
         int next = heads.FindIndex(at + 1, h => h.Level <= heads[at].Level);

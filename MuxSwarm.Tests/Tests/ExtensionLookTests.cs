@@ -177,6 +177,7 @@ public sealed class ExtensionLookTests : IDisposable
         Assert.Equal("## One `a`\nx\n```\n# not a heading\n```\n### Sub\ny", SkillLoader.DocsSection(text, "one a"));
         Assert.Equal("### Sub\ny", SkillLoader.DocsSection(text, "## sub"));
         Assert.Equal("## Two\nz", SkillLoader.DocsSection(text, "wo"));
+        Assert.Equal("## Web\nb", SkillLoader.DocsSection("### Web parts\na\n## Web\nb", "web"));   // the exact name before a longer one
         Assert.Null(SkillLoader.DocsSection(text, "not a heading"));
         Assert.Null(SkillLoader.DocsSection(text, " # "));
     }

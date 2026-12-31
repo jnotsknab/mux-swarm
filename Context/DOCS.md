@@ -1591,8 +1591,12 @@ writes the file with every action and its defaults (never overwrites). `/shortcu
 Opt-in. With nothing opened the screen is the normal one; closing the last extra tile returns to it. Needs the
 frame renderer (`console.renderEngine = "frame"`, the default).
 
-- `/tiles open <panel> [left|right|top|bottom|tab|float]` with panel `chat`, `sessions`, `log`, `file <path>` or `<extension>/<id>`.
-  A path may be relative to the working folder or the sandbox.
+- `/tiles` opens a list of everything that can be a tile, grouped, with its state. Type to filter; Enter opens; Left, Right, Shift+Up and Shift+Down choose the
+  side, Tab makes it a tab, Ctrl+F floats it. Esc changes nothing.
+- `/tiles vault`, `/tiles open vault left`, `/tiles open file <path>`: names, titles and commands in any case, also their beginning. Several matches open the list; a
+  typing mistake suggests the nearest name. Tab completes commands, names, sides and saved layouts. A file path may be relative to the working folder or the sandbox.
+- An app that is not running is started, with the rules of `/apps open`; the tile says so, or why it did not start (Enter tries again). An extension that is not trusted
+  is never started: allow it in `/extensions` first. An app without a terminal view names the web page.
 - **Changing a file by hand**: `/tiles edit <path>` (or Enter on a focused file tile). Ctrl+S or F2 saves, Ctrl+R reads the file
   again, Esc leaves. Only sandbox files can be saved, never the config folder, as with the web file API. A file that changed on
   disk is not overwritten without a second save, and that save first puts the version on disk into `Drafts/`. Unsaved text is also kept in `Drafts/` next to `Configs/`, so closing the tile
@@ -1600,8 +1604,11 @@ frame renderer (`console.renderEngine = "frame"`, the default).
 - `close`, `focus`, `move`, `resize`, `float`, `max`, `dock <panel> <left|right|bottom>`, `dock <side>` (show or hide),
   `arrange <dwindle|master|columns|grid>`, `workspace <1-4>`, `workspace send <1-4> [panel]`, `save|load <name>`
   (`Layouts/<name>.json` next to `Configs/`), `reset`, `help`.
-- Mouse: drag a title to move a tile, a border or bottom corner to resize; the title buttons float, maximize, close.
-- Keys: F6 cycles tiles and Esc returns to the input box. The `tiles.*` actions have no default keys; bind them in `/keybinds`.
+- Keys while tiles are open: F6 and Shift+F6 next and previous tile, Esc back to the input box, F7 arrange (arrows choose, Shift+arrows move, Ctrl+arrows size, g arrange,
+  f float, z full, x close, 1-4 workspace, Esc ends), F8 full size, F9 close, F1 all keys. A key bound to something else in `/keybinds` keeps that meaning.
+- Mouse: drag a title to move a tile, a border or bottom corner to resize; the title buttons float, enlarge, close. Tiles that would be too small become tabs of one box.
+- `/tiles help` is the short help, `/tiles help all` every command.
+- An extension gets a tile when it has a command whose reply (or `ui/open`) opens a panel. The list shows the manifest's `description` and the component's `title`.
 - The sessions list opens in the left dock: Up/Down and Enter, or double-click, resumes a session at the input prompt.
 
 ## TUI color themes - `/theme` + setup step
@@ -2585,7 +2592,7 @@ A sidebar with threads and saved sessions, a workspace of panels, and a message 
   to 4 send the panel there; Alt+F fills the workspace, Alt+V floats, Alt+Q closes, Ctrl+B shows or hides the sidebar. The Layout menu has templates, saves
   your own and resets everything. A phone shows one panel at a time. The terminal has the same tiles (see Tiles and sidebars).
 - **Settings:** looks, text, conversation, tool calls, message box, editor, voice, automation, sessions, server and updates; with search, Export and Import. They belong
-  to this browser. Editing files or configuration from the page is turned on under Server and updates.
+  to this browser. "Ready" in the footer and the "Session saved" line are off at first (Tool calls and status lines). Editing files or configuration from the page is turned on under Server and updates.
 - **Extensions:** what is installed, mini apps, ready-made apps, and the source of each, edited while it runs.
 
 ### Look
