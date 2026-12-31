@@ -703,5 +703,5 @@ pre.raw { margin: 0; max-width: 100%; overflow: auto; white-space: pre-wrap; ove
 }
 .listing section + section { margin-top: 12px; } .listing h4 { margin: 0 0 3px; font-size: var(--ui-size); } .listing dl { display: grid; grid-template-columns: minmax(90px, max-content) minmax(0, 1fr); gap: 0 16px; margin: 0; } .listing :is(dt, dd) { margin: 0; padding: 4px 0; border-bottom: 1px solid var(--border); } .listing dt { font: 500 var(--code)/1.6 var(--mono); overflow-wrap: anywhere; }
 @container (max-width: 520px) { .listing dl { grid-template-columns: minmax(0, 1fr); } .listing dt { border-bottom: 0; padding-bottom: 0; } }
-@media (max-width: 600px), (pointer: coarse) { .fchip-act, .filechip:hover .fchip-act { min-width: 24px; min-height: 24px; } .fold-box { width: 40px; height: 24px; top: -14px; } .turn-end .act { min-width: 28px; flex: none; } .diff button { min-width: 24px; min-height: 24px; } }
+@media (max-width: 600px), (pointer: coarse) { .fchip-act, .filechip:hover .fchip-act { min-width: 24px; min-height: 24px; } .fold-box { width: 40px; height: 24px; top: -14px; } .turn-end .act { min-width: 28px; flex: none; } }
 .p-group { padding: 8px 10px 2px; font-size: var(--small); color: var(--muted); font-weight: 600; }
