@@ -6,7 +6,9 @@ import { register } from './parts.js';
 import { Composer, submit } from './composer.js';
 import { targetOf, type Session, type Item } from '../session.js';
 import { Above, Mount, toolCard } from './ext.js';
-import { cur, send, resume, threads, maxThreads } from '../app.js';
+import { cur, send, resume, threads, maxThreads, toast } from '../app.js';
+import { pref } from '../prefs.js';
+import { openSettings } from './settings.js';
 
 /** The saved session being read (from the sidebar), or null. */
 export const viewing = signal<{ name: string; title: string; parts: any[] | null } | null>(null);
@@ -17,6 +19,16 @@ const Fold = ({ open, children }: any) => html`<div class="fold" data-open=${ope
 const isDiff = (t: string) => /^@@ |\n@@ /.test(t) || /(^|\n)--- .*\n\+\+\+ /.test(t) || /(^|\n)\s*\d* ?[+-] .*\n\s*\d* ?[+-] /.test(t) && /(^|\n)(diff|Index:|Edited|Updated|Applied)/i.test(t);
 const Diff = ({ text }: { text: string }) => html`<div class="diff">${text.trimEnd().split('\n').slice(0, 600).map((l) =>
   html`<span class=${/^\+(?!\+\+)/.test(l) ? 'add' : /^-(?!--)/.test(l) ? 'del' : l.startsWith('@@') ? 'hunk' : ''}>${l || ' '}</span>`)}</div>`;
+
+/** A long block shows a few lines until asked for, when "Fold long blocks" is on. */
+function Clamp({ size, skip, children }: any) {
+  const [pick, set] = useState<boolean | null>(null);
+  const long = !skip && pref('collapseCardsByDefault') && size > pref<number>('collapseThreshold');
+  if (!long) return children;
+  const open = pick ?? false;
+  return html`<div class="clamp" data-open=${open}><div>${children}</div><button type="button" class="link" aria-expanded=${open} onClick=${() => set(!open)}>${open ? 'Show less' : 'Show all'}</button></div>`;
+}
+const diffOf = (tool: string, args: any, r: any): string | null => (r && !r.error ? (isDiff(r.text) ? r.text : editDiff(tool, args)) : null);
 
 /** What an edit changed, from the call's own arguments, when the result carries no diff. */
 function editDiff(tool: string, a: any): string | null {
@@ -31,12 +43,12 @@ const short = (tool: string) => tool.replace(/^[A-Z][A-Za-z0-9-]*_(?=[a-z])/, ''
 const Tool = register('tool.card', function StockTool({ tool, args, result, sub }: any) {
   const [open, set] = useState(false), r = result;
   const text: string = r ? r.text : '';
-  const diff = r && !r.error ? (isDiff(text) ? text : editDiff(tool, args)) : null;
+  const diff = diffOf(tool, args, r);
   const hasCode = typeof args.code === 'string';
   return html`<div class=${'tool' + (sub ? ' sub' : '')} data-mux="tool"><button class="tool-row" aria-expanded=${open} title=${tool} onClick=${() => set(!open)}>
       <span class=${'mark ' + (!r ? 'run' : r.error ? 'bad' : 'ok')} role="img" aria-label=${!r ? 'running' : r.error ? 'failed' : 'done'}></span><b>${short(tool)}</b><span class="target">${targetOf(args)}</span>
-      <small>${sub ? sub + ' · ' : ''}${!r ? 'running' : r.error ? 'failed' : secs(r.ms)}</small><${Icon} name="chevron" size=${14}/></button>
-    ${diff && html`<${Diff} text=${diff}/>`}
+      <small>${sub && pref('showAgentBadge') ? sub + ' · ' : ''}${!r ? 'running' : r.error ? 'failed' : secs(r.ms)}</small><${Icon} name="chevron" size=${14}/></button>
+    ${diff && html`<${Clamp} size=${diff.length}><${Diff} text=${diff}/><//>`}
     <${Fold} open=${open}>${open && Object.keys(args).length > 0 && html`<pre class="args">${hasCode ? args.code : JSON.stringify(args, null, 2)}</pre>`}
       ${open && r && html`<pre class=${'out' + (r.error ? ' bad' : '')}>${text.length > 20000 ? text.slice(0, 20000) + '\n... ' + (text.length - 20000) + ' more characters' : text}</pre>`}<//></div>`;
 });
@@ -47,7 +59,9 @@ function ToolCard(props: any) {
   return e ? html`<${Mount} entry=${e} props=${{ ...props, state: !props.result ? 'running' : props.result.error ? 'failed' : 'done', Stock: stock.current }} fallback=${html`<${Tool} ...${props}/>`}/>` : html`<${Tool} ...${props}/>`;
 }
 const Reasoning = register('message.reasoning', function StockReasoning({ it }: { it: Item }) {
-  const [pick, set] = useState<boolean | null>(null), done = it.done.value, open = pick ?? !done;
+  const [pick, set] = useState<boolean | null>(null), done = it.done.value, mode = pref<string>('showReasoning');
+  // "Show" keeps it open until it is long; "Folded" starts closed.
+  const open = pick ?? (mode === 'show' && (!done || it.text.value.length <= pref<number>('reasoningCollapseAt')));
   return html`<div class="reasoning" data-mux="thinking"><button class="tool-row" aria-expanded=${open} onClick=${() => set(!open)}><b>${done ? 'Reasoning' : 'Thinking'}</b><${Icon} name="chevron" size=${14}/></button>
     <${Fold} open=${open}><p>${open ? it.text.value : ''}</p><//></div>`;
 });
@@ -96,14 +110,82 @@ const UserMessage = register('message.user', function StockUser({ it }: { it: It
   return html`<div class="user" data-mux="msg-user"><p class=${long && !all ? 'cut' : ''}>${it.text}</p>
     ${long && html`<button class="link" onClick=${() => set(!all)}>${all ? 'Show less' : 'Show all'}</button>`}${it.steer && html`<span class="steer">sent while the agent was working</span>`}</div>`;
 });
-const AgentMessage = register('message.agent', ({ it }: { it: Item }) => html`<div class=${it.done.value ? '' : 'streaming'} data-mux="msg-agent"><${Markdown} text=${it.text.value}/></div>`);
+const AgentMessage = register('message.agent', ({ it, last }: { it: Item; last?: boolean }) => html`<div class=${it.done.value ? '' : 'streaming'} data-mux="msg-agent"><${Clamp} size=${it.text.value.length} skip=${last || !it.done.value}><${Markdown} text=${it.text.value}/><//></div>`);
 const time = (d: Date) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
-function View({ it, session, lead }: { it: any; session?: Session; lead?: string }) {
+const delegated = (it: any, lead?: string) => !!(it.agent && lead && it.agent !== lead && (it.kind === 'tool' || it.kind === 'text' || it.kind === 'reasoning'));
+/** What the settings leave on screen. Errors and the answer to a command the user sent always show. */
+function shown_(it: any, lead?: string): boolean {
+  if (delegated(it, lead) && pref('hideSubRoster')) return false;
+  switch (it.kind) {
+    case 'tool': return !pref('hideToolCalls');
+    case 'reasoning': return pref('showReasoning') !== 'hide';
+    case 'delegation': return !pref('hideSubRoster') && !pref('hideAllPills');
+    case 'hint': return !pref('hideCapabilityHints') && !pref('hideAllPills');
+    case 'tokens': return !!pref('showTokens') && !pref('hideAllPills');
+    case 'saved': return !!pref('showSavedBanner') && !pref('hideAllPills');
+    case 'note': {
+      if (it.level === 'error' || it.reply || !it.cat) return true;
+      if (pref('hideAllPills')) return false;
+      if (it.cat === 'important') return true;
+      if (it.cat === 'warn' || it.cat === 'debug') return !!pref('showDebugLines');
+      if (it.cat === 'compact') return !pref('hideCompactingPills');
+      if (it.cat === 'done') return !pref('hideTaskCompletePills');
+      if (it.cat === 'task') return !pref('hideTaskStatusPills') && !pref('hideStatusUpdates');
+      return !pref('hideStatusUpdates');
+    }
+  }
+  return true;
+}
+
+const amount = (s: string) => { const n = +s.replace(/\D/g, ''); return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + 'k' : String(n); };
+function Saved_({ path }: { path: string }) {
+  const mode = pref<string>('pathMode');
+  const text = mode === 'compact' ? path.split(/[\\/]/).slice(-3).join('/') : mode === 'redacted' ? path.replace(/^([A-Za-z]:\\Users\\|\/(?:home|Users)\/)[^\\/]+/, '$1••••') : path;
+  return html`<p class="note saved"><span>Session saved</span> <code title=${mode === 'full' ? path : undefined}>${text}</code>
+    <button type="button" class="link" onClick=${() => navigator.clipboard?.writeText(path).then(() => toast('Path copied.'), () => toast('Copy failed.'))}>Copy path</button></p>`;
+}
+function Hint({ agent, session }: { agent: string; session?: Session }) {
+  const [gone, set] = useState(false);
+  if (gone) return null;
+  const on = (cmd: string) => { if (session) send(cmd, session); set(true); };
+  return html`<p class="hint"><span><b>${agent}</b> can delegate to sub-agents. Delegation is off.</span>
+    <button type="button" class="btn" onClick=${() => on('/sub')}>Turn on</button><button type="button" class="btn" onClick=${() => on('/psub')}>In parallel</button>
+    <button type="button" class="btn quiet" onClick=${() => set(true)}>Dismiss</button><button type="button" class="link" onClick=${() => openSettings('activity')}>Never show</button></p>`;
+}
+/** Calls that follow each other, as one line. */
+function Group({ run, lead }: { run: any[]; lead?: string }) {
+  const [pick, set] = useState<boolean | null>(null);
+  const sub = delegated(run[0], lead), last = run[run.length - 1];
+  const open = pick ?? (sub ? !pref('rosterCollapsed') : !(pref('toolGroupAutoCollapse') && run.length >= pref<number>('toolGroupCollapseAt')));
+  const running = run.some((i) => !i.result.value), failed = run.filter((i) => i.result.value?.error).length;
+  return html`<div class="tgroup" data-mux="tool-group"><button type="button" class="tool-row" aria-expanded=${open} onClick=${() => set(!open)}>
+      <span class=${'mark ' + (running ? 'run' : failed ? 'bad' : 'ok')}></span><b>${sub ? (pref('showAgentBadge') ? run[0].agent : 'Sub-agent') + ': ' : ''}${run.length} tool calls</b><span class="target">${open ? '' : short(last.tool) + ' ' + targetOf(last.args)}</span>
+      <small>${failed ? failed + ' failed' : running ? 'running' : ''}</small><${Icon} name="chevron" size=${14}/></button>
+    <${Fold} open=${open}>${open && run.map((i) => html`<${ToolCard} key=${i.key} tool=${i.tool} args=${i.args} result=${i.result.value} sub=${delegated(i, lead) ? i.agent : ''}/>`)}<//></div>`;
+}
+/** The visible items, with runs of tool calls (without a change to show) gathered into groups. */
+function arrange(items: any[], lead?: string): any[] {
+  const out: any[] = [], visible = items.filter((it) => shown_(it, lead));
+  const plainCall = (it: any) => it.kind === 'tool' && it.tool !== 'ask_user' && !diffOf(it.tool, it.args, it.result.value);
+  for (let i = 0; i < visible.length; i++) {
+    const it = visible[i];
+    let j = i + 1;
+    if (plainCall(it) && (delegated(it, lead) || pref('toolGrouping'))) while (j < visible.length && plainCall(visible[j]) && visible[j].agent === it.agent) j++;
+    if (j - i > 1) { out.push({ kind: 'group', key: it.key, fresh: it.fresh, run: visible.slice(i, j) }); i = j - 1; } else out.push(it);
+  }
+  return out;
+}
+
+function View({ it, session, lead, last }: { it: any; session?: Session; lead?: string; last?: boolean }) {
   switch (it.kind) {
     case 'user': return html`<${UserMessage} it=${it}/>`;
     case 'turn': return html`<div class="dateline"><b>${it.agent}</b><time>${time(it.at)}</time></div>`;
-    case 'text': return html`<${AgentMessage} it=${it}/>`;
+    case 'text': return html`<${AgentMessage} it=${it} last=${last}/>`;
+    case 'group': return html`<${Group} run=${it.run} lead=${lead}/>`;
+    case 'tokens': return html`<p class="note tokens" title=${`Session tokens ${it.total}${it.cached ? ', cached ' + it.cached : ''}`}>${[it.ms >= 1000 && 'worked ' + Math.round(it.ms / 1000) + 's', amount(it.total) + ' tokens', it.cached && amount(it.cached) !== '0' && amount(it.cached) + ' cached'].filter(Boolean).join(' · ')}</p>`;
+    case 'saved': return html`<${Saved_} path=${it.path}/>`;
+    case 'hint': return html`<${Hint} agent=${it.agent} session=${session}/>`;
     case 'reasoning': return html`<${Reasoning} it=${it}/>`;
     // The question card says it all; only a failed ask is worth a row. A saved session has no card, so it keeps the row.
     case 'tool': if (it.tool === 'ask_user' && it.at && !it.result.value?.error) return null; return html`<${ToolCard} tool=${it.tool} args=${it.args} result=${it.result.value} sub=${it.agent && lead && it.agent !== lead ? it.agent : ''}/>`;
@@ -117,12 +199,12 @@ function View({ it, session, lead }: { it: any; session?: Session; lead?: string
     case 'history': {
       const parts = it.parts.value;
       if (!parts) return html`<p class="note info">Loading the saved conversation…</p>`;
-      return html`<div>${parts.map((p: any) => html`<div class="item" key=${p.key}><${View} it=${p}/></div>`)}<p class="divider"><span>Resumed here</span></p></div>`;
+      return html`<div>${arrange(parts).map((p: any) => html`<div class="item" key=${p.key}><${View} it=${p}/></div>`)}<p class="divider"><span>Resumed here</span></p></div>`;
     }
   }
   return null;
 }
-const Row = ({ it, session, lead }: any) => html`<div class=${'item' + (it.fresh ? ' fresh' : '')}><${View} it=${it} session=${session} lead=${lead}/></div>`;
+const Row = ({ it, session, lead, last }: any) => html`<div class=${'item' + (it.fresh ? ' fresh' : '')}><${View} it=${it} session=${session} lead=${lead} last=${last}/></div>`;
 
 const STARTERS = [['What is in this workspace?', 'The agent reads the folder and tells you'],
   ['Write a small script, run it, and show me the output', 'Tool calls, a file, a result'], ['Summarize every file here in one table', 'Reading, then a formatted answer']];
@@ -138,7 +220,7 @@ function Saved() {
       <button class="btn main" onClick=${() => { viewing.value = null; resume(v.name); }}>Resume here</button>
       ${threads.value.length < maxThreads.value && html`<button class="btn" onClick=${() => { viewing.value = null; resume(v.name, true); }}>In a new thread</button>`}
       <button class="btn quiet" onClick=${() => { viewing.value = null; }}>Back</button></div>
-    <div class="transcript" role="log"><div class="column">${!v.parts ? html`<p class="note info">Loading…</p>` : v.parts.map((p: any) => html`<div class="item" key=${p.key}><${View} it=${p}/></div>`)}</div></div></div>`;
+    <div class="transcript" role="log"><div class="column">${!v.parts ? html`<p class="note info">Loading…</p>` : arrange(v.parts).map((p: any) => html`<div class="item" key=${p.key}><${View} it=${p}/></div>`)}</div></div></div>`;
 }
 
 const PAGE = 150;
@@ -163,12 +245,14 @@ function Transcript() {
   const items = session.items.value, n = items.length;
   useLayoutEffect(() => { if (items[n - 1]?.kind === 'user') { stick.current = true; box.current.scrollTop = box.current.scrollHeight; setAway(false); } }, [n]);
   // The engine's start-up notices are not a conversation: until one starts, show the welcome.
-  const fresh = !items.some((i) => i.kind !== 'note' || (i.level !== 'info' && i.level !== 'success'));
+  const fresh = !items.some((i) => !['note', 'hint', 'saved', 'tokens'].includes(i.kind) || i.level === 'error' || i.level === 'warning');
   const from = Math.max(0, n - shown), lead = session.info.value.agent || session.agent.value;
+  let newest = 0;
+  for (let i = n - 1; i >= 0 && !newest; i--) if (items[i].kind === 'text') newest = items[i].key;
   return html`<div class="transcript" ref=${box} onScroll=${scroll} role="log" aria-label="Conversation" data-mux="transcript"><div class="column" ref=${col}>
       ${fresh && html`<${Welcome} session=${session}/>`}
       ${from > 0 && html`<button class="btn quiet" onClick=${() => { const el = col.current.querySelector('.item'); hold.current = { el, y: el.getBoundingClientRect().top }; stick.current = false; setShown(shown + PAGE); }}>Show ${Math.min(PAGE, from)} earlier items</button>`}
-      ${!fresh && items.slice(from).map((it) => html`<${Row} key=${it.key} it=${it} session=${session} lead=${lead}/>`)}
+      ${!fresh && arrange(items.slice(from), lead).map((it) => html`<${Row} key=${it.key} it=${it} session=${session} lead=${lead} last=${it.key === newest}/>`)}
       ${session.working.value && html`<p class="status" role="status"><span class="mark run"></span>${session.status.value || 'Working'}</p>`}
     </div></div>
     ${away && html`<div class="latest-at"><button class="btn latest" onClick=${() => { stick.current = true; box.current.scrollTo({ top: box.current.scrollHeight }); }}>Jump to latest</button></div>`}`;
