@@ -344,17 +344,17 @@ function renderTables() {
   const mt = document.getElementById('modelTable');
   mt.innerHTML = models.length === 0 ? '<div class="empty">No usage recorded yet.</div>'
     : '<table><tr><th>Model</th><th>In</th><th>Out</th><th>Cached</th><th>Cost</th><th>Tools</th></tr>'
-      + models.map(m => `<tr><td class="name">${m.model}</td><td>${fmt(m.in)}</td><td>${fmt(m.out)}</td><td>${fmt(m.cached)}</td><td>${money(m.cost)}</td><td>${fmt(m.tools)}</td></tr>`).join('')
+      + models.map(m => `<tr><td class="name">${esc(m.model)}</td><td>${fmt(m.in)}</td><td>${fmt(m.out)}</td><td>${fmt(m.cached)}</td><td>${money(m.cost)}</td><td>${fmt(m.tools)}</td></tr>`).join('')
       + '</table>';
   const at = document.getElementById('agentTable');
   at.innerHTML = agents.length === 0 ? '<div class="empty">No agent activity recorded yet.</div>'
     : '<table><tr><th>Agent</th><th>Tokens</th><th>Cost</th><th>Turns</th><th>Deleg.</th><th>Time</th></tr>'
-      + agents.map(a => `<tr><td class="name">${a.agent}</td><td>${fmt((a.in|0)+(a.out|0))}</td><td>${money(a.cost||0)}</td><td>${fmt(a.turns||0)}</td><td>${fmt(a.delegations)}</td><td>${(a.totalMs/1000).toFixed(1)}s</td></tr>`).join('')
+      + agents.map(a => `<tr><td class="name">${esc(a.agent)}</td><td>${fmt((a.in|0)+(a.out|0))}</td><td>${money(a.cost||0)}</td><td>${fmt(a.turns||0)}</td><td>${fmt(a.delegations)}</td><td>${(a.totalMs/1000).toFixed(1)}s</td></tr>`).join('')
       + '</table>';
   const tt = document.getElementById('toolTable');
   tt.innerHTML = tools.length === 0 ? '<div class="empty">No tool calls recorded yet.</div>'
     : '<table><tr><th>Tool</th><th>Calls</th><th>Errors</th></tr>'
-      + tools.map(t => `<tr><td class="name">${t.tool}</td><td>${fmt(t.calls)}</td><td>${t.errors ? `<span style="color:var(--red)">${fmt(t.errors)}</span>` : '0'}</td></tr>`).join('')
+      + tools.map(t => `<tr><td class="name">${esc(t.tool)}</td><td>${fmt(t.calls)}</td><td>${t.errors ? `<span style="color:var(--red)">${fmt(t.errors)}</span>` : '0'}</td></tr>`).join('')
       + '</table>';
 }
 
