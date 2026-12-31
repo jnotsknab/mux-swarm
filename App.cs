@@ -206,6 +206,10 @@ internal class App
             : "Established connection to at least one MCP server.");
     }
 
+    // A registration that nothing refers to is collected, and its handler goes with it. The web server's own handler then
+    // keeps the process alive, so a service manager waits for its timeout and kills it.
+    private static System.Runtime.InteropServices.PosixSignalRegistration? _sigterm;
+
     public App()
     {
         _ = ProcessCleanup.Instance;
@@ -231,7 +235,7 @@ internal class App
             Engine.Telemetry.TraceStore.Shutdown();
         };
         
-        System.Runtime.InteropServices.PosixSignalRegistration.Create(
+        _sigterm = System.Runtime.InteropServices.PosixSignalRegistration.Create(
             System.Runtime.InteropServices.PosixSignal.SIGTERM, _ =>
             {
                 Process.GetCurrentProcess().Kill();

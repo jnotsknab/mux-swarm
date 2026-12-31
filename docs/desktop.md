@@ -60,11 +60,11 @@ interface MuxHost {
 What the web app does when the bridge is present:
 
 - Sets `<html data-mux-host="windows|macos|linux">` and `data-mux-controls`.
-- **window**: renders `[data-mux="titlebar-slot"]` at the end of the header. `controls: "web"` draws
+- **window**: renders `[data-mux="titlebar-slot"]` at the right end of the header (also on the sign-in form). `controls: "web"` draws
   minimize / maximize / close there (Windows and Linux frameless windows). `native-left` /
   `native-right` only reserve space (macOS traffic lights with a hidden-inset titlebar). Empty header
   space is a drag region (`app-region: drag`, plus `startDrag()` on mousedown); double-click toggles
-  maximize. The header-collapse button moves into the header flow so it never overlaps the controls.
+  maximize. With the header hidden the controls keep a strip of their own.
 - **voice**: the mic button calls `start()` / `stop()` instead of Web Speech and appends the text to
   the composer (never auto-sends). Whole-line `[...]` / `(...)` annotations such as `[BLANK_AUDIO]`
   are dropped. A shell can capture audio natively and POST it as WAV to `/api/voice/transcribe`,

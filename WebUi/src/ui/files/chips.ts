@@ -33,7 +33,7 @@ function StockChip({ meta }: { meta: Meta }) {
   const act = (icon: string, label: string, fn: () => void) => html`<button class="fchip-act" title=${label} aria-label=${label + ': ' + meta.name} onClick=${run(fn)}><${Icon} name=${icon} size=${12}/></button>`;
   const show = () => { if (meta.kind === 'binary') download(fileUrl(meta.path, true)); else void showFile(meta.path); };
   return html`<span class="filechip" data-path=${meta.path}><button class="fchip-open" title=${`${meta.path} · ${size(meta.size)}`} onClick=${run(show)}><${Icon} name="file" size=${12}/><span>${meta.name}</span></button>
-    ${canOpenNative() && act('external', 'Open with default app', () => openNative(meta.path))}${act('download', 'Download', () => download(fileUrl(meta.path, true)))}${act('copy', 'Copy path', () => copyText(meta.path))}</span>`;
+    ${canOpenNative() && act('launch', 'Open with default app', () => openNative(meta.path))}${act('download', 'Download', () => download(fileUrl(meta.path, true)))}${act('copy', 'Copy path', () => copyText(meta.path))}</span>`;
 }
 
 export const Chip = register('file.chip', StockChip);

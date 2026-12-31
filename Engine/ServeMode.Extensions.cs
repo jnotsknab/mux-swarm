@@ -370,7 +370,7 @@ public static partial class ServeMode
         var body = await ReadBody(context);
         if (ExtensionHub.Find(name) is null) { await WriteJson(context, 404, new { error = "no such extension" }); return; }
         bool on = Flag(body, "on"), trust = Flag(body, "trust");
-        if (trust && !ConfigEditingEnabled) { await WriteJson(context, 403, new { error = "Trusting from the web needs serve.configExposed=true" }); return; }
+        if (trust && !ConfigEditingEnabled) { await WriteJson(context, 403, new { error = "Trusting from the web needs sign-in (serve.auth) and serve.configExposed=true" }); return; }
         try
         {
             ExtensionHub.SaveConfig(root =>
@@ -426,7 +426,7 @@ public static partial class ServeMode
         }
         if (ExtensionHub.Find(name)!.Kind != "app" && !ConfigEditingEnabled)
         {
-            await WriteJson(context, 403, new { error = "Editing an installed extension needs serve.configExposed=true" });
+            await WriteJson(context, 403, new { error = "Editing an installed extension needs sign-in (serve.auth) and serve.configExposed=true" });
             return;
         }
         using var reader = new StreamReader(context.Request.Body, Encoding.UTF8);

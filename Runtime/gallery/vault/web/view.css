@@ -2,7 +2,7 @@
 .vault { display: flex; height: 100%; min-height: 0; container-type: inline-size; position: relative; }
 .vt-side { width: 210px; flex: none; border-right: 1px solid var(--border); padding: 8px; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
 .vt-side ul button { width: 100%; padding: 4px 6px 4px 10px; border-radius: var(--radius); display: block; min-height: 28px; }
-.vt-side ul { flex: none; } .vt-side ul button:hover, .vt-side ul button.on { background: var(--tint); } .vt-side ul button.on { font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); } .vt-side > .btn { justify-content: center; } .vt-side li small { display: block; }
+.vt-side ul { flex: none; } .vt-side ul button:hover { background: var(--tint); } .vt-side > .btn { justify-content: center; } .vt-side li small { display: block; }
 .vt-side details small { overflow-wrap: anywhere; } .vt-side form { display: flex; gap: 4px; margin-top: 6px; } .vt-side form input { min-width: 0; flex: 1; }
 .vt-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .vt-bar { padding: 6px 16px; border-bottom: 1px solid var(--border); }

@@ -147,7 +147,7 @@ function Instance({ n }: { n: Node }) {
   const [k, set] = useState(0), href = httpUrl(n)! + '?ui=next';
   return html`<div class="g-instance"><div class="row"><button class="btn quiet" onClick=${() => { viewing.value = null; }}>Back to the graph</button><b>${n.label}</b><small class="grow">${n.url}</small>
       <button class="ib" title="Reload this view" aria-label="Reload this view" onClick=${() => set(k + 1)}><${Icon} name="refresh" size=${14}/></button>
-      <button class="ib" title="Open in a new tab" aria-label="Open in a new tab" onClick=${() => window.open(href, '_blank', 'noopener,noreferrer')}><${Icon} name="max" size=${14}/></button></div>
+      <button class="ib" title="Open in a new tab" aria-label="Open in a new tab" onClick=${() => window.open(href, '_blank', 'noopener,noreferrer')}><${Icon} name="external" size=${14}/></button></div>
     <iframe key=${k} src=${href} title=${'Runtime ' + n.label} sandbox="allow-scripts allow-forms allow-same-origin allow-popups allow-modals"></iframe></div>`;
 }
 function view(n: Node) {
@@ -231,7 +231,7 @@ export function GraphPanel() {
           ${n ? html`<${NodeForm} n=${n}/>` : html`<p class="muted">Select a node on the canvas, or choose Add.</p>`}
           ${n && html`<${Bridge} key=${n.id} from=${n}/>`}
           <section class="g-section"><h3>Nodes</h3>${g.nodes.map((o) => html`<button key=${o.id} class="g-item" aria-current=${o.id === selected.value} title=${o.url} onClick=${() => { selected.value = o.id; }}>
-            <span class=${'g-dot ' + (statuses.value[o.id] || '').replace('needs sign-in', 'asks')}></span><span class="grow">${o.label}</span>${g.mainId === o.id && html`<small>main</small>`}${g.activeId === o.id && html`<small>active</small>`}</button>`)}
+            <span class=${'g-dot ' + (statuses.value[o.id] || '').replace('needs sign-in', 'asks')}></span><span class="marked ell">${o.label}</span>${g.mainId === o.id && html`<small>main</small>`}${g.activeId === o.id && html`<small>active</small>`}</button>`)}
             ${!g.nodes.length && html`<p class="muted">No nodes yet.</p>`}</section>
           <details class="g-section"><summary>Tips</summary><p class="muted">Drag nodes to move them. Drag from the port on the right edge to link two. Double-click empty space to add one. Scroll or pinch to zoom. Right-click a link to remove it.</p></details>
         </div>`}

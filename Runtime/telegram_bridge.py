@@ -324,7 +324,8 @@ class MuxSession:
         if self.turn_active:
             return                              # answering a question mid-turn: the turn's own bookkeeping stays out
         self.expecting, self.turn_seen, self.grace_until = True, False, 0.0
-        self.last_plain = line if plain else None
+        # Mux refuses "!" lines (its error is relayed), so there is no message to start an agent with.
+        self.last_plain = line if plain and not line.startswith("!") else None
 
     def menu_message(self, prompt: str, items: list[tuple[str, str]]) -> Outgoing:
         self.menu = list(items)

@@ -44,11 +44,16 @@ function View({ host }) {
   const [local, setLocal] = useStored(host, 'cards', INITIAL);
   const [shared, setShared] = useState(null), [alone, setAlone] = useState(false);
   const cards = alone ? local : shared || [];
-  const [drag, setDrag] = useState(null);
+  const [drag, setDrag] = useState(null), [problem, setProblem] = useState(''), [tries, again] = useState(0);
   useEffect(() => {
     host.call('board').then((b) => (b.new && JSON.stringify(local) !== JSON.stringify(INITIAL) ? host.call('apply', { op: 'import', cards: local }) : b))
-      .then((b) => setShared(b.cards), () => setAlone(true));
-  }, []);
+      .then((b) => { setProblem(''); setShared(b.cards); }, (e) => {
+        // The board is there but cannot be read: say so and try again, instead of showing other cards in its place.
+        if (!/cannot be read/.test(e.message)) return setAlone(true);
+        setProblem(e.message);
+        setTimeout(() => again((n) => n + 1), 3000);
+      });
+  }, [tries]);
   useEvent(host, 'ext:kanban/changed', (e) => setShared(e.data.cards));
 
   const change = (op, here) => (alone ? setLocal(here) : host.call('apply', op).then((b) => setShared(b.cards), (e) => host.toast(e.message)));
@@ -74,6 +79,7 @@ function View({ host }) {
     return rest;
   });
 
+  if (problem) return html`<div class="pad scroll" role="alert"><p>${problem}</p><p class="muted">Trying again every few seconds.</p></div>`;
   return html`<div class="pad scroll">
     <div class="row kanban-top"><span class="muted grow">${cards.length} cards. Drag to move.${alone ? ' Kept in this browser only.' : ''}</span>
       <button class="btn quiet" disabled=${!cards.some((c) => c.col === 'done')} onClick=${() => change({ op: 'clear' }, (cs) => cs.filter((c) => c.col !== 'done'))}>Clear done</button></div>

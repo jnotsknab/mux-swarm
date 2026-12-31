@@ -310,7 +310,35 @@ public static partial class MuxConsole
         ind.CancelNoWait();
     }
 
+    /// <summary>
+    /// Whether the line <see cref="ReadInput"/> returned last was entered on this computer (terminal, stdin or a script
+    /// started there), not through the web server. Only such a line may run as a <c>!</c> shell command.
+    /// </summary>
+    internal static bool InputIsLocal { get; private set; }
+
+    /// <summary>What a web page or chat bridge is told instead of running its <c>!</c> line.</summary>
+    internal const string ShellRefused = "Commands starting with ! only run in the terminal, so this was not run or sent. Ask the agent to run it instead.";
+
+    /// <summary>
+    /// The next line for the idle prompt (menu or session). While serving, everything but the terminal itself counts as
+    /// the web: the page, threads, bridges, extension lines and the steps of a workflow. A <c>!</c> line from there is
+    /// refused here for every mode. Answers to questions do not come through here.
+    /// </summary>
     public static string? ReadInput(CancellationToken ct = default)
+    {
+        while (true)
+        {
+            bool local = !ServeMode.IsServing || InputOverride == Console.In;
+            var line = ReadInputLine(ct);
+            // A script that ran out hands over to the web page while serving (else to the keyboard).
+            InputIsLocal = local;
+            if (local || line is null || !SingleAgentOrchestrator.IsShellEscape(line.Trim())) return line;
+            WriteError(ShellRefused);
+            WriteInline($"[{PromptColor}]> [/]", "> ");   // tells the clients that the prompt is free again
+        }
+    }
+
+    private static string? ReadInputLine(CancellationToken ct)
     {
         // Live-region TUI owns the input box (pinned at the bottom). Only for real keyboard
         // input without a multi-line delimiter; stdio/serve and workflow input are unaffected.
@@ -328,7 +356,8 @@ public static partial class MuxConsole
             var line = InputOverride.ReadLine();
             if (line == null)
             {
-                //exhausted workflow return to keyboard input
+                //exhausted workflow return to keyboard input (or to the web page, which has no keyboard)
+                if (ServeMode.IsServing) { ServeMode.TakeInput(); return ServeMode.ReadIdleLine(); }
                 InputOverride = Console.In;
                 return Console.ReadLine();
             }
@@ -2499,6 +2528,8 @@ public static partial class MuxConsole
     {
         if (StdioMode)
         {
+            // The page and the chat bridges cannot run ! commands, so their help does not offer them.
+            if (ServeMode.IsServing) helpText = string.Join('\n', helpText.Split('\n').Where(l => !l.TrimStart().StartsWith("!<command>", StringComparison.Ordinal)));
             WriteBody(helpText);
             return;
         }

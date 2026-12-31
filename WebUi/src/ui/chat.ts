@@ -106,7 +106,7 @@ const AgentMessage = register('message.agent', function StockAgent({ it, session
 function TurnEnd({ it, latest }: { it: any; latest: boolean }) {
   it.v.value;
   const tokens = opt('showTokens', true) && !opt('hideAllPills', false) && it.tokens > 0;
-  const banner = latest && it.path && opt('showSavedBanner', true) && !opt('hideAllPills', false);
+  const banner = latest && it.path && opt('showSavedBanner', false) && !opt('hideAllPills', false);
   if (!tokens && !banner && !(it.ms >= 1000)) return null;
   const mode = opt('pathMode', 'full'), path: string = it.path;
   const shown = mode === 'compact' ? path.split(/[\\/]/).slice(-3).join('/') : mode === 'redacted' ? path.replace(/^([A-Za-z]:\\Users\\|\/(?:home|Users)\/)[^\\/]+/, '$1••••') : path;

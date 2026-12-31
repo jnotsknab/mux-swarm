@@ -104,6 +104,68 @@ public class WebNextAccessTests(BrowserFixture browser) : IClassFixture<BrowserF
         Assert.Equal(before, File.ReadAllText(path));
     });
 
+    [Theory]
+    [InlineData("{\"configExposed\":true}")]
+    [InlineData("{\"editable\":true,\"configExposed\":true}")]
+    public Task ConfigEditing_NeedsSignIn_AlsoOnThisComputerOnly_AndNothingChanges(string json) => Endpoint(null, "http://127.0.0.1:6723", async (http, path) =>
+    {
+        var before = File.ReadAllText(path);
+
+        var answer = await Post(http, json);
+
+        Assert.Equal(HttpStatusCode.Forbidden, answer.StatusCode);
+        Assert.Contains("serve.auth.enabled", await answer.Content.ReadAsStringAsync());
+        Assert.False(App.Config.Serve.Editable);
+        Assert.False(App.Config.Serve.ConfigExposed);
+        Assert.Equal(before, File.ReadAllText(path));
+    });
+
+    [Fact]
+    public Task ConfigEditing_CanBeTurnedOnSignedIn_AndOffWithoutSignIn() => Endpoint(Token, "http://127.0.0.1:6723", async (http, _) =>
+    {
+        Assert.Equal(HttpStatusCode.OK, (await Post(http, "{\"configExposed\":true}", Token)).StatusCode);
+        Assert.True(App.Config.Serve.ConfigExposed);
+        ServeMode.SetAuthForTests(null);
+        Assert.Equal(HttpStatusCode.OK, (await Post(http, "{\"configExposed\":false}")).StatusCode);
+        Assert.False(App.Config.Serve.ConfigExposed);
+    });
+
+    [Theory]
+    [InlineData(null, HttpStatusCode.Forbidden)]   // set by hand in Config.json, but nobody signs in
+    [InlineData(Token, HttpStatusCode.OK)]
+    public async Task TheConfigFiles_AreOnlyOpen_WithTheFlagAndSignIn(string? token, HttpStatusCode expected)
+    {
+        var config = App.Config;
+        var folder = Directory.CreateTempSubdirectory("mux-cfg-").FullName;
+        App.Config = new AppConfig { Serve = new ServeConfig { ConfigExposed = true } };
+        App.Config.Filesystem = new FilesystemConfig { ConfigDir = folder };
+        var b = WebApplication.CreateSlimBuilder();
+        b.WebHost.UseUrls("http://127.0.0.1:0");
+        await using var app = b.Build();
+        try
+        {
+            ServeMode.UseWebInputForTests(true);   // serving, not the terminal
+            ServeMode.SetAuthForTests(token);
+            ServeMode.UseAuthGate(app);
+            ServeMode.MapConfigFiles(app);
+            await app.StartAsync();
+            using var http = new HttpClient { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First()) };
+            if (token is not null) http.DefaultRequestHeaders.Add("Authorization", "Bearer " + token);
+
+            Assert.Equal(expected, (await http.GetAsync("/api/config-files/config")).StatusCode);
+            if (token is null) Assert.Equal(expected, (await http.PutAsync("/api/config-files/config", new StringContent("{\"content\":\"{}\"}", Encoding.UTF8, "application/json"))).StatusCode);
+            Assert.Equal(token is null ? [folder] : [], ServeMode.FileExcludes());
+        }
+        finally
+        {
+            await app.StopAsync();
+            ServeMode.SetAuthForTests(null);
+            ServeMode.UseWebInputForTests(false);
+            App.Config = config;
+            Directory.Delete(folder, true);
+        }
+    }
+
     [Fact]
     public Task ARequestWithoutAFlag_IsRejected() => Endpoint(Token, "http://127.0.0.1:6723", async (http, _) =>
         Assert.Equal(HttpStatusCode.BadRequest, (await Post(http, "{\"editable\":\"yes\"}", Token)).StatusCode));
@@ -120,7 +182,7 @@ public class WebNextAccessTests(BrowserFixture browser) : IClassFixture<BrowserF
         var exposed = false;
         var sent = new List<string>();
         await page.RouteAsync("**/api/config", route => route.FulfillAsync(new() { ContentType = "application/json",
-            Body = JsonSerializer.Serialize(new { serve = new { editable = false, configExposed = exposed, accessFromPage = true } }) }));
+            Body = JsonSerializer.Serialize(new { serve = new { editable = false, configExposed = exposed, accessFromPage = true, configFromPage = true } }) }));
         await page.RouteAsync("**/api/config-files/*", route => route.FulfillAsync(new() { ContentType = "application/json", Body = """{"content":"{}","exists":true}""" }));
         await page.RouteAsync("**/api/serve-access", route =>
         {
@@ -140,6 +202,25 @@ public class WebNextAccessTests(BrowserFixture browser) : IClassFixture<BrowserF
         await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Turn off config editing" })).ToBeVisibleAsync();
         Assert.Equal(["""{"configExposed":true}"""], sent);
         Assert.Empty(errors);
+    }
+
+    [BrowserFact]
+    public async Task WithoutSignIn_ThePageSaysWhatToDo_InsteadOfAButton()
+    {
+        await using var serve = await WebNextServe.StartAsync();
+        await using var context = await browser.Browser.NewContextAsync();
+        context.SetDefaultTimeout(10_000);
+        var page = await context.NewPageAsync();
+        await page.RouteAsync("**/api/config", route => route.FulfillAsync(new() { ContentType = "application/json",
+            Body = JsonSerializer.Serialize(new { serve = new { editable = false, configExposed = false, accessFromPage = true, configFromPage = false } }) }));
+        await page.GotoAsync(serve.Url + "/");
+        await Assertions.Expect(page.Locator("[data-mux=connection]")).ToHaveTextAsync("connected");
+        await page.EvaluateAsync("dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'settings' }))");
+        await page.GetByRole(AriaRole.Searchbox, new() { Name = "Search settings" }).FillAsync("editing");
+
+        await Assertions.Expect(page.Locator("[data-access=configExposed]").First).ToContainTextAsync("serve.auth.enabled");
+        await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Turn on config editing" })).ToHaveCountAsync(0);
+        await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Turn on editing" }).First).ToBeVisibleAsync();   // the sandbox keeps its rule
     }
 
     [BrowserFact]

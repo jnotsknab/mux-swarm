@@ -15,9 +15,16 @@ public static partial class ServeMode
     internal static bool AccessChangeAllowed => !_isThreadChild && (_authEnabled || _loopbackOnly);
 
     /// <summary>
+    /// Whether the page may turn config editing on: only with sign-in, also on a loopback-only server. The files hold
+    /// keys and name the programs that are started, so "can reach the page" is not enough.
+    /// </summary>
+    internal static bool ConfigAccessAllowed => !_isThreadChild && _authEnabled;
+
+    /// <summary>
     /// <c>POST /api/serve-access</c> <c>{"editable": bool, "configExposed": bool}</c> (either or both): set
     /// <c>serve.editable</c> / <c>serve.configExposed</c> now and in Config.json. 403 unless
-    /// <see cref="AccessChangeAllowed"/>.
+    /// <see cref="AccessChangeAllowed"/>; turning <c>configExposed</c> on also needs <see cref="ConfigAccessAllowed"/>.
+    /// Turning it off is always allowed.
     /// </summary>
     internal static void MapServeAccess(IEndpointRouteBuilder app) => app.MapPost("/api/serve-access", HandleServeAccess);
 
@@ -39,6 +46,11 @@ public static partial class ServeMode
         if (editable is null && exposed is null)
         {
             await WriteJson(context, 400, new { error = "Expected { editable: true|false } and/or { configExposed: true|false }" });
+            return;
+        }
+        if (exposed == true && !ConfigAccessAllowed)
+        {
+            await WriteJson(context, 403, new { error = "Config editing can only be turned on from the page when sign-in is on. Set serve.auth.enabled to true and serve.auth.token to a secret of your own in Config.json, restart, then sign in." });
             return;
         }
 

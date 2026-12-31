@@ -43,14 +43,14 @@ def exe():
 
 
 def snapshot():
-    last = m.load("last.json", {})
+    last = m.setting("last.json", {})
     return {**state, "scene": scene(), "objects": OBJECTS, "limits": LIMITS, "seconds": last.get("seconds"),
             "image": m.url(last["image"]) if last.get("image") else None,
             "program": {"found": bool(program[0]), "path": program[0], "how": program[1]}}
 
 
 def view():
-    s, last = scene(), m.load("last.json", {})
+    s, last = scene(), m.setting("last.json", {})
     note = state["error"] or (f"last render took {last['seconds']} s: {m.DATA / last['image']}" if last.get("image") else "not rendered yet")
     return m.box(
         m.text(f"{s['object']}  {s['color']}  orbit {s['orbit']}  sun {s['sun']}  {s['samples']} samples", bold=True),
@@ -154,7 +154,7 @@ def render():
         state.update(running=False)
         m.heavy.drop()
         publish()
-    return m.load("last.json", {})
+    return m.setting("last.json", {})
 
 
 def background():

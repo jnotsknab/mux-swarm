@@ -23,6 +23,64 @@ public sealed class WebNextPageTests(BrowserFixture browser) : IClassFixture<Bro
         await body(page, page.Locator("[data-mux=connection]"));
     }
 
+    // The bridge a desktop shell defines before the page's own scripts run (docs/desktop.md), noting every call.
+    private const string Shell = """
+        window.calls = []; const call = (n) => (...a) => { window.calls.push([n, ...a]); return Promise.resolve(); };
+        let max = false; const heard = [];
+        window.muxHost = { platform: 'windows', version: 't', capabilities: ['window', 'theme', 'openExternal'],
+          window: { controls: '%KIND%', minimize: call('min'), close: call('close'), startDrag: call('drag'), isMaximized: async () => max,
+            toggleMaximize: async () => { max = !max; window.calls.push(['max']); heard.forEach((f) => f(max)); }, onMaximizedChange: (f) => heard.push(f) },
+          theme: { set: call('theme') }, openExternal: call('open') };
+        """;
+
+    [BrowserFact]
+    public Task InTheDesktopShell_TheHeaderIsTheTitleBar() => InTheDesktopShell_TheHeaderIsTheTitleBar_AndColoursAndLinksGoToTheShell(null);
+
+    [BrowserFact]
+    public Task InTheDesktopShell_TheSignInFormHasWindowButtonsToo() => InTheDesktopShell_TheHeaderIsTheTitleBar_AndColoursAndLinksGoToTheShell("s3cret");
+
+    private async Task InTheDesktopShell_TheHeaderIsTheTitleBar_AndColoursAndLinksGoToTheShell(string? token)
+    {
+        await using var serve = await WebNextServe.StartAsync(token);
+        await using var context = await browser.Browser.NewContextAsync();
+        context.SetDefaultTimeout(10_000);
+        var page = await context.NewPageAsync();
+        await page.AddInitScriptAsync(Shell.Replace("%KIND%", "web"));
+        await page.GotoAsync(serve.Url + "/?host=tauri-win");
+        await Expect(page.Locator("[data-mux=connection]")).ToHaveTextAsync(token is null ? "connected" : "sign in");
+        await Expect(page.Locator("html")).ToHaveAttributeAsync("data-mux-host", "windows");
+        var controls = page.Locator(".host-controls");
+
+        await controls.GetByRole(AriaRole.Button, new() { Name = "Minimize" }).ClickAsync();
+        await controls.GetByRole(AriaRole.Button, new() { Name = "Maximize" }).ClickAsync();
+        await controls.GetByRole(AriaRole.Button, new() { Name = "Restore" }).ClickAsync();
+        await page.Locator("header .logo").ClickAsync();
+        await page.EvaluateAsync("() => { const a = document.createElement('a'); a.href = 'https://example.com/x'; a.textContent = 'out'; document.getElementById('app').append(a); a.click(); }");
+        await controls.GetByRole(AriaRole.Button, new() { Name = "Close" }).ClickAsync();
+
+        var calls = await page.EvaluateAsync<string[]>("window.calls.map((c) => c[0])");
+        Assert.Equal(["min", "max", "max", "drag", "open", "close"], calls.Where(c => c != "theme"));
+        Assert.Matches("^#[0-9a-f]{6}$", await page.EvaluateAsync<string>("window.calls.find((c) => c[0] === 'theme')[2]"));
+        // No control of the page lies under the window buttons.
+        Assert.True(await page.EvaluateAsync<bool>("[...document.querySelectorAll('header button')].every((b) => b.getBoundingClientRect().right <= document.querySelector('.host-controls').getBoundingClientRect().left)"));
+    }
+
+    [BrowserFact]
+    public async Task WithoutAShell_OrWithItsOwnButtons_ThePageDrawsNone()
+    {
+        await using var serve = await WebNextServe.StartAsync();
+        foreach (var kind in new[] { null, "native-left" })
+        {
+            await using var context = await browser.Browser.NewContextAsync();
+            var page = await context.NewPageAsync();
+            if (kind is not null) await page.AddInitScriptAsync(Shell.Replace("%KIND%", kind));
+            await page.GotoAsync(serve.Url + "/");
+            await Expect(page.Locator("[data-mux=connection]")).ToHaveTextAsync("connected");
+            await Expect(page.Locator(".host-controls")).ToHaveCountAsync(0);
+            Assert.Equal(kind is null ? "12px" : "80px", await page.EvaluateAsync<string>("getComputedStyle(document.querySelector('#app > header')).paddingLeft"));
+        }
+    }
+
     private static Task<string[]> Csp(IPage page) => page.EvaluateAsync<string[]>("window.__csp");
 
     [BrowserFact]
