@@ -6,7 +6,7 @@ export type Connection = 'connecting' | 'connected' | 'offline' | 'signin';
 export const connection = signal<Connection>('connecting');
 export const rejected = signal(false);
 
-// Same key as the classic page, so signing in on one page covers the other.
+// Same key as the classic page, so a tab that signed in there is signed in here (and the reverse).
 const KEY = 'mux.auth.token';
 let dropped = false;
 
