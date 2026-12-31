@@ -120,6 +120,8 @@ public static class Setup
         // New installs keep the input box up while the agent works and steer from it; configs that predate the
         // key (or never ran setup) stay on the "hide" default.
         _appConfig.Console.InputDuringTurn = "steer";
+        // The same for apps and themes: a new install can use them at once. An extension still needs its own trust.
+        _appConfig.Extensions.Enabled = true;
 
         if (!StepCheckDependencies()) return false;
 

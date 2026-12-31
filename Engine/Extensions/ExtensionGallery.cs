@@ -31,7 +31,7 @@ internal static partial class ExtensionGallery
 
     /// <summary>Copy the app if it is not there yet, and open it. An app the user kept or changed is never
     /// overwritten; an untouched copy is brought up to date first (see <see cref="Refresh"/>).</summary>
-    internal static async Task<ExtensionHub.AppResult> OpenAsync(string name, CancellationToken ct = default)
+    internal static async Task<ExtensionHub.AppResult> OpenAsync(string name, CancellationToken ct = default, bool byUser = true)
     {
         if (List().FirstOrDefault(i => i.Name == name) is not { } item) return new(false, $"no ready-made app is named {name}");
         if (item.State == "on")
@@ -61,8 +61,13 @@ internal static partial class ExtensionGallery
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new(false, $"could not copy {name}: {ex.Message}"); }
         }
-        return await ExtensionHub.OpenAsync(name, byUser: true, ct: ct);
+        return await ExtensionHub.OpenAsync(name, byUser, ct: ct);
     }
+
+    /// <summary>For the agent's <c>app_open</c>: an app in the apps folder, a kept one, or a ready-made one by its name.</summary>
+    internal static Task<ExtensionHub.AppResult> OpenForAgentAsync(string name, CancellationToken ct) =>
+        ExtensionHub.Config().Extensions.Enabled && ExtensionHub.Find(name) is null && List().Any(i => i.Name == name)
+            ? OpenAsync(name, ct, byUser: false) : ExtensionHub.OpenAsync(name, byUser: false, ct: ct);
 }
 
 /// <summary><c>/apps</c>: list, open and close mini apps and the ready-made ones, in the terminal and anywhere else.</summary>
@@ -74,7 +79,8 @@ internal static class AppsCommand
     internal static async Task RunAsync(string line, CancellationToken ct = default)
     {
         var args = line.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Skip(1).ToArray();
-        if (!ExtensionHub.Config().Extensions.Enabled) { MuxConsole.WriteWarning("Extensions are off: /set extensions.enabled on, then /refresh"); return; }
+        if (args is ["on"] or ["on", _]) { AppsSetup.Run(args.ElementAtOrDefault(1)); return; }
+        if (!ExtensionHub.Config().Extensions.Enabled) { MuxConsole.WriteWarning("Apps are off. /apps on turns them on, also for the default agent."); return; }
         if (args is ["open", var open])
         {
             var gallery = ExtensionGallery.List().Any(i => i.Name == open) && ExtensionHub.Find(open) is null or { Kind: "app" };
@@ -94,7 +100,7 @@ internal static class AppsCommand
             if (r.Ok) MuxConsole.WriteInfo(r.Message); else MuxConsole.WriteWarning(r.Message);
             return;
         }
-        if (args.Length > 0) { MuxConsole.WriteInfo("Usage: /apps, /apps open <name>, /apps close <name>, /apps update <name>"); return; }
+        if (args.Length > 0) { MuxConsole.WriteInfo("Usage: /apps, /apps open <name>, /apps close <name>, /apps update <name>, /apps on [agent]"); return; }
         var shipped = ExtensionGallery.List();
         foreach (var i in shipped)
         {

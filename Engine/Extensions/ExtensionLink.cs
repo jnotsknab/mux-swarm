@@ -156,7 +156,7 @@ internal static class ExtensionLink
     internal static async Task<object?> AnswerAsync(JsonElement request, CancellationToken ct = default, Action<string>? output = null)
     {
         string name = request.GetProperty("name").GetString() ?? "", method = request.GetProperty("method").GetString() ?? "";
-        if (method == "open") return await ExtensionHub.OpenAsync(name, byUser: false);
+        if (method == "open") return await ExtensionGallery.OpenForAgentAsync(name, ct);
         if (method == "update") return await ExtensionGallery.UpdateAsync(name, ct);
         if (method == "use")
             return await AppTools.UseHere(name, request.TryGetProperty("tool", out var t) ? t.GetString() : null,

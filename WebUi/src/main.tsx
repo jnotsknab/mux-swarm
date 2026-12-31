@@ -14,6 +14,8 @@ import { LogButton } from './ui/logpanel.js';
 import { copyText } from './ui/pop.js';
 import { applyLook, startThemes, scheme, LookSettings } from './ui/look.js';
 import { applyPrefs } from './ui/apply.js';
+import { startAgentLook } from './ui/agentlook.js';
+import { SAFE } from './ui/lookguard.js';
 import { pref, setPref } from './prefs.js';
 import { Slot, startExts } from './ui/ext.js';
 import { graph } from './ui/graph/store.js';
@@ -191,7 +193,7 @@ function StockFooter() {
     ${Object.entries(s.chips.value).map(([k, v]) => html`<span key=${k} class="fchip" title=${k}>${v}</span>`)}<span class="grow"></span><${LogButton}/>${graph.value.nodes.length > 1 && html`<button class="link" onClick=${() => openPanel('graph')}>${graph.value.nodes.length} runtimes</button>`}${health.value.version && html`<span class="fchip">${health.value.version}</span>`}<span class="keys fchip"><kbd>Ctrl K</kbd> search <kbd>Alt</kbd> + arrows to move around</span></footer>`;
 }
 const Footer = register('footer', StockFooter);
-const Toasts = register('toast', () => html`<div class="toasts" role="status">${toasts.value.map((t) => html`<div key=${t.id} class=${'toast' + (t.leaving ? ' leaving' : '')}>${t.from && html`<b>${t.from}</b>`} ${t.text}</div>`)}</div>`);
+const Toasts = register('toast', () => html`<div class="toasts" role="status">${toasts.value.map((t) => html`<div key=${t.id} class=${'toast' + (t.leaving ? ' leaving' : '')}>${t.from && html`<b>${t.from}</b>`} ${t.text}${t.act && html` <button type="button" class="link" onClick=${t.act.run}>${t.act.label}</button>`}</div>`)}</div>`);
 
 function App() {
   if (connection.value === 'signin') return html`<header data-mux="header"><h1 class="logo">MUX</h1><span class="grow"></span><span class="conn" role="status" data-mux="connection" data-state="signin">sign in</span></header><${SignIn}/>`;
@@ -201,7 +203,9 @@ function App() {
 applyLook();
 applyPrefs();
 startThemes(onEvent);
+startAgentLook();   // before the extensions: it notes the page as it was before an agent's change
 startExts();
+if (SAFE) toast('Safe mode: the standard look, without styles and replaced parts of extensions. Open the page without safe=1 to leave it.');
 render(h(App, null), document.getElementById('app')!);
 start();
 onEvent((s, e) => { if (s.id !== current.peek() && (e.type === 'select_request' || e.type === 'confirm_request' || e.type === 'multiselect_request' || e.type === 'input_request')) toast('A thread needs your answer. See the sidebar.'); });

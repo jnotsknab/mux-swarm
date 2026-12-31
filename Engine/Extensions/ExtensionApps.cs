@@ -186,13 +186,16 @@ internal static partial class ExtensionHub
             if (report is { Ok: false }) return new(false, report.Message, "on");
             row = Find(name)!;
             if (row.Errors.Count > 0) return new(false, string.Join("; ", row.Errors), row.State);
-            if (report is { Ok: true }) return new(true, "rendered", "on", Rendered: true);
-            return new(true, manifest.Web?.Components is not { Count: > 0 } ? "opened (no web view)"
+            if (report is { Ok: true }) return new(true, "rendered" + Themes(manifest), "on", Rendered: true);
+            return new(true, manifest.Web?.Components is not { Count: > 0 } ? "opened" + Themes(manifest)
                 : Pages() == 0 ? "opened, not confirmed: no web page is connected"
                 : "opened, not confirmed: no page reported drawing it", "on");
         }
         finally { Waiters.TryRemove(new KeyValuePair<string, TaskCompletionSource<Report>>(name, waiter)); }
     }
+
+    private static string Themes(ExtensionManifest manifest) => manifest.Web?.Themes is { Count: > 0 } themes
+        ? $". It brings a theme, which is not on yet: {AppTools.LookName} {{\"theme\":\"{themes[0].Id}\"}}" : manifest.Web?.Components is { Count: > 0 } ? "" : " (no web view)";
 
     /// <summary>An installed extension with a panel of its own: what a kept app is.</summary>
     internal static bool IsKeptApp(Info row) => row is { Kind: "extension", Api: not null } && (row.Components.Count > 0 || row.Commands.Count > 0);
@@ -201,7 +204,8 @@ internal static partial class ExtensionHub
     internal static string Known()
     {
         var names = List().Where(r => r.Kind == "app" || IsKeptApp(r)).Select(r => r.Name).ToList();
-        return names.Count == 0 ? "" : " Apps here: " + string.Join(", ", names) + ".";
+        var ready = ExtensionGallery.List().Select(i => i.Name).Except(names).ToList();
+        return (names.Count == 0 ? "" : " Apps here: " + string.Join(", ", names) + ".") + (ready.Count == 0 ? "" : " Ready-made: " + string.Join(", ", ready) + ".");
     }
 
     // A kept app (or another installed extension) is already loaded: show it, and start its program again if it ended.
