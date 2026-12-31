@@ -107,12 +107,13 @@ internal sealed class ExtensionProcess : IDisposable
 
         var ext = new ExtensionProcess(name, process, events, session, sandbox?.Backend ?? "host", intercepts ?? []);
         _ = Task.Run(ext.ReadStdoutAsync);
-        _ = Task.Run(ext.ReadStderrAsync);
+        ext._stderr = Task.Run(ext.ReadStderrAsync);
         _ = Task.Run(ext.DrainOutboxAsync);
         // dir = the extension folder as the process sees it; dataDir = where it keeps its files (apps, and any sandboxed extension).
         string seenDir = sandbox is { Kind: NativeTools.SandboxKind.Oci or NativeTools.SandboxKind.Sbx } ? GuestExtensionDir : dir;
         string? dataDir = sandbox is null ? appData
             : sandbox.Kind is NativeTools.SandboxKind.Oci or NativeTools.SandboxKind.Sbx ? NativeTools.OciSandbox.GuestWorkDir : appData ?? DataDirectory(name);
+        ext._dir = dir;
         ext.Notify("initialize", new { protocolVersion = ProtocolVersion, muxVersion = App.Version, name, dir = seenDir, dataDir });
         return ext;
     }
@@ -239,6 +240,16 @@ internal sealed class ExtensionProcess : IDisposable
         return reply;
     }
 
+    private string? _dir;
+    private Task _stderr = Task.CompletedTask;
+    private readonly TaskCompletionSource _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Completes when the process ended on its own, after its last output was read and the reason logged.</summary>
+    internal Task Exited => _exited.Task;
+
+    /// <summary>Why it is not running, in one line: the last lines it wrote.</summary>
+    internal string LastOutput => string.Join(" | ", StderrTail.TakeLast(5));
+
     /// <summary>The last lines the extension wrote to stderr (oldest first).</summary>
     internal IReadOnlyList<string> StderrTail { get { lock (_stderrTail) return _stderrTail.ToList(); } }
 
@@ -280,6 +291,8 @@ internal sealed class ExtensionProcess : IDisposable
                     if (!_rpc.TryComplete(doc.RootElement)) OnMessage(doc.RootElement);
                 }
                 catch (JsonException) { AddStderr("[stdout, not JSON] " + line); }
+                // One bad message must never end the reader: the process would look as if it had exited.
+                catch (Exception ex) { AddStderr($"[mux could not handle a message: {ex.Message}] {line}"); }
             }
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
@@ -297,7 +310,13 @@ internal sealed class ExtensionProcess : IDisposable
         // Stopped (Dispose ran): ignore late messages, or a chip set while the process winds down
         // would come back after Dispose cleared it and never go away.
         if (!IsRunning) return;
-        if (msg.ValueKind != JsonValueKind.Object || !msg.TryGetProperty("method", out var m) || m.ValueKind != JsonValueKind.String) return;
+        if (msg.ValueKind != JsonValueKind.Object) return;
+        if (!msg.TryGetProperty("method", out var m) || m.ValueKind != JsonValueKind.String)
+        {
+            // A reply that belongs to no request is ignored; an error in it is worth keeping.
+            if (msg.TryGetProperty("error", out var bad)) AddStderr("[reply without a matching request] " + bad.GetRawText());
+            return;
+        }
         msg.TryGetProperty("params", out var p);
         if (msg.TryGetProperty("id", out var reqId))
         {
@@ -362,7 +381,14 @@ internal sealed class ExtensionProcess : IDisposable
         ExtensionPanels.CloseAll(Name);
         int? code = null;
         try { if (_process!.WaitForExit(1000)) code = _process.ExitCode; } catch (InvalidOperationException) { }
+        try { _stderr.Wait(1000); } catch (AggregateException) { }   // the reason is usually its last output
+        string said = string.Join(" | ", StderrTail.TakeLast(5));
         AddStderr($"[exited{(code is { } c ? $" with code {c}" : "")}]");
+        // For the agent (errors.log) and, when it failed, for the user.
+        string why = $"the process ended{(code is { } n ? $" with code {n}" : "")}{(said.Length == 0 ? " without any output" : ". Last output: " + said)}";
+        ExtensionHub.LogError(_dir, why);
+        if (code is not 0) MuxConsole.WriteWarning($"{Name}: {(why.Length > 400 ? why[..400] + "..." : why)}");
+        _exited.TrySetResult();
         // Unexpected exit only (Dispose clears IsRunning first): its tools, commands and chips are gone.
         State.HookWorker.Emit("extension_process_exited", summary: Name, data: [("extension", Name), ("exitCode", code)]);
         ExtensionHub.Changed(Name);   // open pages show that it stopped and offer to start it again

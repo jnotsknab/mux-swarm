@@ -28,6 +28,7 @@ internal static partial class ExtensionHub
     private static readonly ConcurrentDictionary<string, string> Revs = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, ConcurrentDictionary<string, Report>> Reports = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, TaskCompletionSource<Report>> Waiters = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, string[]> StartProblems = new(StringComparer.Ordinal);
     private static int _watching;
 
     /// <summary>What a page saw when it drew a component.</summary>
@@ -71,7 +72,9 @@ internal static partial class ExtensionHub
             var ext = result.Extensions.FirstOrDefault(e => e.Name == name);
             var problems = ExtensionHost.RestartOne(name, ext?.Process is null ? null : ext, Trusted(config),
                 config.Extensions.Unsandboxed, config.Sandbox, config.Extensions.Agents);
-            foreach (var p in problems) LogError(ext?.Dir, p);
+            StartProblems[name] = [.. problems.Where(p => p.StartsWith(name + ": process ", StringComparison.Ordinal)).Select(p => p[(name.Length + 2)..])];
+            // A program that could not be started is logged where that happens.
+            foreach (var p in problems.Where(p => !p.StartsWith(name + ": process failed", StringComparison.Ordinal))) LogError(ext?.Dir, p);
         }
     }
 
@@ -157,6 +160,7 @@ internal static partial class ExtensionHub
         // Start failures (sandbox, missing program) are not part of the manifest load.
         errors.AddRange(App.ExtensionProblems.Where(p => p.StartsWith(name + ": process failed", StringComparison.Ordinal)
             || p.StartsWith(name + ": process not started: ", StringComparison.Ordinal)).Select(p => p[(name.Length + 2)..]));
+        if (StartProblems.TryGetValue(name, out var start)) errors.AddRange(start.Except(errors));
         // A later broken edit: the last good version keeps running, and the listing says why.
         if (manifest is not null && ReadManifest(dir, out var broken) is null && broken is not null) errors.Add(broken);
         var process = ExtensionHost.Running.FirstOrDefault(p => p.Name == name);
@@ -359,6 +363,6 @@ internal static partial class ExtensionHub
     /// <summary>Test seam: forget revisions, reports and watch state.</summary>
     internal static void ResetForTests()
     {
-        Revs.Clear(); Reports.Clear(); Waiters.Clear(); Watch.Clear();
+        Revs.Clear(); Reports.Clear(); Waiters.Clear(); Watch.Clear(); StartProblems.Clear();
     }
 }
