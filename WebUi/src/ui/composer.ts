@@ -10,7 +10,7 @@ import { pref } from '../prefs.js';
 import { openSettings } from './settings.js';
 
 /** "Ask before a session is ended" can be turned off in Settings. */
-const sure = (question: string) => !pref('warnSessionSwitch') || confirm(question);
+const sure = (question: string) => !pref('warnSessionSwitch') || confirm(question + ' (Settings, Sessions, turns this question off.)');
 
 const MODES: [string, string][] = [['agent', 'Single agent'], ['swarm', 'Swarm'], ['pswarm', 'Parallel swarm'], ['stateless', 'Stateless']];
 const TOGGLES: [string, string][] = [['plan', 'Plan'], ['ultra', 'Ultra'], ['giga', 'Giga'], ['sub', 'Sub-agents']];
@@ -153,7 +153,7 @@ function ActionMenu({ session }: { session: Session }) {
     if (cmd === '/wipe' && !confirm('Wipe the current session context? The conversation so far is dropped.')) return;
     if (!local(session, cmd)) send(cmd, session);
   };
-  return html`<button type="button" class="chip" popovertarget="m-actions" title="Session actions">Actions<${Icon} name="chevron" size=${12}/></button>
+  return html`<button type="button" class="chip" popovertarget="m-actions" title="Session actions">Actions</button>
     <div id="m-actions" popover class="menu actions-menu" onToggle=${above}><ul class="plain">${pref<string[]>('composerActions').map((cmd) => {
       const c = commands.value.find((x) => x.cmd === cmd), off = c?.scope === 'session' && !inSession;
       return html`<li key=${cmd}><button type="button" disabled=${off} title=${off ? 'Needs a running session' : c?.desc || cmd} onClick=${(e: any) => run(e, cmd)}><span>${ACTION_NAMES[cmd] || String(c?.desc || cmd).split(/\s[([]|[;.:,]\s/)[0]}</span><small>${cmd}</small></button></li>`;
@@ -200,11 +200,24 @@ function Toolbar({ session }: { session: Session }) {
   </div>`;
 }
 
+/** The message box can be folded to a slim bar; the old page's key keeps the choice. */
+const folded = signal((() => { try { return !!JSON.parse(localStorage.getItem('muxComposer.v1') || '{}').collapsed; } catch { return false; } })());
+function fold(v: boolean) {
+  folded.value = v;
+  try { localStorage.setItem('muxComposer.v1', JSON.stringify({ collapsed: v })); } catch { /* storage blocked */ }
+  if (!v) requestAnimationFrame(() => (document.querySelector('[data-mux=composer-input]') as any)?.focus());
+}
+addEventListener('keydown', (e) => {
+  const typing = (e.target as any)?.matches?.('input,textarea,select,[contenteditable]');
+  if (e.ctrlKey && e.shiftKey && e.code === 'Space') { e.preventDefault(); fold(!folded.peek()); }
+  else if (folded.peek() && e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing) fold(false);
+});
 function StockComposer({ session }: { session: Session }) {
   const el = useRef<any>(null), pick = useRef<any>(null), [sel, setSel] = useState(0), [dismissed, setDismissed] = useState(''), hist = useRef(-1);
   const v = session.draft.value, working = session.working.value;
   const all = useSuggestions(session, v), list = dismissed === v ? [] : all;
-  useLayoutEffect(() => { const t = el.current; t.style.height = '0'; t.style.height = Math.min(t.scrollHeight, 220) + 'px'; }, [v]);
+  const shut = folded.value && !session.ask.value;
+  useLayoutEffect(() => { const t = el.current; if (!t) return; t.style.height = '0'; t.style.height = Math.min(t.scrollHeight, 220) + 'px'; }, [v, shut]);
   const ctrl = pref('sendOnEnter') === 'ctrl';
   const take = (c: any) => { session.draft.value = c.value; setSel(0); el.current.focus(); };
   const key = (e: any) => {
@@ -221,6 +234,7 @@ function StockComposer({ session }: { session: Session }) {
       } catch { /* storage blocked */ }
     }
   };
+  if (shut) return html`<div class="composer folded" data-mux="composer"><button type="button" class="chip" onClick=${() => fold(false)}>${working ? 'Working. ' : ''}${v.trim() ? 'Show the message box (draft kept)' : 'Show the message box'}</button></div>`;
   return html`<div class="composer" data-mux="composer" onDragOver=${(e: any) => e.preventDefault()} onDrop=${(e: any) => { e.preventDefault(); if (e.dataTransfer.files.length) upload(session, e.dataTransfer.files); }}>
     ${list.length > 0 && html`<div class="suggest" role="listbox" aria-label="Suggestions">${list.map((c, i) => html`<button key=${c.key} role="option" aria-selected=${i === sel % list.length} ref=${(n: any) => i === sel % list.length && n?.scrollIntoView({ block: 'nearest' })} onClick=${() => take(c)}><b>${c.label}</b><span>${c.text}</span><small>${c.from}</small></button>`)}</div>`}
     ${session.files.value.length > 0 && html`<div class="files-strip">${session.files.value.map((f, i) => html`<span key=${f.path}><${Icon} name="file" size=${14}/>${f.name}<button class="ib" aria-label=${'Remove ' + f.name} onClick=${() => { session.files.value = session.files.value.filter((_, j) => j !== i); }}><${Icon} name="x" size=${14}/></button></span>`)}</div>`}
@@ -232,6 +246,7 @@ function StockComposer({ session }: { session: Session }) {
       <input ref=${pick} type="file" multiple hidden onChange=${(e: any) => { upload(session, e.target.files); e.target.value = ''; }}/>
       ${pref('showUpload') && html`<button class="ib" title="Attach files" aria-label="Attach files" onClick=${() => pick.current.click()}><${Icon} name="paperclip"/></button>`}
       <${Toolbar} session=${session}/><${ActionMenu} session=${session}/><span class="grow"></span>
+      <button type="button" class="ib fold-composer" title="Fold the message box (Ctrl+Shift+Space)" aria-label="Fold the message box" onClick=${() => fold(true)}><${Icon} name="chevron" size=${14}/></button>
       ${working && html`<button class="btn" onClick=${() => session.stop()}><${Icon} name="stop" size=${14}/> Stop</button>`}
       ${(!working || v.trim() || session.files.value.length > 0) && html`<button class="btn main" disabled=${(!v.trim() && !session.files.value.length) || session.conn.value !== 'open'} onClick=${() => submit(session)}><${Icon} name="send" size=${14}/> ${working ? 'Steer' : 'Send'}</button>`}</div></div>`;
 }

@@ -12,6 +12,7 @@ import { RowMenu, needs, sidebarHooks } from './ui/sidebar.js';
 import { viewing } from './ui/chat.js';
 import { applyLook, startThemes, scheme, LookSettings } from './ui/look.js';
 import { applyPrefs } from './ui/apply.js';
+import { pref, setPref } from './prefs.js';
 import { Slot, startExts } from './ui/ext.js';
 import { rects, panelsOf, leaves, clone } from './core/layout.js';
 
@@ -150,6 +151,7 @@ addEventListener('keydown', (e) => {
 
 function StockHeader() {
   const s = lay.value, st = state(), calls = needs();
+  if (pref('hideHeader')) return html`<button type="button" class="show-header" title="Show the top bar" aria-label="Show the top bar" onClick=${() => setPref('hideHeader', false)}><${Icon} name="chevron" size=${12}/></button>`;
   return html`<header data-mux="header">
     ${isPhone() && html`<button class="hb" aria-label=${'Threads and sessions' + (calls ? `, ${calls} need you` : '')} onClick=${toggleSidebar}><${Icon} name="menu"/>${calls > 0 && html`<span class="sign waiting"></span>`}</button>`}
     <h1 class="logo">MUX</h1>

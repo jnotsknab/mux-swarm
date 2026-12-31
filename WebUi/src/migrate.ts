@@ -8,6 +8,13 @@ function take(from: string, to: string, map: (v: any) => any) {
     if (v !== null) localStorage.setItem(to, JSON.stringify(map(v)));
   } catch { /* storage blocked or a value of another shape */ }
 }
+try {
+  if (localStorage.getItem('mux.headerCollapsed.v1') === '1') {
+    const s = JSON.parse(localStorage.getItem('muxSettings.v1') || '{}');
+    if (s.hideHeader === undefined) localStorage.setItem('muxSettings.v1', JSON.stringify({ ...s, hideHeader: true }));
+  }
+} catch { /* storage blocked */ }
+take('muxRail.v1', 'muxui.collapsed', (v) => !v.open);
 take('muxPinnedSessions.v1', 'muxui.pins', (v) => v.filter((x: any) => typeof x === 'string'));
 take('muxSessionTitles.v2', 'muxui.titles', (v) => Object.fromEntries(v));
 take('muxCmdHistory.v1', 'muxui.history', (v) => v.slice(-50).reverse());

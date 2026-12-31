@@ -4,7 +4,7 @@ import { html, signal, useEffect, useRef, useState } from 'mux';
 import { Icon } from './icons.js';
 import { addSettings, sections, prefs, defaults, pref, setPref, writePrefs, type Row } from '../prefs.js';
 import { theme, overrides, scheme, motion, themes, fixedScheme, chooseTheme, SCHEMES, MOTIONS } from './look.js';
-import { fontError, type Font } from './apply.js';
+import { fontError, installed, type Font } from './apply.js';
 import { ConfigEditor } from './config-edit.js';
 import { Updates, checkForUpdate } from './update.js';
 import { config, health, commands, toast, cur } from '../app.js';
@@ -31,23 +31,15 @@ function Colours() {
     ${Object.keys(on).length > 0 && html`<button type="button" class="btn quiet" onClick=${() => { overrides.value = {}; }}>Use the theme's colours</button>`}</div>`;
 }
 
-const BUNDLED = ['JetBrains Mono', 'IBM Plex Sans', 'Newsreader'];
 const FONTS: Record<string, string[]> = {
   fontMono: ['JetBrains Mono', 'Cascadia Code', 'Fira Code', 'SF Mono', 'Menlo', 'Consolas', 'Source Code Pro', 'IBM Plex Mono', 'ui-monospace'],
   fontSans: ['IBM Plex Sans', 'Inter', 'SF Pro Text', 'Segoe UI', 'Roboto', 'Helvetica Neue', 'system-ui'],
   fontSerif: ['Newsreader', 'Source Serif 4', 'Literata', 'Georgia', 'Iowan Old Style', 'Times New Roman'],
 };
-/** A font of this computer is there when text set in it measures differently from the fallback. */
-function installed(name: string): boolean {
-  if (BUNDLED.includes(name) || name.startsWith('ui-') || name === 'system-ui') return true;
-  const x = document.createElement('canvas').getContext('2d')!;
-  const width = (family: string) => { x.font = `32px ${family}`; return x.measureText('mmmmmmiiiiWW@0').width; };
-  return ['monospace', 'serif'].some((f) => width(`"${name}", ${f}`) !== width(f));
-}
 function FontPick({ row }: { row: Row }) {
   const custom = (pref<Font[]>('customFonts') || []).map((f) => f.name), value = pref<string>(row.key);
   const list = [...new Set([...FONTS[row.key], ...custom, value])];
-  return html`<select class="field" aria-label=${row.label} value=${value} onChange=${(e: any) => setPref(row.key, e.target.value)}>${list.map((n) => html`<option key=${n} value=${n}>${n}${custom.includes(n) || installed(n) ? '' : ' (not installed)'}</option>`)}</select>`;
+  return html`<select class="field" aria-label=${row.label} value=${value} onChange=${(e: any) => setPref(row.key, e.target.value)}>${list.map((n) => html`<option key=${n} value=${n}>${n}${custom.includes(n) || installed(n) ? '' : ' (downloaded)'}</option>`)}</select>`;
 }
 function FontUpload() {
   const pick = useRef<any>(null), list = pref<Font[]>('customFonts') || [];
@@ -103,6 +95,7 @@ addSettings('look', 'Theme and colours', 10, [
   { key: 'scheme', label: 'Light or dark', C: Scheme },
   { key: 'colours', label: 'Your own colours', hint: 'Background, text and accent over the theme.', words: 'custom color', C: Colours, wide: true },
   { key: 'motion', label: 'Motion', words: 'animation reduce', C: Motion },
+  { key: 'hideHeader', label: 'Hide the top bar', hint: 'A small button at the top right brings it back.', words: 'header collapse', def: false },
   { key: 'noGlass', label: 'Flat surfaces', hint: 'No shadows or frosted glass under menus and pop-ups.', def: false },
   { key: 'menuOpacity', label: 'Menu opacity', hint: 'How solid menus are. 100% is easiest to read.', def: 1, min: 0.6, max: 1, step: 0.05, unit: percent },
 ]);
@@ -149,7 +142,7 @@ addSettings('composer', 'Message box and commands', 50, [
   { key: 'composerActions', label: 'Actions menu', hint: 'Commands in the Actions menu of the message box, in this order.', def: DEFAULT_ACTIONS, C: Actions, wide: true },
   { key: 'cmdPaletteEnabled', label: 'Suggest commands', hint: 'A list when a message starts with /.', words: 'slash palette', def: true },
   { key: 'cmdPaletteOpacity', label: 'Suggestion and search opacity', words: 'command palette', def: 1, min: 0.6, max: 1, step: 0.05, unit: percent },
-  { key: 'composerOpacity', label: 'Message box opacity', def: 0.62, min: 0.3, max: 1, step: 0.02, unit: percent },
+  { key: 'composerOpacity', label: 'Message box opacity', hint: 'How solid the message box is against the panel behind it. A slight difference in most themes.', def: 1, min: 0.3, max: 1, step: 0.02, unit: percent },
 ]);
 addSettings('sessions', 'Sessions', 90, [
   { key: 'warnSessionSwitch', label: 'Ask before a session is ended', hint: 'When a command or a mode change has to end the open session first. It is always saved.', def: true },
@@ -180,6 +173,10 @@ async function importFile(file: File) {
   try { data = JSON.parse(await file.text()); } catch { data = null; }
   if (!data || typeof data !== 'object' || Array.isArray(data)) return toast('That is not a settings file.');
   const { muxTheme, statusStyle, ...rest } = data;
+  // A value of the wrong kind is left out: the standard applies.
+  for (const [k, v] of Object.entries(rest)) if (defaults[k] !== undefined && (typeof v !== typeof defaults[k] || Array.isArray(v) !== Array.isArray(defaults[k]))) delete rest[k];
+  if (Array.isArray(rest.customFonts)) rest.customFonts = rest.customFonts.filter((f: any) => typeof f?.name === 'string' && typeof f?.dataUrl === 'string');
+  if (Array.isArray(rest.composerActions)) rest.composerActions = rest.composerActions.filter((c: any) => typeof c === 'string');
   if (!writePrefs(rest)) toast('The browser could not keep the settings.');
   if (muxTheme && typeof muxTheme === 'object') {
     chooseTheme(String(muxTheme.id || 'gazette'));

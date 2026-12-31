@@ -441,6 +441,10 @@ body { line-height: calc(1.45 * var(--lh, 1)); }
 .hint { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); font-size: var(--small); } .hint > span { flex: 1 1 220px; }
 .actions-menu { width: min(300px, calc(100vw - 16px)); } .actions-menu small { margin-left: auto; font-family: var(--mono); } .actions-menu .link { font-size: var(--small); margin: 4px 8px; }
 .saved-layouts { gap: 5px; }
+.composer.folded { padding: 2px; display: grid; justify-items: center; }
+.show-header { flex: none; align-self: center; display: flex; justify-content: center; align-items: center; width: 56px; height: 14px; color: var(--muted); border: 1px solid var(--border); border-top: 0; border-radius: 0 0 var(--radius) var(--radius); background: var(--card); }
+.show-header:hover, .show-header:focus-visible { color: var(--text); } .show-header .icon, .fold-composer .icon { transform: rotate(90deg); }
+@container (max-width: 480px) { .composer [data-mux="composer-actions"] { gap: 2px; } .composer .ctx i { display: none; } .composer .chip { padding-inline: 5px; } .fold-composer { width: 20px; } }
 .composer .chip { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .switch[aria-checked="false"] i { background: var(--muted); } .switch[aria-checked="false"] { border-color: var(--muted); }
 }
