@@ -288,7 +288,7 @@ public class WebNextLookTests(BrowserFixture browser) : IClassFixture<BrowserFix
             await page.WaitForTimeoutAsync(700);
             var off = await page.EvaluateAsync<string[]>("""
                 () => [...document.querySelectorAll('.frame')].flatMap(f => { const r = f.getBoundingClientRect();
-                  return [r.left, r.top, r.right, r.bottom].filter(v => Math.abs(v * devicePixelRatio - Math.round(v * devicePixelRatio)) > .02).map(String); })
+                  return [r.left, r.top, r.right, r.bottom].filter(v => Math.abs(v - Math.round(v)) > .02).map(String); })
                 """);
             Assert.True(off.Length == 0, $"{w}x{h}: {string.Join(", ", off)}");
         }
