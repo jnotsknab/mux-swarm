@@ -1,0 +1,28 @@
+{
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "es2022",
+    "moduleResolution": "bundler",
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "types": [],
+    "jsx": "react",
+    "jsxFactory": "h",
+    "jsxFragmentFactory": "Fragment",
+    "rootDir": "src",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "verbatimModuleSyntax": true,
+    "noEmitOnError": true,
+    "skipLibCheck": true,
+    "newLine": "lf",
+    "paths": {
+      "mux": ["./src/mux.ts"],
+      "preact": ["./src/vendor/types/preact/src/index.d.ts"],
+      "preact/hooks": ["./src/vendor/types/preact/hooks/src/index.d.ts"],
+      "@preact/signals": ["./src/vendor/types/preact-signals/dist/signals.d.ts"],
+      "@preact/signals-core": ["./src/vendor/types/preact-signals-core/dist/signals-core.d.ts"]
+    }
+  },
+  "include": ["src"]
+}

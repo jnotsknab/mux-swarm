@@ -103,6 +103,7 @@ public static partial class ServeMode
         });
 
         UseAuthGate(app);
+        UseWebUi(app); // the new web UI (/?ui=next and /ui/*); see ServeMode.WebUi.cs
 
         // Threads: list/start/stop + forwarding of ?thread= requests to the child (after the auth gate above).
         // A thread child never hosts threads itself.

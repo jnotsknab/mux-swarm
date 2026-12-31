@@ -1,0 +1,65 @@
+<!-- Builds the web UI in WebUi/ into Runtime/web-ui of the output and publish folders. The compiler is the native
+     TypeScript compiler inside the NuGet package, so no Node or global tool is needed. Nothing built is committed. -->
+<Project>
+
+  <ItemGroup>
+    <!-- Only the compiler binary is used; the package's own build logic recompiles on every build, so it is not imported. -->
+    <PackageReference Include="Microsoft.TypeScript.MSBuild" Version="7.0.1" PrivateAssets="all" ExcludeAssets="all" GeneratePathProperty="true" />
+  </ItemGroup>
+
+  <Target Name="_WebUiPaths">
+    <PropertyGroup>
+      <_WebUiOut>$([System.IO.Path]::GetFullPath('$(IntermediateOutputPath)web-ui', '$(MSBuildProjectDirectory)'))</_WebUiOut>
+      <_TscOs Condition="$([MSBuild]::IsOSPlatform('Windows'))">win32</_TscOs>
+      <_TscOs Condition="$([MSBuild]::IsOSPlatform('Linux'))">linux</_TscOs>
+      <_TscOs Condition="$([MSBuild]::IsOSPlatform('OSX'))">darwin</_TscOs>
+      <_TscArch>$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant())</_TscArch>
+      <_Tsc>$(PkgMicrosoft_TypeScript_MSBuild)/tools/runtimes/$(_TscOs)-$(_TscArch)/tsc</_Tsc>
+      <_Tsc Condition="'$(_TscOs)' == 'win32'">$(_Tsc).exe</_Tsc>
+    </PropertyGroup>
+    <ItemGroup>
+      <_WebUiInput Include="$(MSBuildThisFileDirectory)src/**/*;$(MSBuildThisFileDirectory)public/**/*;$(MSBuildThisFileDirectory)tsconfig.json" />
+    </ItemGroup>
+    <!-- Timestamps alone miss a deleted or renamed source, so the file list is an input too. -->
+    <WriteLinesToFile File="$(IntermediateOutputPath)web-ui.inputs" Lines="@(_WebUiInput->'%(FullPath)')" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+
+  <Target Name="CompileWebUi" DependsOnTargets="_WebUiPaths"
+          Inputs="@(_WebUiInput);$(IntermediateOutputPath)web-ui.inputs;$(MSBuildThisFileFullPath)"
+          Outputs="$(IntermediateOutputPath)web-ui/.stamp">
+    <Error Condition="!Exists('$(_Tsc)')" Text="Web UI: no TypeScript compiler at '$(_Tsc)'. Run dotnet restore; supported build machines are Windows, Linux and macOS on x64 or arm64." />
+    <!-- NuGet does not keep the execute bit. -->
+    <Exec Condition="'$(_TscOs)' != 'win32'" Command="chmod +x &quot;$(_Tsc)&quot;" />
+    <RemoveDir Directories="$(_WebUiOut)" />
+    <Message Importance="high" Text="Web UI: compiling TypeScript" />
+    <PropertyGroup>
+      <_TscDebug Condition="'$(Configuration)' == 'Debug'">--inlineSourceMap --inlineSources</_TscDebug>
+    </PropertyGroup>
+    <!-- Run from the project folder, so errors name files as WebUi/src/...(line,column). -->
+    <Exec Command="&quot;$(_Tsc)&quot; -p &quot;$(MSBuildThisFileDirectory)tsconfig.json&quot; --outDir &quot;$(_WebUiOut)&quot; --pretty false $(_TscDebug)" WorkingDirectory="$(MSBuildProjectDirectory)" />
+    <ItemGroup>
+      <_WebUiStatic Include="$(MSBuildThisFileDirectory)public/**/*" />
+      <_WebUiVendor Include="$(MSBuildThisFileDirectory)src/vendor/mux-vendor.js;$(MSBuildThisFileDirectory)src/vendor/LICENSES.md" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_WebUiStatic)" DestinationFiles="@(_WebUiStatic->'$(_WebUiOut)/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="@(_WebUiVendor)" DestinationFolder="$(_WebUiOut)/vendor" />
+    <Touch Files="$(_WebUiOut)/.stamp" AlwaysCreate="true" />
+  </Target>
+
+  <!-- AssignTargetPaths is on the way to both the output and the publish folder, also for referencing projects. -->
+  <Target Name="IncludeWebUi" BeforeTargets="AssignTargetPaths" DependsOnTargets="_WebUiPaths;CompileWebUi"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <_WebUiBuilt Include="$(_WebUiOut)/**/*" Exclude="$(_WebUiOut)/.stamp" />
+      <Content Include="@(_WebUiBuilt)" TargetPath="Runtime/web-ui/%(RecursiveDir)%(Filename)%(Extension)"
+               CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
+      <FileWrites Include="@(_WebUiBuilt);$(_WebUiOut)/.stamp;$(IntermediateOutputPath)web-ui.inputs" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Rebuild only the UI into the output folder (the program may be running): dotnet build MuxSwarm.csproj -t:WebUi -->
+  <Target Name="WebUi" DependsOnTargets="IncludeWebUi">
+    <Copy SourceFiles="@(_WebUiBuilt)" DestinationFiles="@(_WebUiBuilt->'$(OutDir)Runtime/web-ui/%(RecursiveDir)%(Filename)%(Extension)')" />
+  </Target>
+
+</Project>

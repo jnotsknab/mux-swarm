@@ -41,6 +41,8 @@ Thank you for your interest in contributing to Mux-Swarm. This document covers e
    dotnet run --project Mux-Swarm.csproj
    ```
 
+Working on the web UI (`WebUi/`)? How to edit, build and debug it: [WebUi/README.md](WebUi/README.md).
+
 ## Branch Model
 
 | Branch | Purpose | Who can push |
