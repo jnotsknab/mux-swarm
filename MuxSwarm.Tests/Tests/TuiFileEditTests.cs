@@ -106,6 +106,32 @@ public sealed class TuiFileEditTests : IDisposable
         Save(d);
         Assert.Equal("somebody else wrote this\n", File.ReadAllText(path));
         Assert.Contains("NOT saved", d.EditOf(path)!.Message);
+        Assert.Empty(Directory.GetFiles(FileEdit.DraftsDirectory, "*.disk.txt"));
+        Save(d);
+        Assert.Equal("new mine\n", File.ReadAllText(path));
+        // What the second save replaced is still there, and the message says where.
+        var copy = Assert.Single(Directory.GetFiles(FileEdit.DraftsDirectory, "*.disk.txt"));
+        Assert.Equal("somebody else wrote this\n", File.ReadAllText(copy));
+        Assert.Contains(copy, d.EditOf(path)!.Message);
+    }
+
+    [Fact]
+    public void WithoutACopyOfTheDiskVersion_NothingIsOverwritten()
+    {
+        var path = File_("a.txt", "mine\n");
+        var d = Driver();
+        d.TileCommand(["edit", path]);
+        Type(d, "new ");
+        File.WriteAllText(path, "somebody else wrote this\n");
+        FileEdit.DraftsOverride = File_("not-a-folder", "");                       // no copy can be made there
+        Save(d);
+        Save(d);
+        Assert.Equal("somebody else wrote this\n", File.ReadAllText(path));
+        Assert.StartsWith("NOT saved: the version on disk could not be copied", d.EditOf(path)!.Message);
+        Assert.Equal("new mine\n", d.EditOf(path)!.Text);
+        Assert.True(d.EditOf(path)!.Dirty);
+
+        FileEdit.DraftsOverride = Path.Combine(_root, "drafts");
         Save(d);
         Assert.Equal("new mine\n", File.ReadAllText(path));
     }

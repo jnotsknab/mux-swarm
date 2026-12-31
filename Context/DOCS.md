@@ -1592,7 +1592,7 @@ frame renderer (`console.renderEngine = "frame"`, the default).
   A path may be relative to the working folder or the sandbox.
 - **Changing a file by hand**: `/tiles edit <path>` (or Enter on a focused file tile). Ctrl+S or F2 saves, Ctrl+R reads the file
   again, Esc leaves. Only sandbox files can be saved, never the config folder, as with the web file API. A file that changed on
-  disk is not overwritten without a second save. Unsaved text is also kept in `Drafts/` next to `Configs/`, so closing the tile
+  disk is not overwritten without a second save, and that save first puts the version on disk into `Drafts/`. Unsaved text is also kept in `Drafts/` next to `Configs/`, so closing the tile
   or ending Mux does not lose it.
 - `close`, `focus`, `move`, `resize`, `float`, `max`, `dock <panel> <left|right|bottom>`, `dock <side>` (show or hide),
   `arrange <dwindle|master|columns|grid>`, `workspace <1-4>`, `workspace send <1-4> [panel]`, `save|load <name>`

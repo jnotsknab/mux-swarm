@@ -187,6 +187,28 @@ internal sealed class FileEdit
                 : "NOT saved: the file changed on disk. Ctrl+S again overwrites it, Ctrl+R reads the file instead.";
             return;
         }
+        // The version about to be replaced is somebody else's work: without a copy of it nothing is overwritten.
+        string? kept = null;
+        if (disk != _base && disk.Length > 0)
+        {
+            try
+            {
+                var theirs = File.ReadAllBytes(FilePath);
+                if (Hash(theirs) != disk)
+                {
+                    _warned = null;
+                    Message = "NOT saved: the file on disk changed again just now. Ctrl+S to try again.";
+                    return;
+                }
+                kept = CopyPath("disk.txt");
+                File.WriteAllBytes(kept, theirs);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Message = "NOT saved: the version on disk could not be copied first. " + ex.Message;
+                return;
+            }
+        }
         try
         {
             var body = new UTF8Encoding(false).GetBytes(Text);
@@ -196,9 +218,16 @@ internal sealed class FileEdit
             (_base, _warned, _moved, Dirty) = (Hash(bytes), null, false, false);
             _stamp = Stamp();
             DropDraft();
-            Message = "Saved.";
+            Message = kept is null ? "Saved." : "Saved. The version that was on disk is in " + kept;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Message = "NOT saved: " + ex.Message; }
+    }
+
+    // A new file beside the drafts for a text that is about to be replaced.
+    private string CopyPath(string ending)
+    {
+        Directory.CreateDirectory(DraftsDirectory);
+        return Path.Combine(DraftsDirectory, $"{Path.GetFileName(FilePath)}.{DateTime.Now:yyyyMMdd-HHmmss-fff}.{ending}");
     }
 
     /// <summary>Take the file from disk; typed text that would be lost goes into a copy beside the drafts first.</summary>
@@ -209,8 +238,7 @@ internal sealed class FileEdit
             string? kept = null;
             if (Dirty)
             {
-                Directory.CreateDirectory(DraftsDirectory);
-                kept = Path.Combine(DraftsDirectory, $"{Path.GetFileName(FilePath)}.{DateTime.Now:yyyyMMdd-HHmmss-fff}.txt");
+                kept = CopyPath("txt");
                 File.WriteAllText(kept, Text);
             }
             if (Load() is { } why) { Message = why; return; }
