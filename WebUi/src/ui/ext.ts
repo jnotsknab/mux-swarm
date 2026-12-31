@@ -6,7 +6,7 @@ import { onEvent } from '../session.js';
 import { token } from '../connection.js';
 import { Icon } from './icons.js';
 import { claim, release } from './parts.js';
-import { SAFE } from './lookguard.js';
+import { SAFE, guard } from './lookguard.js';
 
 export interface Ext {
   name: string; kind: 'extension' | 'app'; state: string; rev: string; api?: number; version?: string; description?: string; errors: string[];
@@ -151,6 +151,7 @@ function sync() {
       if (old?.getAttribute('href') === href) continue;
       const l = document.createElement('link');
       l.rel = 'stylesheet'; l.href = href; l.onload = l.onerror = () => old?.remove();
+      guard(l, (why) => toast(`Its style is off until the app changes: ${why}.`, x.name), true);
       document.head.append(l); links.set(k, l);
     }
     for (const c of x.components) {

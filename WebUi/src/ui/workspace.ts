@@ -190,6 +190,8 @@ lay.subscribe(() => {
   saving = setTimeout(() => { const body = { layout: lay.peek(), panels: catalog().map((c) => ({ id: c.id, title: c.title })) }; for (const t of new Set(['', cur().id])) api('/api/layout/state', { json: body }, t).catch(() => {}); }, 600);
 });
 
+/** On whole pixels: from half a pixel on, the content of a panel is drawn over the frame's right or lower edge. */
+const whole = (r: any) => { const x = Math.round(r.x), y = Math.round(r.y); return { x, y, w: Math.round(r.x + r.w) - x, h: Math.round(r.y + r.h) - y }; };
 const px = (r: any) => `left:${r.x}px;top:${r.y}px;width:${Math.max(0, r.w)}px;height:${Math.max(0, r.h)}px;`;
 const within = (r: any, x: number, y: number) => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
 
@@ -316,7 +318,7 @@ function StockShell() {
   } else if (box.value.w) {
     const g = rects(w.root, area, GAP);
     const put = (tabs: string[], active: string, r: any, z: number, extra: any = {}) => {
-      const max = !!w.max && tabs.includes(w.max), rect = max ? area : r;
+      const max = !!w.max && tabs.includes(w.max), rect = whole(max ? area : r);
       chrome.push({ key: extra.key, tabs, active, rect, z: max ? 60 : z, focused: tabs.includes(w.focus!), maxed: max, ...extra });
       at[active] = { x: rect.x + 1, y: rect.y + HEAD, w: rect.w - 2, h: rect.h - HEAD - 1, z: (max ? 60 : z) + 1 };
     };

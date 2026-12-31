@@ -4,7 +4,7 @@ import { html, signal, effect } from 'mux';
 import { stored, toast } from '../app.js';
 import { api } from '../api.js';
 import { exts, extInfo } from './ext.js';
-import { SAFE, harm } from './lookguard.js';
+import { SAFE, guard, harm, unguard } from './lookguard.js';
 import { COLOUR_THEMES } from './themes.js';
 
 const read = (key: string): string | null => { try { return localStorage.getItem(key); } catch { return null; } };
@@ -122,6 +122,9 @@ export function startThemes(on: (fn: (s: any, e: any) => void) => void) {
 // ---- the style sheet of a theme is on the page only while the theme is on. It stands outside the layers, after
 // everything else, so it wins without !important; the user's own size, font and colour choices win over it.
 let sheets: HTMLLinkElement[] = [], wanted = '';
+const takenOff = (id: string, why: string) => `The theme ${id} was taken off: ${why}.`;
+/** A theme has several styles; the first one that does harm takes the whole theme off. */
+const leaveOnce = (id: string, why: string) => { if (theme.peek() === id) leaveTheme(takenOff(id, why)); };
 let settled: Promise<string> = Promise.resolve('');
 /** Resolves when the theme on now is fully loaded: '' or why it was taken off again. */
 export const themeSettled = () => settled;
@@ -134,7 +137,8 @@ function wear(id: string, urls: string[]) {
     for (const l of old) l.remove();
     if (wanted !== key || !mine.length) return '';
     const why = harm(mine);
-    if (why) leaveTheme(`The theme ${id} was taken off: ${why}.`);
+    if (why) leaveTheme(takenOff(id, why));
+    else for (const l of mine) guard(l, (later) => leaveOnce(id, later));
     return why;
   });
 }
@@ -168,6 +172,8 @@ export function applyLook() {
     wear(id, owner ? (told.css || []).map(at) : []);
     const faces = (told?.fonts || []).filter((f: any) => /^\/ext\/[a-z0-9-]+\//.test(f.url))
       .map((f: any) => `@font-face{font-family:'${String(f.family).replace(/['\\\n\r]/g, '')}';src:url('${at(f.url).replace(/['\\\n\r]/g, '')}');font-weight:${parseInt(f.weight, 10) || 400};font-display:swap}`).join('');
+    // A palette from an extension is watched like its style sheet: text in the colour of the page hides as well.
+    if (told) guard(sheet, (why) => leaveOnce(id, why)); else unguard(sheet);
     sheet.textContent = faces + (v ? tokens(v.vars || {}, !!owner) : '') + custom(own);
     const detail = { id, scheme: root.dataset.scheme, bg: getComputedStyle(root).getPropertyValue('--bg').trim(), changed: was !== id + root.dataset.scheme };
     was = id + root.dataset.scheme;
