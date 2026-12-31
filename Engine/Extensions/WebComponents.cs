@@ -110,5 +110,6 @@ internal static partial class WebComponents
         [".ktx2"] = "image/ktx2", [".bin"] = "application/octet-stream", [".dat"] = "application/octet-stream",
         [".parquet"] = "application/octet-stream", [".sqlite"] = "application/octet-stream",
         [".db"] = "application/octet-stream", [".pdf"] = "application/pdf", [".zip"] = "application/zip",
+        [".pptx"] = "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     };
 }

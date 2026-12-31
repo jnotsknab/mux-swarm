@@ -129,9 +129,9 @@ def watch(path, changed, every=1.0):
             time.sleep(every)
             now = stamp()
             if now != last:
-                last = now
                 try:
                     changed()
+                    last = now
                 except Exception as e:  # noqa: BLE001 - a half-written or locked file: the next change tries again
                     print(f"watch: {e}", file=sys.stderr, flush=True)
     threading.Thread(target=loop, daemon=True).start()
@@ -331,7 +331,14 @@ def load(name, default):
 def save(name, value):
     tmp = DATA / (name + ".tmp")
     tmp.write_text(json.dumps(value, indent=1), encoding="utf-8")
-    tmp.replace(DATA / name)
+    for attempt in range(20):                                # a scanner or another process can hold the file for a moment
+        try:
+            tmp.replace(DATA / name)
+            return
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.05)
 
 
 def url(path):
@@ -343,7 +350,14 @@ def url(path):
 def terminal(title, view):
     if not getattr(terminal, "open", False):
         terminal.open = True
-        request("ui/open", id="view", title=title, view=view)
+
+        def show():                                          # on a thread: the answer comes in through the caller's own loop
+            try:
+                ask("ui/open", id="view", title=title, view=view)
+            except RuntimeError as e:
+                terminal.open = False
+                print(f"terminal view: {e}", file=sys.stderr, flush=True)
+        threading.Thread(target=show, daemon=True).start()
     else:
         request("ui/update", id="view", view=view)
 
