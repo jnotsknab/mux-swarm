@@ -1572,6 +1572,7 @@ public static partial class ServeMode
             sub = App.SubAgentsMode,
             psub = App.ParallelSubAgentsMode,
             effort = MuxConsole.CurrentEffort,
+            session = inSession ? MuxConsole.CurrentSessionId : null,
         });
     }
 

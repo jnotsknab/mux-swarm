@@ -99,7 +99,7 @@ async function fetchTitle(x: any) {
   try {
     const parts = await loadHistory(x.name, '');
     const first = parts.find((p) => p.kind === 'user');
-    titles.value = { ...titles.peek(), [x.name]: first ? first.text.replace(/\[file:[^\]]*\]\s*/g, '').split('\n')[0].slice(0, 90) : '' };
+    titles.value = { ...titles.peek(), [x.name]: first ? first.text.replace(/\[file:[^\]]*\]\s*/g, '').split('\n')[0].slice(0, 300) : '' };
   } catch { titles.value = { ...titles.peek(), [x.name]: '' }; }
   fetching.delete(x.name);
 }
@@ -123,16 +123,19 @@ const Threads = register('sidebar.section:threads', function StockThreads() {
   const asking = all.filter((t) => t.state === 'waiting').length, full = threads.value.length >= maxThreads.value;
   return html`<section class="threads d-wire" aria-label="Threads"><h2>Threads${asking > 0 && html`<em>${asking} asking</em>`}<small>${q ? `${list.length} match` : `${all.length} open${full ? ', at limit' : ''}`}</small></h2>
     ${list.map((t) => html`<${Thread} key=${t.id} t=${t}/>`)}
-    ${!q && all.length === 1 && html`<p class="empty">Only Main is open. Start a thread to run a second job while this one works.</p>`}</section>`;
+    ${!q && all.length === 1 && html`<p class="empty">One thread is open. Start another to run a second job while this one works.</p>`}</section>`;
 });
 const Sessions = register('sidebar.section:sessions', function StockSessions() {
   const q = query.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const hit = sessions.value.filter((x) => q.every((w) => (titleOf(x) + ' ' + x.name).toLowerCase().includes(w)));
+  // What is open above is not "previous": a conversation appears here once its thread moves on.
+  mapVersion.value;
+  const live = new Set(['', ...threads.value.map((t) => t.id)].map((id) => (session(id).info.value.session as string) || session(id).saved.value));
+  const hit = sessions.value.filter((x) => !live.has(x.name) && q.every((w) => (titleOf(x) + ' ' + x.name).toLowerCase().includes(w)));
   const pinned = hit.filter((x) => pins.value.includes(x.name)), rest = hit.filter((x) => !pins.value.includes(x.name)), page = shown.value;
   const groups: [string, any[]][] = [];
   for (const x of rest.slice(0, page)) { const g = bucket(x.mtime); if (groups[groups.length - 1]?.[0] !== g) groups.push([g, []]); groups[groups.length - 1][1].push(x); }
-  return html`<section class="prev" aria-label="Previous sessions"><h2>Previous sessions<small>${q.length ? `${hit.length} of ${sessions.value.length}` : sessions.value.length}</small></h2>
-    ${!sessions.value.length && html`<p class="empty">Nothing saved yet.</p>`}
+  return html`<section class="prev" aria-label="Previous sessions"><h2>Previous sessions<small>${q.length ? `${hit.length} found` : hit.length}</small></h2>
+    ${!hit.length && !q.length && html`<p class="empty">Nothing saved yet.</p>`}
     ${pinned.length > 0 && html`<h3><${Icon} name="pin" size=${14}/> Pinned</h3>${pinned.map((x) => html`<${SessionRow} key=${x.name} x=${x} group="Pinned"/>`)}`}
     ${groups.map(([g, list]) => html`<h3 key=${'h' + g}>${g}</h3>${list.map((x) => html`<${SessionRow} key=${x.name} x=${x} group=${g}/>`)}`)}
     ${rest.length > page && html`<button class="btn quiet showmore" data-nav onClick=${() => { shown.value += 100; }}>Show ${Math.min(100, rest.length - page)} older</button>`}</section>`;
@@ -153,10 +156,10 @@ export function RowMenu() {
   const x = m.saved ? sessions.value.find((s) => s.name === m.saved) : null;
   if (!t && !x) return null;
   return html`<div class="rowmenu" role="menu" ref=${el} onKeyDown=${(e: any) => { if (e.key === 'Escape') { e.stopPropagation(); menu.value = null; } }} style=${`left:${Math.max(8, m.x - 200)}px;top:${Math.max(8, Math.min(m.y, innerHeight - 250))}px`}>
-    ${t && html`<p><b>${t.name}</b>${[t.agent, t.model].filter(Boolean).join(' · ')} · context ${t.ctx}%</p>
+    ${t && html`<p><b>${t.name}</b>${[t.agent, t.model].filter(Boolean).join(' · ')} ${t.ctx ? ` · context ${t.ctx}%` : ''}</p>
       ${t.id && html`<button role="menuitem" onClick=${run(() => { renaming.value = 't:' + t.id; })}>Rename<kbd>F2</kbd></button>`}
       <button role="menuitem" disabled=${t.state !== 'working' && t.state !== 'waiting'} onClick=${run(() => t.s.stop())}>Stop the current turn<kbd>Esc</kbd></button>
-      ${t.id && html`<button role="menuitem" class="danger" onClick=${run(() => closeThread(t.id))}>Close thread (the session is saved)</button>`}`}
+      ${t.id && html`<button role="menuitem" class="danger" onClick=${run(() => closeThread(t.id))}>Close, keep the session</button>`}`}
     ${x && html`<p><b>${titleOf(x)}</b>${x.turnCount} messages</p>
       <button role="menuitem" onClick=${run(() => { viewing.value = null; resume(x.name); sidebarHooks.close(); })}>Resume here</button>
       <button role="menuitem" disabled=${threads.value.length >= maxThreads.value} onClick=${run(() => { viewing.value = null; resume(x.name, true); sidebarHooks.close(); })}>Resume in a new thread</button>
