@@ -297,4 +297,21 @@ public sealed class WebNextGuardTests(BrowserFixture browser) : IClassFixture<Br
             });
         });
     }
+
+    [BrowserTheory]
+    [InlineData("MacIntel", false)]
+    [InlineData("Win32", true)]
+    public Task OptionKeys_BelongToThePersonTyping_OnAMac(string platform, bool taken) => Run(async ui =>
+    {
+        await ui.Box.FocusAsync();
+        var prevented = await ui.Page.EvaluateAsync<bool[]>("""
+            () => [['@', 'KeyL'], ['ArrowLeft', 'ArrowLeft'], ['x', 'Digit1'], ['«', 'KeyQ']].map(([key, code]) =>
+              !document.querySelector('[data-mux=composer-input]').dispatchEvent(new KeyboardEvent('keydown', { key, code, altKey: true, bubbles: true, cancelable: true, composed: true })))
+            """);
+        Assert.All(prevented, p => Assert.Equal(taken, p));
+        await ui.Page.WaitForTimeoutAsync(300);
+        if (!taken) await Expect(ui.Box).ToBeVisibleAsync();
+        // Outside a field the shortcuts work everywhere.
+        Assert.True(await ui.Page.EvaluateAsync<bool>("() => !document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '2', code: 'Digit2', altKey: true, bubbles: true, cancelable: true }))"));
+    }, script: $"Object.defineProperty(navigator, 'platform', {{ get: () => '{platform}' }})");
 }
