@@ -15,7 +15,7 @@
 .bv-msg p { margin: 0; max-width: 46ch; } .bv-msg progress { width: min(240px, 80%); accent-color: var(--accent); }
 .bv-note { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); max-width: 80%; padding: 4px 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; background: var(--input); border: 1px solid var(--edge); border-radius: var(--radius); color: var(--muted); font-size: var(--small); }
 @container (max-width: 460px) { .bv-bar .btn { display: none; } }
-.panel-body .bv, .bv { container-type: inline-size; }
+.bv { container-type: inline-size; }
 
 .voice-b[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .voice-b[data-state="recording"], .voice-b[data-state="hearing"], .voice-b[data-state="speaking"] { animation: voice-pulse 1.2s infinite; }

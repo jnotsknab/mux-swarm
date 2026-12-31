@@ -74,6 +74,8 @@ public sealed class WebNextMediaTests : IAsyncLifetime
         public int TranscribeStatus { get; set; } = 200;
         public byte[] Frame { get; set; } = [];
         public WebSocket? Viewer { get; private set; }
+        /// <summary>The browser is not ready yet: the viewer socket stays silent.</summary>
+        public bool Hold { get; set; }
         public int Viewers;
 
         public static async Task<MediaServe> StartAsync()
@@ -130,9 +132,9 @@ public sealed class WebNextMediaTests : IAsyncLifetime
             using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
             Viewer = ws;
             Interlocked.Increment(ref Viewers);
-            await Send(new { type = "tabs", active = "a", tabs = new[] { new { id = "a", title = "<b>First</b>", url = "https://example.com/" }, new { id = "b", title = "Second", url = "about:blank" } } });
-            await Send(new { type = "status", status = "ready" });
-            await Send(new { type = "frame", data = Convert.ToBase64String(Frame) });
+            if (!Hold) await Send(new { type = "tabs", active = "a", tabs = new[] { new { id = "a", title = "<b>First</b>", url = "https://example.com/" }, new { id = "b", title = "Second", url = "about:blank" } } });
+            if (!Hold) await Send(new { type = "status", status = "ready" });
+            if (!Hold) await Send(new { type = "frame", data = Convert.ToBase64String(Frame) });
             var buf = new byte[1 << 16];
             try
             {
@@ -309,6 +311,24 @@ public sealed class WebNextMediaTests : IAsyncLifetime
             await Clean(page);
             await page.Context.CloseAsync();
         }
+    }
+
+    [BrowserFact]
+    public async Task BrowserPanel_ShowsTheDownload_ThenWhyTheStartFailed()
+    {
+        await using var serve = await MediaServe.StartAsync();
+        serve.Hold = true;
+        serve.Status = new { enabled = true, status = "downloading", version = "1.2.3", downloaded = 30, total = 120 };
+        var page = await Open(serve);
+        await Panel(page, "browser");
+        var over = page.Locator("[data-mux=browser] .bv-msg");
+        await Expect(over).ToContainTextAsync("Chrome for Testing 1.2.3");
+        await Expect(over.Locator("progress")).ToHaveAttributeAsync("value", "25");
+        serve.Status = new { enabled = true, status = "error", error = "<img src=x> no display" };
+        await Expect(over).ToContainTextAsync("The browser could not start: <img src=x> no display");   // shown as text
+        await Expect(over.Locator("img")).ToHaveCountAsync(0);
+        await Expect(over.GetByRole(AriaRole.Button, new() { Name = "Reconnect" })).ToBeVisibleAsync();
+        await Clean(page);
     }
 
     [BrowserFact]
