@@ -56,7 +56,7 @@ public class AgentViewHideTests
             Driver.SetSubAgentActivity(new[] { ("Worker", "working", TuiComponents.Accent), ("Worker 2", "working", TuiComponents.Accent) }, 0);
             Term.Output.Clear();
         }
-        private void Add(string name, string lane, string body)
+        public void Add(string name, string lane, string body)
         {
             var type = typeof(MuxConsole).GetNestedType("SubAgentCapture", BindingFlags.NonPublic)!;
             object capture = Activator.CreateInstance(type, nonPublic: true)!;
@@ -154,6 +154,26 @@ public class AgentViewHideTests
         Assert.Equal("Worker 2", MuxConsole.HideSubAgentLane("Worker 2"));
         Assert.Equal("Worker 2", MuxConsole.UnhideSubAgentLane("Worker 2"));
         Assert.Contains("Worker 2", MuxConsole.VisibleSubAgentLanes());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AgentsPastTheFifthRow_AreReachedByTheArrows_AndTakeHAndEnter(bool frame)
+    {
+        using var scope = new Scope(frame);
+        for (int i = 3; i <= 9; i++) scope.Add("Worker", $"Worker {i}", $"BODY{i}");
+        for (int i = 0; i < 12; i++) scope.Raw('j');   // eight reach the ninth lane, the rest clamp
+        scope.Raw('h'); scope.Close();
+        Assert.True(scope.Open());
+        Assert.Equal(new[] { "Worker 9" }, MuxConsole.HiddenSubAgentLanes());
+        Assert.Contains("9 running", Plain(scope.Term.Output.ToString()));
+
+        scope.Enter();
+        Assert.True(scope.Open());
+        Assert.Equal("Worker 9", scope.Driver.ForegroundAgent);
+        Assert.True(scope.Driver.IsSubAgentExpanded("Worker 9"));
+        Assert.Empty(MuxConsole.HiddenSubAgentLanes());
     }
 
     [Theory]
