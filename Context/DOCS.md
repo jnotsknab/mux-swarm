@@ -2165,7 +2165,8 @@ state word; `label=""` hides it from screen readers where the word is already th
 turns each new app on in the web UI. `POST /api/apps` creates one from a template (`blank`, `checklist`, `timer`), `.../keep` moves it
 to `Extensions/` and trusts it, `DELETE /api/apps/<name>` moves it to `apps/.trash`. Agents get `app_open`, `app_tool` and `ui_layout` by
 listing `Apps` in `mcpServers`; the bundled `mini-apps` skill is their guide. `app_tool` uses a tool of any open app, also of one opened
-after the session began.
+after the session began. It is no way around other settings: `extensions.agents` and every `intercepts` rule apply as in a direct call of
+`<extension>_<tool>`, and an extension that is not a mini app needs its entry in the agent's `mcpServers` or `toolPatterns`.
 
 **Ready-made apps** ship in `Runtime/gallery` and are only files until opened, from the Extensions panel, with `/apps open <name>`, or
 `POST /api/gallery/<name>/open` (`GET /api/gallery` lists them). Opening copies the app into `<sandbox>/apps/<name>`; from then on it is an

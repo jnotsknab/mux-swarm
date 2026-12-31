@@ -56,6 +56,7 @@ internal static partial class ExtensionHub
     {
         public HashSet<string> Opened { get; set; } = [];
         public HashSet<string> Approved { get; set; } = [];
+        public HashSet<string> Kept { get; set; } = [];       // moved to the extensions by the user, still used as apps
     }
 
     private static AppState ReadState()
@@ -194,6 +195,9 @@ internal static partial class ExtensionHub
         finally { Waiters.TryRemove(new KeyValuePair<string, TaskCompletionSource<Report>>(name, waiter)); }
     }
 
+    /// <summary>A mini app, or one the user kept: agents reach those through <c>Apps</c> alone.</summary>
+    internal static bool IsApp(string name, string dir) => IsAppDirectory(dir) || ReadState().Kept.Contains(name);
+
     /// <summary>An installed extension with a panel of its own: what a kept app is.</summary>
     internal static bool IsKeptApp(Info row) => row is { Kind: "extension", Api: not null } && (row.Components.Count > 0 || row.Commands.Count > 0);
 
@@ -245,7 +249,7 @@ internal static partial class ExtensionHub
             ExtensionGallery.Forget(name);
             if (!config.Extensions.Trusted.Contains(name)) config.Extensions.Trusted.Add(name);
             SaveConfig(config);
-            UpdateState(s => { s.Opened.Remove(name); s.Approved.Remove(name); });
+            UpdateState(s => { s.Opened.Remove(name); s.Approved.Remove(name); s.Kept.Add(name); });
         }
         Reload(name);
         return new(true, $"moved to {target}", "on");

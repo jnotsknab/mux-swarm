@@ -56,6 +56,8 @@ public sealed class ProcessCleanup : IDisposable
         }
     }
 
+    private readonly PosixSignalRegistration? _sighup;   // kept: a registration that nothing refers to is collected
+
     private ProcessCleanup()
     {
         if (PlatformContext.IsWindows)
@@ -69,7 +71,7 @@ public sealed class ProcessCleanup : IDisposable
 
         if (!PlatformContext.IsWindows)
         {
-            PosixSignalRegistration.Create(PosixSignal.SIGHUP, ctx =>
+            _sighup = PosixSignalRegistration.Create(PosixSignal.SIGHUP, ctx =>
             {
                 ctx.Cancel = true;
                 Shutdown();
