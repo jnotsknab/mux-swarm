@@ -1610,9 +1610,7 @@ public static class MultiAgentOrchestrator
                 {
                     var contentParts = new List<AIContent>();
 
-                    string textPart = imageRegex.Replace(subTask, "").Trim();
-                    contentParts.Add(new TextContent(
-                        PreambleBuilder.WrapTask(specialist.Def.Name, textPart)));
+                    contentParts.Add(new TextContent(taskInstruction));
 
                     foreach (Match match in imageMatches)
                     {
