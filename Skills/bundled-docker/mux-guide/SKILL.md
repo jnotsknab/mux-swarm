@@ -60,8 +60,8 @@ tiles, `ui_look {"theme":...}` sets the colour theme. "Show me the board next to
 3. With neither: offer `/sub` (sub-agents), or a new thread for each task. Do not do the tasks in the chat and call it background.
 
 ## When these tools are missing
-Setups from before 0.16 do not give agents `app_open`, `ui_layout` and `ui_look`. Tell the user the one step: type **`/apps on`** (it turns
-extensions on and gives the default agent the tools; `/apps on <agent>` for another one), then start a new session with `/qc`. By hand:
+Setups from before 0.16 do not give agents `app_open`, `ui_layout` and `ui_look`. Then do not search files or ask what is meant: tell the user the one step: type **`/apps on`** (it turns
+extensions on and gives you the tools; `/apps on <agent>` for another one), then start a new session with `/qc`. By hand:
 `extensions.enabled: true` in Config.json and `"Apps"` in the agent's `mcpServers` in Swarm.json.
 
 ## Looking things up

@@ -2200,7 +2200,7 @@ after the session began. It is no way around other settings: `extensions.agents`
 `<extension>_<tool>`, and an extension that is not a mini app needs its entry in the agent's `mcpServers` or `toolPatterns`.
 
 **Turning apps on.** New installs have extensions on, and `/setup` gives `Apps` to the default agent and to CodeAgent. An older setup has neither until
-the user types `/apps on` (or `/apps on <agent>`): it sets `extensions.enabled`, adds `"Apps"` to that agent's `mcpServers`, changes nothing else, and the
+the user types `/apps on` (or `/apps on <agent>`): it sets `extensions.enabled`, adds `"Apps"` to the `mcpServers` of the agent the user talks to (or the named one), changes nothing else, and the
 agent has the tools from its next session on. An extension with code still needs its own trust.
 
 **Other sites in an app.** A component may show another site in an `<iframe>`; it runs in its own space. Video players work, go full screen, and keep

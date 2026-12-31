@@ -145,6 +145,34 @@ public sealed class ExtensionLookTests : IDisposable
         Assert.Equal((null, null), AppsSetup.Grant(old, "nobody"));
     }
 
+    /// <summary>The lead's definition is kept for the life of the process: without a fresh one the next session had no new tools.</summary>
+    [Fact]
+    public void AfterAppsOn_TheAgentTheUserTalksTo_HasTheToolsInItsNextSession()
+    {
+        string swarm = PlatformContext.SwarmPath, config = PlatformContext.ConfigPath;
+        var before = new[] { swarm, config }.ToDictionary(p => p, p => File.Exists(p) ? File.ReadAllBytes(p) : null);
+        var (lead, setup, all) = (SingleAgentOrchestrator.AgentDef, App.Config, App.SwarmConfig);
+        try
+        {
+            Write(swarm, """{ "singleAgent": { "name": "Lead", "mcpServers": [] }, "agents": [ { "name": "Coder", "description": "d", "mcpServers": [ "Shell" ] } ] }""");
+            Write(config, """{ "mine": 1 }""");
+            App.Config = _config;
+            _config.Extensions.Enabled = false;
+            SingleAgentOrchestrator.AgentDef = CliCmdUtils.LeadAgentChoices().Single(d => d.Name == "Coder");
+            AppsSetup.Run(null);
+            var tools = SingleAgentOrchestrator.AgentDef.ToolFilter([.. AppTools.Build()]).Select(t => t.Name);
+            Assert.Contains(AppTools.LookName, tools);
+            Assert.True(Json(File.ReadAllText(config)).GetProperty("extensions").GetProperty("enabled").GetBoolean());
+            Assert.Equal(1, Json(File.ReadAllText(config)).GetProperty("mine").GetInt32());
+            Assert.Empty(Json(File.ReadAllText(swarm)).GetProperty("singleAgent").GetProperty("mcpServers").EnumerateArray());
+        }
+        finally
+        {
+            (SingleAgentOrchestrator.AgentDef, App.Config, App.SwarmConfig) = (lead, setup, all);
+            foreach (var (path, bytes) in before) if (bytes is null) File.Delete(path); else File.WriteAllBytes(path, bytes);
+        }
+    }
+
     [Fact]
     public void TheToolIsPartOfTheAppsGroup_AndNamesTheGuide()
     {
