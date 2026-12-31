@@ -1,5 +1,6 @@
 // The built-in panels.
 import { html, useState } from 'mux';
+import { ask } from './pop.js';
 import { register } from './parts.js';
 import { Extensions, Source } from './apps.js';
 import { Chat } from './chat.js';
@@ -47,7 +48,7 @@ export const panels: Panel[] = [
 ];
 
 export async function restartServe() {
-  if (!confirm('Restart the serve process? Running turns stop.')) return;
+  if (!await ask({ title: 'Restart the server?', text: 'Running turns stop. The page reconnects by itself.', ok: 'Restart', danger: true })) return;
   try { await api('/api/restart', { method: 'POST' }); toast('Restarting. The page reconnects by itself.'); } catch (e: any) { toast(e.message); }
 }
 export const checkUpdate = updateCheck;

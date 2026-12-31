@@ -1,5 +1,6 @@
 // Workflows, schedules and daemon activity: the same endpoints the old page's Flows lane used.
 import { html, signal, effect, useEffect, useState } from 'mux';
+import { ask } from '../pop.js';
 import { Icon } from '../icons.js';
 import { Markdown } from '../md.js';
 import { api } from '../../api.js';
@@ -83,7 +84,7 @@ function Saved() {
   if (!saved.length) return html`<p class="muted">No saved workflows. Start one with New, then save a run from Activity to reuse it here.</p>`;
   const run = async (name: string) => { set(name); if (await attempt('Run', () => post(`/api/workflows/saved/${enc(name)}/run`))) started(); set(''); };
   const drop = async (name: string) => {
-    if (!confirm(`Delete saved workflow "${name}"? This removes it from disk.`)) return;
+    if (!await ask({ title: `Delete ${name}?`, text: 'The saved workflow is removed from disk.', ok: 'Delete', danger: true })) return;
     await attempt('Delete', () => call('/api/workflows/saved/' + enc(name), { method: 'DELETE' }));
     void load();
   };
@@ -208,7 +209,7 @@ function Triggers({ stamp }: { stamp: number }) {
       <div class="row wrap">${t.goal && html`<button class="btn" disabled=${!d.enabled || busy === t.id} title=${d.enabled ? 'Run the goal now' : 'Start the daemon first'} onClick=${() => act(t.id, 'Fire', async () => { await daemonPost(`/api/daemon/${enc(t.id)}/fire`); toast('Fired ' + t.id); })}><${Icon} name="play" size=${14}/> Fire now</button>`}
         <button class="btn" disabled=${busy === t.id} onClick=${() => act(t.id, 'Change', () => daemonPost(`/api/daemon/${enc(t.id)}/toggle`, { enabled: !t.enabled }))}>${t.enabled ? 'Mute' : 'Unmute'}</button>
         ${t.goal && t.goal.length > 120 && html`<button class="chip" aria-expanded=${wide.has(t.id)} onClick=${() => widen(t.id)}>${wide.has(t.id) ? 'Show less' : 'Show more'}</button>`}<span class="grow"></span>
-        <button class="btn quiet g-danger" onClick=${() => { if (confirm(`Delete trigger "${t.id}"? This rewrites Config.json.`)) void act(t.id, 'Delete', () => api('/api/daemon/' + enc(t.id), { method: 'DELETE' })); }}>Delete</button></div></section>`)}`;
+        <button class="btn quiet g-danger" onClick=${async () => { if (await ask({ title: `Delete the trigger ${t.id}?`, text: 'This changes Config.json.', ok: 'Delete', danger: true })) void act(t.id, 'Delete', () => api('/api/daemon/' + enc(t.id), { method: 'DELETE' })); }}>Delete</button></div></section>`)}`;
 }
 
 // ---- runs

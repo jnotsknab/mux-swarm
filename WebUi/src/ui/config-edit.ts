@@ -1,5 +1,6 @@
 // Config.json and Swarm.json, edited as text through /api/config-files (only with serve.configExposed).
 import { html, useEffect, useState } from 'mux';
+import { ask } from './pop.js';
 import { api } from '../api.js';
 import { config, toast } from '../app.js';
 
@@ -41,7 +42,7 @@ export function ConfigEditor() {
     <div class="row wrap"><div class="seg" role="group" aria-label="File">${FILES.map(([v, t]) => html`<button key=${v} type="button" aria-pressed=${which === v} onClick=${() => setWhich(v)}>${t}${drafts[v] && drafts[v].text !== drafts[v].saved ? ' *' : ''}</button>`)}</div>
       <span class="grow"></span>
       <button type="button" class="btn quiet" disabled=${!d} onClick=${() => edit(JSON.stringify(JSON.parse(d.text.replace(/^\uFEFF/, '')), null, 2))} hidden=${!!bad}>Format</button>
-      <button type="button" class="btn" disabled=${!d} onClick=${() => { if (!dirty || confirm('Discard your changes and read the file again?')) void load(false); }}>Reload</button>
+      <button type="button" class="btn" disabled=${!d} onClick=${async () => { if (!dirty || await ask({ title: 'Discard your changes?', text: 'The file is read again from disk.', ok: 'Discard', danger: true })) void load(false); }}>Reload</button>
       <button type="button" class="btn main" disabled=${!dirty || !!bad || busy} onClick=${save}>Save</button></div>
     <textarea class="cfg-text" aria-label=${which === 'config' ? 'Config.json' : 'Swarm.json'} spellcheck=${false} value=${d ? d.text : ''} placeholder="Loading…" readOnly=${!d}
       onInput=${(e: any) => edit(e.target.value)} onKeyDown=${(e: any) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void save(); } }}></textarea>

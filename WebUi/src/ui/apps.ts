@@ -5,6 +5,7 @@ import { toast, cur } from '../app.js';
 import { Icon } from './icons.js';
 import { partNames } from './parts.js';
 import { submit } from './composer.js';
+import { ask } from './pop.js';
 import { exts, extInfo, openPanel, layoutHook, post, tell, compose, type Ext } from './ext.js';
 
 const STATE: Record<string, string> = { on: 'On', disabled: 'Off', untrusted: 'Not trusted', closed: 'Not opened', waiting: 'Waits for you', error: 'Error' };
@@ -60,7 +61,7 @@ function Detail({ x }: { x: Ext }) {
       ${stopped(x) && html`<button class="btn main" onClick=${() => tell(post(`/api/ext/${n}/reload`))}><${Icon} name="refresh" size=${14}/> Start again</button>`}
       <button class="btn" onClick=${() => edit(n)}><${Icon} name="edit" size=${14}/> Source</button>
       ${on && html`<button class="btn" onClick=${async () => { if (app ? await tell(post(`/api/apps/${n}/close`)) : await enable(false)) layoutHook.apply(x.components.filter((c) => c.slot === 'panel').map((c) => ({ op: 'close', panel: `${n}/${c.id}` }))); }}>${app ? 'Close' : 'Turn off'}</button>`}
-      ${app && html`<button class="btn quiet" onClick=${async () => { if (confirm(`Delete ${n}? Its folder moves to apps/.trash.`) && await tell(api(`/api/apps/${n}`, { method: 'DELETE' }))) toast(`${n} moved to apps/.trash.`); }}><${Icon} name="trash" size=${14}/> Delete</button>`}</div>
+      ${app && html`<button class="btn quiet" onClick=${async () => { if (await ask({ title: `Delete ${n}?`, text: 'Its folder moves to apps/.trash. What it saved stays.', ok: 'Delete', danger: true }) && await tell(api(`/api/apps/${n}`, { method: 'DELETE' }))) toast(`${n} moved to apps/.trash.`); }}><${Icon} name="trash" size=${14}/> Delete</button>`}</div>
     ${x.state === 'untrusted' && html`<p class="muted">It runs code on this computer. Trust it only if you know where it comes from.</p>`}
     ${x.css.length > 0 && x.api !== 1 && html`<p class="muted">Its stylesheet was written for the classic page and is not used here.</p>`}
     ${facts.length > 0 && html`<dl>${facts.map(([k, v], i) => html`<dt key=${'t' + i}>${k}</dt><dd key=${'d' + i}>${v}</dd>`)}</dl>`}
@@ -95,7 +96,7 @@ export function Source() {
     if ((k.ctrlKey || k.metaKey) && k.key === 's') { k.preventDefault(); void put(text); }
     if (k.key === 'Tab' && !k.shiftKey) { k.preventDefault(); k.target.setRangeText('  ', k.target.selectionStart, k.target.selectionEnd, 'end'); setText(k.target.value); }
   };
-  return html`<div class="source"><div class="row wrap bar2"><b>${x.kind === 'app' ? 'apps' : 'extensions'}/${x.name}</b>${files.map((f) => html`<button key=${f} class="chip" aria-pressed=${f === path} onClick=${() => { if (text === saved || confirm('Discard the changes in this file?')) editing.value = { name: e.name, path: f }; }}>${f}</button>`)}</div>
+  return html`<div class="source"><div class="row wrap bar2"><b>${x.kind === 'app' ? 'apps' : 'extensions'}/${x.name}</b>${files.map((f) => html`<button key=${f} class="chip" aria-pressed=${f === path} onClick=${async () => { if (text === saved || await ask({ title: 'Discard the changes?', text: 'This file has changes that are not saved.', ok: 'Discard', danger: true })) editing.value = { name: e.name, path: f }; }}>${f}</button>`)}</div>
     <textarea spellcheck="false" aria-label=${'Source of ' + path} value=${text} onInput=${(k: any) => setText(k.target.value)} onKeyDown=${key}></textarea>
     ${bad && html`<pre class="bad" role="alert">${bad}</pre>`}
     <div class="row wrap bar2"><button class="btn main" disabled=${text === saved} onClick=${() => put(text)}>Save</button><button class="btn" disabled=${!undo.current.length} onClick=${() => put(undo.current.pop()!, true)}>Undo last save</button>

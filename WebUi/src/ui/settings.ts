@@ -1,6 +1,7 @@
 // The Settings panel: every choice of this browser, the look, and the engine's files and updates. Other parts of the
 // page add their own rows with addSettings() (../prefs.js).
 import { html, signal, useEffect, useRef, useState } from 'mux';
+import { ask } from './pop.js';
 import { Icon } from './icons.js';
 import { addSettings, sections, prefs, defaults, pref, setPref, writePrefs, type Row } from '../prefs.js';
 import { theme, overrides, scheme, motion, themes, fixedScheme, chooseTheme, SCHEMES, MOTIONS } from './look.js';
@@ -186,8 +187,8 @@ async function importFile(file: File) {
   }
   toast('Settings imported.');
 }
-function resetAll() {
-  if (!confirm('Reset every setting of this browser to the standard? Uploaded fonts and your own colours are removed. Config.json and Swarm.json are not touched.')) return;
+async function resetAll() {
+  if (!await ask({ title: 'Reset every setting?', text: 'All settings of this browser go back to the standard. Uploaded fonts and your own colours are removed. Config.json and Swarm.json are not touched.', ok: 'Reset', danger: true })) return;
   writePrefs({}); overrides.value = {}; chooseTheme('gazette'); scheme.value = 'system'; motion.value = 'full';
   toast('Settings reset.');
 }

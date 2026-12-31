@@ -695,3 +695,5 @@ span.g-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-
 .toasts { bottom: auto; top: 58px; }
 .latest { opacity: .96; } @container (max-width: 560px) { .latest-at { justify-items: end; } .latest { right: 10px; font-size: 0; min-width: 36px; justify-content: center; } }
 }
+.listing section + section { margin-top: 12px; } .listing h4 { margin: 0 0 3px; font-size: var(--ui-size); } .listing dl { display: grid; grid-template-columns: minmax(90px, max-content) minmax(0, 1fr); gap: 0 16px; margin: 0; } .listing :is(dt, dd) { margin: 0; padding: 4px 0; border-bottom: 1px solid var(--border); } .listing dt { font: 500 var(--code)/1.6 var(--mono); overflow-wrap: anywhere; }
+@container (max-width: 520px) { .listing dl { grid-template-columns: minmax(0, 1fr); } .listing dt { border-bottom: 0; padding-bottom: 0; } }

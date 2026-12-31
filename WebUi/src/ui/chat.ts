@@ -206,11 +206,14 @@ function View({ it, session, ctx }: { it: any; session?: Session; ctx?: { newest
     case 'hint': return html`<${Hint} it=${it} session=${session}/>`;
     case 'cleared': return html`<p class="cleared"><span>${it.why}</span>${it.stash.length > 0 && session && html`<button type="button" class="btn" onClick=${() => session.restore(it)}><${Icon} name="undo" size=${14}/> Undo</button>`}<kbd>Ctrl L</kbd></p>`;
     case 'out': return html`<div class="out-card">${it.title && html`<h3>${it.title}</h3>`}<${CopyButton} text=${it.text}/><${Clamp} lines=${18} fold=${folds() && it.text.split('\n').length > 24} more="Show all"><pre>${it.text}</pre><//></div>`;
+    case 'listing': return html`<div class="out-card listing"><h3>${it.title}</h3>${it.note && html`<p class="muted">${it.note}</p>`}<${CopyButton} text=${it.text}/>
+      <${Clamp} lines=${18} fold=${folds() && it.text.split('\n').length > 24} more="Show all">${it.groups.map((g: any) => html`<section>${g.title && html`<h4>${g.title}</h4>`}
+        ${g.rows.length > 0 && html`<dl>${g.rows.map(([k, v]: [string, string]) => html`<dt>${k}</dt><dd>${v}</dd>`)}</dl>`}${g.pre.length > 0 && html`<pre>${g.pre.join('\n')}</pre>`}</section>`)}<//></div>`;
     case 'table': return html`<div class="prose"><div class="table-wrap"><table><thead><tr>${it.columns.map((c: any) => html`<th>${String(c)}</th>`)}</tr></thead><tbody>${it.rows.map((r: any) => html`<tr>${(Array.isArray(r) ? r : Object.values(r)).map((c: any) => html`<td>${String(c)}</td>`)}</tr>`)}</tbody></table></div></div>`;
     case 'history': {
       const parts = it.parts.value;
       if (!parts) return html`<p class="note info">Loading the saved conversation…</p>`;
-      return html`<div>${arrange(parts).map((p: any) => html`<div class="item" key=${p.key}><${View} it=${p} ctx=${{ newest: 0, asked: Infinity, ended: 0 }}/></div>`)}<p class="divider"><span>Resumed here</span></p></div>`;
+      return html`<div><${Past} parts=${parts} asked=${Infinity}/><p class="divider"><span>Resumed here</span></p></div>`;
     }
   }
   return null;
@@ -230,13 +233,24 @@ function Welcome({ session }: { session: Session }) {
     <p class="keys"><span><kbd>/</kbd> commands</span><span><kbd>@</kbd> files</span><span><kbd>↑</kbd> history</span><span><kbd>Esc</kbd> stop</span><span><kbd>Ctrl L</kbd> clear the screen</span></p></div>`;
 }
 
+/** A saved conversation: the end first, earlier parts on request. What is being read stays in place. */
+function Past({ parts, asked }: { parts: any[]; asked: number }) {
+  const [shown, setShown] = useState(200), top = useRef<any>(null), held = useRef<any>(null), from = Math.max(0, parts.length - shown);
+  useLayoutEffect(() => { const h = held.current; if (!h) return; held.current = null;
+    const box = h.el.closest('.transcript'); let n = 0;
+    const fix = () => { box.scrollTop += h.el.getBoundingClientRect().top - h.y; if (++n < 6) requestAnimationFrame(fix); }; fix(); }, [shown]);
+  const more = () => { const el = top.current.querySelector('.item'); held.current = { el, y: el.getBoundingClientRect().top }; setShown(shown + 200); };
+  return html`<div ref=${top}>${from > 0 && html`<button type="button" class="btn quiet" onClick=${more}>Show ${Math.min(200, from)} earlier items</button>`}
+    ${arrange(parts.slice(from)).map((p: any) => html`<div class="item" key=${p.key}><${View} it=${p} ctx=${{ newest: 0, asked, ended: 0 }}/></div>`)}</div>`;
+}
+
 function Saved() {
   const v = viewing.value!;
   return html`<div class="chat"><div class="thead saved"><span class="nm">${v.title}</span><small>Saved session</small><span class="grow"></span>
       <button class="btn main" onClick=${() => { viewing.value = null; void resume(v.name); }}>Resume here</button>
       ${threads.value.length < maxThreads.value && html`<button class="btn" onClick=${() => { viewing.value = null; void resume(v.name, true); }}>In a new thread</button>`}
       <button class="btn quiet" onClick=${() => { viewing.value = null; }}>Back</button></div>
-    <div class="transcript" role="log"><div class="column">${!v.parts ? html`<p class="note info">Loading…</p>` : arrange(v.parts).map((p: any) => html`<div class="item" key=${p.key}><${View} it=${p} ctx=${{ newest: 0, asked: 0, ended: 0 }}/></div>`)}</div></div></div>`;
+    <div class="transcript" role="log"><div class="column">${!v.parts ? html`<p class="note info">Loading…</p>` : html`<${Past} parts=${v.parts} asked=${0}/>`}</div></div></div>`;
 }
 
 const PAGE = 150;

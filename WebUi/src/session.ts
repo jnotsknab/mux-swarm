@@ -387,12 +387,18 @@ export class Session {
           if (!this.list.some((i) => i.kind === 'hint' && i.agent === hint[1])) { this.endText(); this.add({ kind: 'hint', agent: hint[1] }); }
           return;
         }
+        const list = listing(text);
+        if (list) { this.endText(); this.add({ kind: 'listing', ...list, text }); return; }
         if (!this.reply && text.length <= 200) { this.write('info', text); return this.note('status', 'info', text); }
         this.endText();
         this.add({ kind: 'out', text });
         return;
       }
-      case 'panel': this.endText(); this.add({ kind: 'out', title: plain(ev.title), text: plain(ev.content) }); return;
+      case 'panel': {
+        const title = plain(ev.title), list = /^Loaded Skills/i.test(title) ? skillRows(title, plain(ev.content)) : null;
+        if (list) { this.endText(); this.add({ kind: 'listing', ...list, text: plain(ev.content) }); return; }
+        this.endText(); this.add({ kind: 'out', title, text: plain(ev.content) }); return;
+      }
       case 'table': this.endText(); this.add({ kind: 'table', columns: ev.columns || [], rows: ev.rows || [] }); return;
       case 'step': { const t = `Step ${ev.number ?? ''}: ${plain(ev.title)}`; this.write('info', t); return this.note('status', 'info', t); }
       case 'debug': {
@@ -529,7 +535,29 @@ export class Session {
   }
 }
 
-const PAGE = 200;
+interface Listing { title: string; note: string; groups: { title: string; rows: [string, string][]; pre: string[] }[] }
+/** The command reference (/help) comes as aligned text; as a table it can be read in any width. */
+function listing(text: string): Listing | null {
+  if (!/^\W*Mux-Swarm\s+\u2014/.test(text)) return null;
+  const [head, ...lines] = text.trim().split(/\r?\n/), at = head.indexOf('\u2014'), groups: Listing['groups'] = [];
+  for (const raw of lines) {
+    if (!raw.trim()) continue;
+    if (!/^\s/.test(raw)) { groups.push({ title: raw.trim(), rows: [], pre: [] }); continue; }
+    if (!groups.length) groups.push({ title: '', rows: [], pre: [] });
+    const g = groups[groups.length - 1], m = /^(\S+(?:\s+<[^>]+>)?)\s{2,}(.+)$/.exec(raw.trim());
+    if (m) g.rows.push([m[1], m[2]]); else g.pre.push(raw.trim());
+  }
+  return { title: head.slice(0, at).trim(), note: head.slice(at + 1).trim(), groups };
+}
+function skillRows(title: string, text: string): Listing | null {
+  const rows: [string, string][] = [];
+  for (const line of text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)) {
+    const m = /^(\S+)\s{2,}(.+)$/.exec(line);
+    if (m) rows.push([m[1], m[2]]); else if (rows.length) rows[rows.length - 1][1] += ' ' + line; else rows.push([line, '']);
+  }
+  return rows.length ? { title: 'Skills', note: (/\((\d+)\)/.exec(title)?.[1] || rows.length) + ' loaded', groups: [{ title: '', rows, pre: [] }] } : null;
+}
+
 export async function loadHistory(id: string, thread: string): Promise<any[]> {
   const j = await api(`/api/download/sessions/${encodeURIComponent(id)}/agent_session.json`, {}, thread);
   const data = typeof j === 'string' ? JSON.parse(j) : j;
@@ -537,7 +565,7 @@ export async function loadHistory(id: string, thread: string): Promise<any[]> {
   const out: any[] = [], calls = new Map<string, any>();
   let key = 0;
   const short = (v: any) => (typeof v === 'string' ? v : JSON.stringify(v, null, 2) || '').replace(/[A-Za-z0-9+\/=]{2000,}/g, '[binary data]');
-  for (const m of messages.slice(-PAGE)) {
+  for (const m of messages) {
     const role = String(m.role || '').toLowerCase();
     for (const c of m.contents || []) {
       const t = c.$type || c.type;
@@ -554,6 +582,5 @@ export async function loadHistory(id: string, thread: string): Promise<any[]> {
       }
     }
   }
-  if (messages.length > PAGE) out.unshift({ kind: 'note', level: 'info', text: `${messages.length - PAGE} earlier messages are not shown.`, key: 0 });
   return out;
 }

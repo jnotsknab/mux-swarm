@@ -1,5 +1,6 @@
 // The node graph panel: the canvas, the selected node, linked peers and another runtime's own page.
 import { html, useEffect, useLayoutEffect, useRef, useState, signal } from 'mux';
+import { ask as askFirst } from '../pop.js';
 import { Icon } from '../icons.js';
 import { toast, session } from '../../app.js';
 import { graph, statuses, selected, nodeOf, addNode, updateNode, deleteNode, setMain, setActive, setView, addEdge, deleteEdge, peersOf, probe, probeAll, seed, httpUrl, wsScheme, normalizeUrl, NODE_W, NODE_H, type Node } from './store.js';
@@ -117,14 +118,14 @@ function Canvas({ svg, onAdd }: { svg: any; onAdd: (at: { x: number; y: number }
 }
 
 /** The old page's "navigate": a new tab, or a reload when the node is this page. */
-function newTab(n: Node) {
+async function newTab(n: Node) {
   const href = httpUrl(n);
   if (!href) return;
   setActive(n.id);
   let u: URL;
   try { u = new URL(href + '?ui=next'); } catch { return toast('That address is not valid.'); }
   if (u.host === location.host && u.protocol === location.protocol) { location.reload(); return; }
-  if (location.protocol === 'https:' && u.protocol === 'http:' && !confirm('This page is HTTPS but the target is plain HTTP. The browser may block it. Continue?')) return;
+  if (location.protocol === 'https:' && u.protocol === 'http:' && !await askFirst({ title: 'Open it anyway?', text: 'This page uses HTTPS and the target plain HTTP. The browser may block it.', ok: 'Open' })) return;
   // With noopener, open() returns null even when it worked, so detach by hand and keep the blocked case visible.
   const w = window.open('about:blank', '_blank');
   if (!w) return toast('Popup blocked. Allow popups to open the node in a new tab: ' + u);
@@ -163,7 +164,7 @@ function NodeForm({ n }: { n: Node }) {
       <button class="btn" onClick=${() => probe(n)}>Test connection</button>
       ${here ? html`<button class="btn" onClick=${() => chatHere(null)}>Stop chatting with it</button>` : n.url !== location.host && html`<button class="btn" title="The main chat of this window talks to this runtime" onClick=${() => chatHere(n)}>Chat with it here</button>`}</div>
     <div class="row wrap"><button class="btn" disabled=${g.mainId === n.id} onClick=${() => setMain(n.id)}>${g.mainId === n.id ? 'Main node' : 'Set as main'}</button><span class="grow"></span>
-      <button class="btn quiet g-danger" onClick=${() => { if (confirm(`Delete the node "${n.label}"?`)) { deleteNode(n.id); selected.value = null; } }}>Delete</button></div>
+      <button class="btn quiet g-danger" onClick=${async () => { if (await askFirst({ title: `Delete the node ${n.label}?`, text: 'Its links go too. The runtime itself is not touched.', ok: 'Delete', danger: true })) { deleteNode(n.id); selected.value = null; } }}>Delete</button></div>
     ${links.length > 0 && html`<div class="row wrap">${links.map((e) => { const o = nodeOf(e.from === n.id ? e.to : e.from); return o && html`<button key=${e.id} class="chip" title="Remove this link" aria-label=${'Unlink ' + o.label} onClick=${() => deleteEdge(e.id)}>${e.from === n.id ? 'to' : 'from'} ${o.label} ×</button>`; })}</div>`}
     ${free.length > 0 && html`<select class="field" aria-label="Link to another node" value="" onChange=${(e: any) => { if (e.target.value) addEdge(n.id, e.target.value); e.target.value = ''; }}><option value="">Link to…</option>${free.map((o) => html`<option key=${o.id} value=${o.id}>${o.label}</option>`)}</select>`}
   </section>`;

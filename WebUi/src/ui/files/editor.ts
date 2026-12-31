@@ -1,5 +1,6 @@
 // The workspace panel: file tabs, an address bar, preview and editor, and Follow (open what the agent writes).
 import { html, useEffect, useRef, useState } from 'mux';
+import { ask } from '../pop.js';
 import { Icon } from '../icons.js';
 import { toast } from '../../app.js';
 import { lay, ws, act, isPhone } from '../workspace.js';
@@ -38,7 +39,7 @@ function Tabs() {
   return html`<div class="ws-tabs" role="tablist" aria-label="Open files">${ids.map((id) => {
     const d = docs.doc(id);
     if (!d) return null;
-    const shut = (e: any) => { e.stopPropagation(); if (docs.close(id)) forget(id); };
+    const shut = async (e: any) => { e.stopPropagation(); if (await docs.close(id)) forget(id); };
     return html`<div key=${id} class=${'ws-tab' + (docs.active.value === id ? ' on' : '')} onAuxClick=${(e: any) => e.button === 1 && shut(e)}>
       <button role="tab" aria-selected=${docs.active.value === id} title=${d.meta?.path || id.replace(/^url:/, '')} onClick=${() => docs.select(id)}>${d.dirty && html`<span class="ws-dot" role="img" aria-label="unsaved changes"></span>`}${d.name}</button>
       <button class="ws-x" title="Close" aria-label=${'Close ' + d.name} onClick=${shut}><${Icon} name="x" size=${12}/></button></div>`;
@@ -80,7 +81,7 @@ function Conflict({ d }: { d: docs.Doc }) {
   const gone = d.stale === 'deleted';
   return html`<div class="ws-conflict" role="alert"><span>${gone ? 'The file was deleted or moved. Your text is kept here.' : 'The file changed on disk since you opened it. Saving would overwrite that change.'}</span>
     <div class="row">${!gone && d.compare == null && html`<button class="btn" onClick=${() => void docs.compare(d)}>Compare</button>`}
-    ${!gone && html`<button class="btn" onClick=${() => { if (confirm('Throw away your changes and load the file from disk?')) void docs.revert(d); }}>Load from disk</button>`}
+    ${!gone && html`<button class="btn" onClick=${async () => { if (await ask({ title: 'Load the file from disk?', text: 'Your changes are thrown away.', ok: 'Load from disk', danger: true })) void docs.revert(d); }}>Load from disk</button>`}
     <button class="btn" disabled=${!d.editable} onClick=${() => void docs.save(d, true)}>${gone ? 'Save again' : 'Overwrite'}</button></div></div>`;
 }
 
@@ -111,7 +112,7 @@ export function WorkspacePanel() {
       <div class="ws-modes" role="group" aria-label="View">${(['view', 'edit'] as const).map((m) => html`<button key=${m} aria-pressed=${d!.mode === m} onClick=${() => docs.setMode(d!, m)}>${m === 'view' ? 'Preview' : d!.editable ? 'Edit' : 'Code'}</button>`)}</div>
       <small class="ws-status" role="status">${d!.status || d!.why || (d!.dirty ? 'Unsaved changes' : size(d!.meta!.size))}</small>
       ${d!.compare != null && html`<button class="btn quiet" onClick=${() => docs.set(d!, { compare: null })}>Close compare</button>`}
-      ${d!.dirty && html`<button class="btn quiet" onClick=${() => { if (confirm('Throw away the unsaved changes?')) void docs.revert(d!); }}>Revert</button>`}
+      ${d!.dirty && html`<button class="btn quiet" onClick=${async () => { if (await ask({ title: 'Throw away the changes?', text: 'The file goes back to what is saved.', ok: 'Throw away', danger: true })) void docs.revert(d!); }}>Revert</button>`}
       ${d!.editable && html`<button class="btn main" disabled=${!d!.dirty || d!.saving} title="Save (Ctrl+S)" onClick=${() => void docs.save(d!)}>Save</button>`}</div>`}
     ${d && html`<${Conflict} d=${d}/>`}
     <div class="ws-body" key=${d?.id || 'none'}>${d ? html`<${Body} d=${d}/>` : html`<div class="blank"><p>Open a file from the Files panel or a file chip, or type a web address above.</p><div class="row"><button class="btn" onClick=${() => dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'files' }))}>Browse files</button></div></div>`}</div></div>`;

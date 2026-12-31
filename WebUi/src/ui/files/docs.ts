@@ -1,6 +1,7 @@
 // The open files and their unsaved text. This lives outside every component, so moving or closing a panel cannot
 // lose an edit; unsaved text is also written to the browser's storage, so a reload cannot either.
 import { signal } from 'mux';
+import { ask } from '../pop.js';
 import { api } from '../../api.js';
 import { current, toast, stored } from '../../app.js';
 import { onEvent } from '../../session.js';
@@ -180,10 +181,10 @@ export async function openAddress(input: string) {
   toast('No such file: ' + t);
 }
 
-export function close(id: string, discard = false): boolean {
+export async function close(id: string, discard = false): Promise<boolean> {
   const d = map.get(id);
   if (!d) return true;
-  if (d.dirty && !discard && !confirm(`Discard the unsaved changes to ${d.name}?`)) return false;
+  if (d.dirty && !discard && !await ask({ title: 'Discard the changes?', text: `${d.name} has changes that are not saved.`, ok: 'Discard', danger: true })) return false;
   // Only a tab that had unsaved text touches the stored copy: it may belong to another browser tab.
   if (d.dirty) { d.dirty = false; writeDraft(d); }
   clearTimeout(pending.get(id));

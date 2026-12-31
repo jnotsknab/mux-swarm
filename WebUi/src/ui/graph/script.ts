@@ -1,5 +1,6 @@
 // A dynamic run's driver script: the code editor shipped with serve, or a plain text box when it cannot load.
 import { html, signal, useEffect, useRef, useState } from 'mux';
+import { ask } from '../pop.js';
 import { api } from '../../api.js';
 import { current } from '../../app.js';
 
@@ -25,7 +26,7 @@ export function ScriptEditor({ run, rerun }: { run: string; rerun: () => void })
   const [note, set] = useState<{ text: string; bad?: boolean }>({ text: 'Loading…' });
   const [plain, setPlain] = useState<string | null>(null), thread = current.peek();
   const value = (): string => (ed.current ? ed.current.getValue() : dialog.current.querySelector('textarea')?.value ?? saved.current);
-  const close = () => { if (value() !== saved.current && !confirm('Discard the changes to this script?')) return; scriptRun.value = ''; };
+  const close = async () => { if (value() !== saved.current && !await ask({ title: 'Discard the changes?', text: 'This script has changes that are not saved.', ok: 'Discard', danger: true })) return; scriptRun.value = ''; };
   const path = `/api/workflows/${encodeURIComponent(run)}`;
   const save = async () => {
     set({ text: 'Saving…' });
