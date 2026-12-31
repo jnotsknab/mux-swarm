@@ -103,7 +103,7 @@ public sealed class WebNextAgentLookTests(BrowserFixture browser) : IClassFixtur
         Assert.Contains("almost the same colour", Text(await l.Ask(new { background = "#202020", text = "#252525" })));
         Assert.Equal("gazette", await l.Root("root.dataset.theme"));
         Assert.Equal("0", await l.Page.EvaluateAsync<string>("String(Object.keys(JSON.parse(localStorage.getItem('muxSettings.v1') || '{}')).length)"));
-        await Expect(l.Page.Locator(".toast .link")).ToHaveCountAsync(0);
+        await Expect(l.Page.Locator(".did, .toast .link")).ToHaveCountAsync(0);
     });
 
     [BrowserFact]

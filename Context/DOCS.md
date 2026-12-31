@@ -2613,7 +2613,7 @@ An agent with the `Apps` tools changes them with **`ui_look`**: `{ "theme": "nor
 list of themes, and what is hard to read. Keys: `theme`, `scheme`, `background`, `text`, `accent`, `readingFont`, `interfaceFont`, `codeFont`, `fontSize`, `lineHeight`, `spacing`,
 `readingWidth`, `flat`, `menuOpacity`, `messageBoxOpacity`, `messageTimes`, `agentNames`, `topBar`, `motion`; `null` is the standard. Nothing outside the look can be changed with it.
 Values that are not valid, fonts that cannot be found, and text that would vanish in its background are refused, and then nothing changes. The user sees one notice
-with Undo; the same step back is in Settings, Theme and colours, and `{ "undo": true }`: it takes back the look and the panels an agent changed in its last turn. A thread
+with Undo in the bottom line; the same step back is in Settings, Theme and colours, and `{ "undo": true }`: it takes back the look and the panels an agent changed in its last turn. A thread
 changes the look of the page it is shown in. Your own themes: Customizing the web UI. API: the page answers `ui_look` events on `/ws` with `POST /api/look`.
 
 ### Exposure warning

@@ -31,7 +31,7 @@ internal static class AppTools
                 "Read or change how the whole web UI looks, live in the user's page. changes is a JSON object, e.g. {\"theme\":\"nord\",\"fontSize\":16}; omit it to read what is on and the list of themes. " +
                 "Keys: theme (an id or name from the list), scheme (light|dark|system), background, text, accent (#rrggbb, over the theme), readingFont, interfaceFont, codeFont (a font name), " +
                 "fontSize (11-22, standard 14), lineHeight, spacing, readingWidth (narrow|comfortable|wide), flat, menuOpacity, messageBoxOpacity, messageTimes, agentNames, topBar (true|false), motion (full|less|system). " +
-                "null puts a key back to the standard. {\"undo\":true} takes back what your last turn that changed the page did, look and panels. The user sees a notice with Undo. " +
+                "null puts a key back to the standard. {\"undo\":true} takes back what your last turn that changed the page did, look and panels. The user sees a notice with Undo in the bottom line. " +
                 "For a look of its own (message style, sidebar, background, effects) write a theme: skill mini-apps, then app_open, then theme here. For a loose wish (\"make it mine\", \"too bright\") read the mux-guide skill first."),
         ];
     }

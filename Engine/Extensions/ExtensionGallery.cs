@@ -83,7 +83,8 @@ internal static partial class ExtensionGallery
             try
             {
                 Build(name, Beside(name, "part"));
-                Directory.Move(Beside(name, "part"), target);
+                // A virus scanner may still read what was just written: Move waits for it.
+                if (ExtensionHub.Move(Beside(name, "part"), target) is { } busy) return $"could not copy {name}: {busy}";
                 WriteRecord(name, Sources(name).ToDictionary(f => f.Key, f => Hash(f.Value)!));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"could not copy {name}: {ex.Message}"; }
