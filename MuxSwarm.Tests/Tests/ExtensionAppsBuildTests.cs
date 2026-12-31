@@ -61,7 +61,7 @@ public sealed class ExtensionAppsBuildTests : IAsyncLifetime
     private readonly Func<AppConfig> _oldConfig = ExtensionHub.Config;
     private readonly Action<object> _oldEmit = ExtensionHub.Emit;
     private readonly Func<int> _oldPages = ExtensionHub.Pages;
-    private readonly Action<AppConfig> _oldSave = ExtensionHub.SaveConfig;
+    private readonly Action<Action<System.Text.Json.Nodes.JsonObject>> _oldSave = ExtensionHub.SaveConfig;
     private readonly List<WebApplication> _servers = [];
     private readonly HttpClient _http = new(new SocketsHttpHandler { UseProxy = false, UseCookies = false, AllowAutoRedirect = false }) { Timeout = Long };
     private bool _alive = true;
@@ -481,6 +481,17 @@ public sealed class ExtensionAppsBuildTests : IAsyncLifetime
         Assert.NotEqual(ticket, next);
         Assert.Equal(HttpStatusCode.Forbidden, (await Send(_http, $"http://127.0.0.1:{port}/~mux/{ticket}")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await Send(_http, $"http://127.0.0.1:{port}/", ("Cookie", $"mux_frame_{port}={cookie.Split('=')[1]}"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task FramesOpenedAtTheSameTimeLeaveNoPortOpen()
+    {
+        var (program, _) = await StartProgram();
+        var opened = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Run(() =>
+            FrameProxy.OpenAsync("board", $"http://127.0.0.1:{program}", new Dictionary<string, string>(), "127.0.0.1", 0))));
+        await FrameProxy.CloseAsync("board");
+        foreach (var (port, _) in opened)
+            await Assert.ThrowsAsync<HttpRequestException>(() => _http.GetAsync($"http://127.0.0.1:{port}/"));
     }
 
     [Theory]

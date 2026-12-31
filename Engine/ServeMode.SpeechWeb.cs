@@ -32,9 +32,23 @@ public static partial class ServeMode
                 return Results.Json(new { error = "voice must be text of at most 100 characters" }, statusCode: 400);
 
             var speech = App.Config.Speech ?? new SpeechConfig();
-            if (IsLocalSpeech(speech)) speech.Local.TtsVoice = voice;
+            bool local = IsLocalSpeech(speech);
+            try
+            {
+                ConfigFile.Update(root =>
+                {
+                    var saved = root.Section("speech");
+                    if (local) saved.Section("local")["ttsVoice"] = voice;
+                    else saved["voice"] = voice;
+                });
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                return Results.Json(new { error = $"Config.json was not changed: {ex.Message}" }, statusCode: 500);
+            }
+            if (local) speech.Local.TtsVoice = voice;
             else speech.Voice = voice;
-            SpeechCommand.SaveSpeech(speech);
+            App.Config.Speech = speech;
             return SpeechVoice(speech);
         });
     }

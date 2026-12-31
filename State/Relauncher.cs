@@ -60,13 +60,13 @@ public static class Relauncher
     public static string? Preflight()
         => ServeThreads.IsChild ? "a thread cannot restart by itself; restart the main server"
            : CheckConfig<AppConfig>(PlatformContext.ConfigPath)
-           ?? CheckConfig<SwarmConfig>(PlatformContext.SwarmPath)
+           ?? CheckConfig<SwarmConfig>(PlatformContext.SwarmPath, JsonSerializerOptions.Default)   // read strictly at the start
            ?? CheckBinary(Path.Combine(PlatformContext.BaseDirectory, BinaryName));
 
-    internal static string? CheckConfig<T>(string path)
+    internal static string? CheckConfig<T>(string path, JsonSerializerOptions? options = null)
     {
         if (!File.Exists(path)) return null;
-        try { JsonSerializer.Deserialize<T>(File.ReadAllText(path), Setup.Setup.CfgSerialOpts); return null; }
+        try { JsonSerializer.Deserialize<T>(File.ReadAllText(path), options ?? Setup.Setup.CfgSerialOpts); return null; }
         catch (Exception ex) { return $"{Path.GetFileName(path)} cannot be read: {ex.Message}"; }
     }
 

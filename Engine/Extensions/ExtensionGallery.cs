@@ -33,6 +33,18 @@ internal static partial class ExtensionGallery
     /// overwritten; an untouched copy is brought up to date first (see <see cref="Refresh"/>).</summary>
     internal static async Task<ExtensionHub.AppResult> OpenAsync(string name, CancellationToken ct = default, bool byUser = true)
     {
+        // Each opening starts the app anew: two at once would end each other's process. The second one finds it open.
+        if (!Ships(name)) return new(false, $"no ready-made app is named {name}");
+        var turn = Turns.GetOrAdd(name, _ => new SemaphoreSlim(1));
+        await turn.WaitAsync(ct);
+        try { return await OpenNowAsync(name, byUser, ct); }
+        finally { turn.Release(); }
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> Turns = new(StringComparer.Ordinal);
+
+    private static async Task<ExtensionHub.AppResult> OpenNowAsync(string name, bool byUser, CancellationToken ct)
+    {
         if (List().FirstOrDefault(i => i.Name == name) is not { } item) return new(false, $"no ready-made app is named {name}");
         if (item.State == "on")
         {
@@ -47,21 +59,36 @@ internal static partial class ExtensionGallery
             return new(true, "started again", "on");
         }
         if (ExtensionHub.Find(name) is { Kind: "extension" }) return new(false, $"{name} is installed but not running; turn it on in the extensions list");
-        Refresh(name);                                                 // also puts back a copy whose update was interrupted
-        var target = Target(name);
-        if (!File.Exists(Path.Combine(target, "extension.json")))
+        if (PutInPlace(name) is { } why) return new(false, why);
+        return await ExtensionHub.OpenAsync(name, byUser, ct: ct);
+    }
+
+    // Make sure the app's folder is there. One at a time, also between Mux processes: a second opener waits and finds it.
+    private static string? PutInPlace(string name)
+    {
+        lock (ExtensionHub.Gate)
         {
+            Refresh(name);                                             // also puts back a copy whose update was interrupted
+            var target = Target(name);
+            bool There() => File.Exists(Path.Combine(target, "extension.json"));
+            FileStream? alone = null;
+            for (int i = 0; i < 200 && !There() && (alone = Alone(name)) is null; i++) Thread.Sleep(50);
+            using var held = alone;
+            if (There())
+                // A folder with this name that Mux did not make and the user never opened is somebody else's program.
+                return ReadRecord(name) is null && !ExtensionHub.WasOpened(name) && Compare(name) is { Clean: false }
+                    ? $"{target} is not the {name} that comes with Mux. Move it away first, or open it from the list of mini apps if you trust it" : null;
             // Copied beside its place and then moved: a copy that stops halfway never looks like a finished app.
-            if (Directory.Exists(target)) return new(false, $"{target} exists but is not an app; move it away first");
+            if (Directory.Exists(target)) return $"{target} exists but is not an app; move it away first";
             try
             {
                 Build(name, Beside(name, "part"));
                 Directory.Move(Beside(name, "part"), target);
                 WriteRecord(name, Sources(name).ToDictionary(f => f.Key, f => Hash(f.Value)!));
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new(false, $"could not copy {name}: {ex.Message}"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return $"could not copy {name}: {ex.Message}"; }
+            return null;
         }
-        return await ExtensionHub.OpenAsync(name, byUser, ct: ct);
     }
 
     /// <summary>For the agent's <c>app_open</c>: an app in the apps folder, a kept one, or a ready-made one by its name.</summary>

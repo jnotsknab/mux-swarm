@@ -36,7 +36,8 @@ function short(t: string): string {
 /** The latest line of a reply as plain words, for the sidebar: no list signs, table rows or code. */
 const gist = (buf: string) => {
   const lines = buf.replace(/```[^]*?(```|$)/g, '').split('\n').map((l) => l.trim()).filter((l) => /[a-z0-9]{2}/i.test(l.replace(/^([-*+]|\d+[.)]?)(\s+|$)/, '')) && !/^[|>]/.test(l));
-  return (lines.reverse().find((l) => !/^([-*+]|\d+[.)])\s/.test(l)) || lines[0] || '').replace(/^([-*+]|\d+[.)])\s+|^#+\s*|\*\*|`/g, '').slice(0, 160);
+  return (lines.reverse().find((l) => !/^([-*+]|\d+[.)])\s/.test(l)) || lines[0] || '').replace(/^([-*+]|\d+[.)])\s+|^#+\s*|`/g, '')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/(\*{1,3}|~~)(?=\S)(.*?\S)\1/g, '$2').replace(/(^|[^\w])_{1,2}(?=\S)([^_]*[^_\s])_{1,2}(?!\w)/g, '$1$2').replace(/\*\*/g, '').slice(0, 160);
 };
 const plain = (s: string) => String(s || '').replace(/\[\/?[a-z0-9 #_]*\]/gi, '');
 /** Serve's own start-up lines: true on a terminal, noise at the top of every conversation here. */
@@ -50,6 +51,8 @@ export class Session {
   working = signal(false);
   status = signal('');
   ask = signal<Item | null>(null);
+  /** When a question was last answered here. */
+  answeredAt = 0;
   conn = signal('connecting');
   title = signal('');
   agent = signal('');
@@ -357,7 +360,7 @@ export class Session {
         return;
       case 'confirm_request': case 'select_request': case 'multiselect_request': case 'input_request': {
         this.endText();
-        const it = this.add({ kind: 'ask', ev, answer: signal(null) });
+        const it = this.add({ kind: 'ask', ev, answer: signal(null), sent: signal(false) });
         this.ask.value = it;
         this.working.value = false;
         this.line(plain(ev.prompt || 'Needs an answer').split('\n')[0]);
@@ -501,7 +504,7 @@ export class Session {
     if (!text || text === '__CANCEL__') return;
     if (this.quiet.delete(text.toLowerCase())) { if (/^\/(qc|exit)$/i.test(text)) { this.mode.value = ''; this.title.value = ''; this.resumed.value = ''; this.saved.value = ''; } return; }
     const ask = this.ask.value;
-    if (ask) { ask.answer.value = text; this.ask.value = null; this.working.value = true; return; }
+    if (ask) { if (!this.replaying) this.answeredAt = Date.now(); ask.answer.value = text; this.ask.value = null; this.working.value = true; return; }
     // A new message starts a new batch of delegations.
     this.roster = null; this.rows = new Map(); this.subs.value = [];
     // A steering message lands after the text being written, which goes on in its own place.

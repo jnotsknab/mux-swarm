@@ -50,9 +50,11 @@ public sealed class StdinCancelMonitor : IDisposable
     /// <summary>
     /// Register the current turn's CTS so __CANCEL__ can fire it.
     /// Call at the start of each agent turn or orchestrator iteration.
+    /// A daemon job (any mode) never registers: Stop is for what the user is looking at.
     /// </summary>
     public void SetActiveTurnCts(CancellationTokenSource cts)
     {
+        if (MuxConsole.BackgroundRun) return;
         lock (_ctsLock)
         {
             _activeTurnCts = cts;
@@ -64,6 +66,7 @@ public sealed class StdinCancelMonitor : IDisposable
     /// </summary>
     public void ClearActiveTurnCts()
     {
+        if (MuxConsole.BackgroundRun) return;
         lock (_ctsLock)
         {
             _activeTurnCts = null;

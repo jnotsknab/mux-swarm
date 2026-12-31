@@ -514,7 +514,7 @@ class MuxSession:
             return text
         if p.kind == "confirm":
             self.pending = None
-            return "y" if text.strip().lower().startswith("y") else "n"
+            return text.strip()   # Mux decides: only a clear yes approves, other words reach the agent
         if p.kind in ("select", "multiselect"):
             self.pending = None
             raw = text.strip()

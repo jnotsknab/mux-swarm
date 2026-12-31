@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Http;
@@ -29,8 +28,6 @@ public static partial class ServeMode
     /// </summary>
     internal static void MapServeAccess(IEndpointRouteBuilder app) => app.MapPost("/api/serve-access", HandleServeAccess);
 
-    private static readonly object _accessLock = new();
-
     private static async Task HandleServeAccess(HttpContext context)
     {
         if (!AccessChangeAllowed)
@@ -59,7 +56,7 @@ public static partial class ServeMode
 
         try
         {
-            lock (_accessLock) SaveAccess(PlatformContext.ConfigPath, editable, exposed);
+            SaveAccess(editable, exposed);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
@@ -74,15 +71,10 @@ public static partial class ServeMode
     }
 
     /// <summary>Set the two flags in the file as it is on disk, so nothing else in it changes.</summary>
-    private static void SaveAccess(string path, bool? editable, bool? exposed)
+    private static void SaveAccess(bool? editable, bool? exposed) => ConfigFile.Update(root =>
     {
-        var read = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
-        var root = (File.Exists(path) ? JsonNode.Parse(File.ReadAllText(path), documentOptions: read) : null) as JsonObject ?? new JsonObject();
-        if (root["serve"] is not JsonObject serve) root["serve"] = serve = new JsonObject();
+        var serve = root.Section("serve");
         if (editable is { } e) serve["editable"] = e;
         if (exposed is { } x) serve["configExposed"] = x;
-        var tmp = path + ".tmp";
-        File.WriteAllText(tmp, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-        File.Move(tmp, path, overwrite: true);
-    }
+    });
 }

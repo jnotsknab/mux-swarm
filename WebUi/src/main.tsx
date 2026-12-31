@@ -21,7 +21,7 @@ import { pref, setPref } from './prefs.js';
 import { Slot, startExts } from './ui/ext.js';
 import { graph } from './ui/graph/store.js';
 import { attachHost } from './ui/host.js';
-import { rects, panelsOf, leaves, clone } from './core/layout.js';
+import { rects, readSpace, panelsOf, leaves, clone } from './core/layout.js';
 
 const LABELS = { connecting: 'connecting', connected: 'connected', offline: 'disconnected', signin: 'sign in' };
 const state = () => (connection.value === 'connected' && cur().conn.value === 'closed' ? 'offline' : connection.value);
@@ -55,6 +55,7 @@ function Menu({ id, icon, title, children }: any) {
 
 // ---- layouts
 const savedLayouts = stored<{ name: string; layout: any }[]>('layouts', []);
+savedLayouts.value = [savedLayouts.peek()].flat().flatMap((l) => { const layout = readSpace(l?.layout); return layout && typeof l.name === 'string' ? [{ name: l.name, layout }] : []; });
 const leaf = (id: string, ...tabs: string[]) => ({ id, tabs, active: tabs[0] });
 const TEMPLATES = [
   { name: 'Focus', hint: 'the conversation alone', layout: { root: leaf('a', 'chat'), floats: [] } },
@@ -158,11 +159,14 @@ sidebarHooks.foot = (what) => {
 
 // ---- keyboard
 const DIR: Record<string, string> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', KeyH: 'left', KeyL: 'right', KeyK: 'up', KeyJ: 'down' };
+/** On a Mac, Option writes characters (@ on some layouts) and moves by words: in a field it belongs to the person typing. */
+const mac = /^(Mac|iP)/.test(navigator.platform);
+const inField = (t: any) => !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || !!t.closest?.('.monaco-editor, [data-keys=page]'));
 addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && (e.target as Element).closest?.('[data-keys=page]')) return; // typed into the browser panel's page
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') { e.preventDefault(); paletteOpen.value = !paletteOpen.value; return; }
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyB') { e.preventDefault(); toggleSidebar(); return; }
-  if (!e.altKey || e.getModifierState('AltGraph') || paletteOpen.value) return;
+  if (!e.altKey || e.getModifierState('AltGraph') || paletteOpen.value || (mac && inField(e.composedPath()[0]))) return;
   const f = ws().focus, d = DIR[e.code], n = /^Digit([1-4])$/.exec(e.code);
   if (d) verb(e.ctrlKey ? 'resize' : e.shiftKey ? 'move' : 'focus', d);
   else if (n) { if (e.shiftKey && f) act('send', f, +n[1] - 1); else act('workspace', +n[1] - 1); }
