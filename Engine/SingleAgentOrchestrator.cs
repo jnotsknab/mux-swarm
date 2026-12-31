@@ -32,17 +32,31 @@ public static class SingleAgentOrchestrator
     public static string? PendingOpeningGoal = null;
 
     private static readonly Dictionary<string, string> Models = Common.LoadAgentModels();
+    /// <summary>The counters of one session, as the footer, <c>/api/status</c> and <c>/cost</c> show them.</summary>
+    private sealed class SessionMeter
+    {
+        public uint Cached, Tokens, ToolCalls;
+        public long CumInput, CumOutput, CumCached;
+        public int Threshold = 80_000;
+    }
+
+    // A run nobody is sitting in front of (a daemon job) counts into its own meter, so it never changes what the
+    // user's session reports. Every other caller sees the one of the process.
+    private static readonly SessionMeter _userMeter = new();
+    private static readonly AsyncLocal<SessionMeter?> _ownMeter = new();
+    private static SessionMeter Meter => _ownMeter.Value ?? _userMeter;
+
     //uncached tokens
-    private static uint _cachedTokens;
+    private static uint _cachedTokens { get => Meter.Cached; set => Meter.Cached = value; }
     //total tokens in session (cached + uncached)
-    private static uint _sessionTokens;
+    private static uint _sessionTokens { get => Meter.Tokens; set => Meter.Tokens = value; }
     // Cumulative authoritative input/output token counts for the live session (for /cost).
     // Snapped from each UsageContent checkpoint's running totals; cleared on /wipe.
-    private static long _cumInputTokens;
-    private static long _cumOutputTokens;
-    private static long _cumCachedTokens;
+    private static long _cumInputTokens { get => Meter.CumInput; set => Meter.CumInput = value; }
+    private static long _cumOutputTokens { get => Meter.CumOutput; set => Meter.CumOutput = value; }
+    private static long _cumCachedTokens { get => Meter.CumCached; set => Meter.CumCached = value; }
     // Session tool-call count surfaced as the footer "calls N" chip; cleared on /wipe.
-    private static uint _sessionToolCalls;
+    private static uint _sessionToolCalls { get => Meter.ToolCalls; set => Meter.ToolCalls = value; }
 
     private static bool _pendingCompaction;
 
@@ -144,7 +158,7 @@ public static class SingleAgentOrchestrator
 
     // Batch6: exposed read-only to /api/status for a web context-usage meter.
     internal static uint SessionTokens => _sessionTokens;
-    internal static int AutoCompactThreshold { get; private set; } = 80_000;
+    internal static int AutoCompactThreshold { get => Meter.Threshold; private set => Meter.Threshold = value; }
 
     /// <summary>/context &lt;size&gt;: adjust the live auto-compact threshold (session context window).</summary>
     internal static void SetAutoCompactThreshold(int tokens) => AutoCompactThreshold = Math.Max(4_000, tokens);
@@ -937,6 +951,7 @@ public static class SingleAgentOrchestrator
         // The user's own lead (not a daemon/webhook run): known for the whole session, from before its first prompt.
         string? lead = agentDef is null ? (teamScope?.LeadDef ?? GetCurrSingleAgentDef())?.Name : null;
         if (lead != null) LeadName = lead;
+        if (daemonRun) _ownMeter.Value = new SessionMeter();   // flows into this run only
         try
         {
             await ChatAgentCoreAsync(client, cancellationToken, maxIterations: maxIterations, mcpTools: mcpTools, showToolResultCalls: showToolResultCalls, shouldPlan: shouldPlan, systemPromptOverride: systemPromptOverride, chatClientFactory: chatClientFactory, autoCompactTokenThreshold: autoCompactTokenThreshold, persistSession: persistSession, incomingGoal: incomingGoal, continuous: continuous, goalId: goalId, minDelaySeconds: minDelaySeconds, persistIntervalSeconds: persistIntervalSeconds, sessionRetention: sessionRetention, resumedSession: resumedSession, resumedSessionDir: resumedSessionDir, allowSubAgents: allowSubAgents, allowParallelSubAgents: allowParallelSubAgents, teamScope: teamScope, interactiveHandle: interactiveHandle, agentDef: agentDef, leadClientFactory: leadClientFactory, deferMcp: deferMcp, daemonRun: daemonRun, sessionDirClaim: sessionDirClaim);

@@ -43,4 +43,21 @@ public class ServeHistoryTests
             history.Add($"{{\"type\":\"ext_panel\",\"op\":\"update\",\"extension\":\"vitals\",\"id\":\"live\",\"version\":{i}}}");
         Assert.Equal("{\"type\":\"user_input\",\"text\":\"hello\"}\n", history.Snapshot());
     }
+
+    [Fact]
+    public void JoinedChunks_KeepWhoseRunTheyBelongTo()
+    {
+        var history = new ServeHistory();
+        history.Add("{\"type\":\"stream\",\"text\":\"mine\",\"agent\":\"A\"}");
+        history.Add("{\"type\":\"stream\",\"text\":\"the \",\"agent\":\"A\",\"origin\":\"daemon\",\"lane\":\"daemon:nightly\"}");
+        history.Add("{\"type\":\"stream\",\"text\":\"job\",\"agent\":\"A\",\"origin\":\"daemon\",\"lane\":\"daemon:nightly\"}");
+
+        var lines = history.Snapshot().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+
+        Assert.Equal(2, lines.Length);
+        Assert.DoesNotContain("origin", lines[0]);
+        Assert.Contains("\"text\":\"the job\"", lines[1]);
+        Assert.Contains("\"origin\":\"daemon\"", lines[1]);
+        Assert.Contains("\"lane\":\"daemon:nightly\"", lines[1]);
+    }
 }

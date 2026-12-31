@@ -171,6 +171,10 @@ public static partial class MuxConsole
     }
     private static readonly AsyncLocal<ServeOrigin?> _serveOrigin = new();
 
+    /// <summary>True on the async flow of a daemon job. It runs beside the user's session, so it leaves the session's
+    /// footer and status (effort, model, session id, counters) alone.</summary>
+    private static bool BackgroundRun => _serveOrigin.Value is { Origin: "daemon" };
+
     /// <summary>Tag every EmitJson frame on the calling async flow (and its child tasks) with an
     /// origin + lane for the serve/stdio NDJSON stream. Returns a scope that clears the tag on
     /// dispose. Used by the daemon runner so background goal output can be routed out of the main
