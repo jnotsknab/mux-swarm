@@ -191,7 +191,7 @@ public class WebNextRoughTests(BrowserFixture browser) : IClassFixture<BrowserFi
     }
 
     [BrowserFact]
-    public async Task OnAPhone_ControlsAreLargeEnough_TheTextHasFewSizes_AndTheBoxNamesTheBang()
+    public async Task OnAPhone_ControlsAreLargeEnough_TheTextHasFewSizes_AndTheBoxNoLongerNamesTheBang()
     {
         await using var serve = await WebNextServe.StartAsync();
         await using var context = await browser.Browser.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true, IsMobile = true });
