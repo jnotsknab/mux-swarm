@@ -736,7 +736,36 @@ public static partial class MuxConsole
     public static string? TuiTileCommand(string[] args)
     {
         if (!TuiActive) return "Tiles need the full-screen TUI (console.renderEngine = frame).";
-        lock (ConsoleLock) { return _driver!.TileCommand(args); }
+        var driver = _driver!;
+        string? message = null, pick = args.Length == 0 ? "" : null;
+        // Which apps there are is read from disk, so before the console is locked.
+        if (driver.FrameEngine) driver.SetTileApps(Tui.TileApps.Load());
+        bool had = driver.TilesActive;
+        if (pick is null) lock (ConsoleLock) { message = driver.TileCommand(args); pick = driver.TakeTilePick(); }
+        // Without arguments, or when a name fits several: choose from the list.
+        if (pick is not null && InputOverride == Console.In && driver.RunTilePicker(new Tui.TilePickerView(driver.TileEntries, pick), out var chosen))
+            message = chosen is null ? null : Locked(() => driver.TileCommand(chosen));
+        else if (args.Length == 0) message = Locked(() => driver.TileCommand(args));
+        if (!had) lock (ConsoleLock) driver.HintFirstTile();
+        return message;
+
+        static string? Locked(Func<string?> run) { lock (ConsoleLock) return run(); }
+    }
+
+    /// <summary>Run <c>/tiles</c> for an agent. It never opens the picker, never starts an app (the caller does that by the
+    /// agent's rules) and leaves the keyboard where the user has it.</summary>
+    internal static string? TuiAgentTileCommand(string[] args)
+    {
+        if (!TuiActive) return "Tiles need the full-screen TUI (console.renderEngine = frame).";
+        var driver = _driver!;
+        if (driver.FrameEngine) driver.SetTileApps(Tui.TileApps.Load());
+        lock (ConsoleLock)
+        {
+            bool had = driver.TilesActive;
+            var message = driver.AgentTileCommand(args);
+            if (!had) driver.HintFirstTile();
+            return message;
+        }
     }
 
     /// <summary>Switch the driver's palette scope without tearing it down (menu &lt;-&gt; session).</summary>
@@ -1046,7 +1075,13 @@ internal static void TuiForceRedraw() { if (ViaDriver) lock (ConsoleLock) { _dri
 
     /// <summary>Resize poll tick: detect a terminal size change and force a clean repaint. No-op
     /// outside the TUI. Called from the shared resize-poll timer.</summary>
-    internal static void TuiPollResize() { if (ViaDriver) lock (ConsoleLock) { _driver!.PollResize(); } }
+    internal static void TuiPollResize()
+    {
+        if (!ViaDriver) return;
+        // On a timer thread an exception would end the whole process; the next tick paints again.
+        try { lock (ConsoleLock) _driver!.PollResize(); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { LogOnly("error", "The screen could not be drawn: " + ex.Message); }
+    }
 
     /// <summary>True when the driver is active - used to route the thinking indicator.</summary>
     internal static bool TuiDriverActive => ViaDriver;

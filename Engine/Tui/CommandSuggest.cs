@@ -96,7 +96,7 @@ internal static class CommandSuggest
     /// distance, or -1 as soon as the row minimum proves the bound is exceeded. Three rolling
     /// rows; O(a.Length * b.Length) worst case on strings that are at most ~15 chars here.
     /// </summary>
-    private static int BoundedOsa(string a, string b, int maxDist)
+    internal static int BoundedOsa(string a, string b, int maxDist)
     {
         if (Math.Abs(a.Length - b.Length) > maxDist) return -1;
         int[] prev2 = new int[b.Length + 1];

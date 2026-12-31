@@ -28,6 +28,7 @@ internal sealed partial class TuiDriver
     private List<TileRect> _tileRects = new();
     private int _tileAreaW, _tileAreaH;
     private int _liveActivityLines;                          // live-band lines that belong to the conversation
+    private int _bodyTotal, _bodyTop;                        // rows of the tile body just drawn, for its scroll mark
     private int _clickCol;                                   // click column inside the released region
 
     private sealed record TileRect(string Panel, List<string> Tabs, string? Leaf, string? Dock, bool Float, int X, int Y, int W, int H);
@@ -61,10 +62,12 @@ internal sealed partial class TuiDriver
     // A paste belongs to the file being edited, never to the prompt behind it.
     private bool PasteIntoTile(string text)
     {
-        if (!Editing) return false;
-        _edits[_editing!].Insert(text);
-        _frame.Invalidate();
-        return true;
+        lock (MuxConsole.ConsoleLock)
+        {
+            if (!Editing) return false;
+            _edits[_editing!].Insert(text);
+            return true;
+        }
     }
 
     // Keys while a file is edited. False leaves the key to the prompt (the tile keeps the keyboard).
@@ -78,7 +81,6 @@ internal sealed partial class TuiDriver
             catch (Exception ex) { ShowToast("Paste failed: " + ex.Message); }
         }
         else if (!edit.Handle(key, Math.Max(1, (_tileRects.FirstOrDefault(r => r.Panel == _editing)?.H ?? 12) - 4))) return false;
-        _frame.Invalidate();
         return true;
     }
 
@@ -166,13 +168,14 @@ internal sealed partial class TuiDriver
     // leave, and while tiled every docked extension panel is a tile next to the conversation.
     private void SyncTiles()
     {
+        if (_starting.Count > 0) AdoptStarted();
         if (_tiles is null) return;
         if (!EveryTile(_tiles).Contains(ChatTile))
         {
             int cur = _tiles.Cur;
             _tiles = Tiling.Workspace(Tiling.Open(Tiling.Workspace(_tiles, 0), ChatTile), cur);
         }
-        foreach (var p in EveryTile(_tiles).Where(p => ExtKey(p) is not null && ExtPanel(p) is null).ToList())
+        foreach (var p in EveryTile(_tiles).Where(p => ExtKey(p) is not null && ExtPanel(p) is null && !_starting.ContainsKey(ExtOf(p))).ToList())
         {
             _tiles = Tiling.Close(_tiles, p);
             _autoTiles.Remove(p);
@@ -208,21 +211,33 @@ internal sealed partial class TuiDriver
     private void ApplyTiles(TileLayout next)
     {
         bool was = TilesActive;
+        var before = _tiles is null ? [] : EveryTile(_tiles).ToList();
         _tiles = next;
+        ReleaseTiles(before.Except(EveryTile(next)).ToList());
         SyncTiles();
         if (TilesActive != was)
         {
-            if (!TilesActive) _dockFocus = null;
+            if (!TilesActive) { _dockFocus = null; _tileMode = false; _tileKeysShown = false; if (_tileHint) { _tileHint = false; _toast = null; } }
             InvalidateFrameRowCounts();
+            _frame.Invalidate();
         }
-        _frame.Invalidate();
     }
 
     // The log, file and sessions tiles change on their own; the idle tick repaints them.
     private void PollTiles()
     {
-        if (!TilesActive || Environment.TickCount64 - _tileRefreshAt < 2000) return;
-        _tileRefreshAt = Environment.TickCount64;
+        if (_starting.Count > 0) AdoptStarted();   // also when no tile is left to wait for it
+        if (_tileSessionsNew is { } read)
+        {
+            // The chosen row stays on its session when a newer one appears above it.
+            string? chosen = _sessionSel < _tileSessions.Count ? _tileSessions[_sessionSel].Id : null;
+            _tilesChanged |= !read.SequenceEqual(_tileSessions) || !_tileSessionsRead;
+            (_tileSessions, _tileSessionsNew, _tileSessionsRead) = (read, null, true);
+            if (chosen is not null && read.FindIndex(x => x.Id == chosen) is >= 0 and var same) _sessionSel = same;
+        }
+        if (_tilesChanged) { _tilesChanged = false; Repaint(); }
+        if (!TilesActive || MouseClock() - _tileRefreshAt < 2000) return;
+        _tileRefreshAt = MouseClock();
         if (_tileRects.Any(r => ExtKey(r.Panel) is null && r.Panel != ChatTile)) Repaint();
     }
 
@@ -259,7 +274,22 @@ internal sealed partial class TuiDriver
         if (docks.Left.Open) left = Math.Clamp((int)Math.Round(width * docks.Left.Size), Math.Min(18, width / 3), Math.Max(18, width / 2));
         if (docks.Right.Open) right = Math.Clamp((int)Math.Round(width * docks.Right.Size), Math.Min(18, width / 3), Math.Max(18, width / 2));
         if (docks.Bottom.Open) bottom = Math.Clamp((int)Math.Round(height * docks.Bottom.Size), Math.Min(5, height / 2), Math.Max(3, height / 2));
-        int cw = Math.Max(1, width - left - right), ch = Math.Max(1, height - bottom);
+        int cw = width - left - right, ch = height - bottom;
+        var space = t.Ws[t.Cur];
+        string? keys = _tileKeys ?? space.Focus;
+        // Too little room for a box of its own: the panels share one box as tabs, the one in use in front.
+        void Group(List<string> tabs, string? front, int x, int y, int w, int h)
+        {
+            string panel = keys is not null && tabs.Contains(keys) ? keys : front ?? tabs[0];
+            rects.Add(new(panel, tabs, Tiling.LeafOf(space, panel)?.Id, null, false, x, y, w, h));
+        }
+        if (left + right + bottom + space.Floats.Count > 0 && (cw < MinTileW || ch < MinTileH + 1
+            || docks.Left.Open && left < MinTileW || docks.Right.Open && right < MinTileW || docks.Bottom.Open && bottom < MinTileH))
+        {
+            var all = Tiling.PanelsOf(space).Concat(Tiling.DockSides.Where(k => docks[k]!.Open).SelectMany(k => docks[k]!.Tabs)).ToList();
+            if (all.Count > 0) Group(all, null, 0, 0, width, height);
+            return rects;
+        }
         void Docked(string side, int x, int y, int w, int h)
         {
             var d = docks[side]!;
@@ -268,22 +298,68 @@ internal sealed partial class TuiDriver
         if (left > 0) Docked("left", 0, 0, left, height);
         if (right > 0) Docked("right", width - right, 0, right, height);
         if (bottom > 0) Docked("bottom", left, height - bottom, cw, bottom);
-        var space = t.Ws[t.Cur];
-        TileRect Cells(Box r, List<string> tabs, string? leaf, bool floating, string panel)
+        void Walk(TileNode n, Box r)
         {
-            int x0 = (int)Math.Round(r.X), y0 = (int)Math.Round(r.Y);
-            return new(panel, tabs, leaf, null, floating, x0, y0, (int)Math.Round(r.X + r.W) - x0, (int)Math.Round(r.Y + r.H) - y0);
+            int x0 = (int)Math.Round(r.X), y0 = (int)Math.Round(r.Y), w = (int)Math.Round(r.X + r.W) - x0, h = (int)Math.Round(r.Y + r.H) - y0;
+            if (n.Tabs is not null) { rects.Add(new(n.Active!, n.Tabs, n.Id, null, false, x0, y0, w, h)); return; }
+            bool row = n.Split == "row";
+            double span = row ? r.W : r.H, sum = n.Sizes!.Sum(), at = row ? r.X : r.Y;
+            var kids = new List<Box>();
+            foreach (var size in n.Sizes!)
+            {
+                double len = span * size / sum;
+                kids.Add(row ? new(at, r.Y, len, r.H) : new(r.X, at, r.W, len));
+                at += len;
+            }
+            if (kids.Any(k => row ? Math.Round(k.X + k.W) - Math.Round(k.X) < MinTileW : Math.Round(k.Y + k.H) - Math.Round(k.Y) < MinTileH))
+                Group(Tiling.Leaves(n).SelectMany(l => l.Tabs!).ToList(), Tiling.Leaves(n)[0].Active, x0, y0, w, h);
+            else for (int i = 0; i < kids.Count; i++) Walk(n.Kids![i], kids[i]);
         }
         if (space.Max is { } max && Tiling.PanelsOf(space).Contains(max))
             rects.Add(new(max, [max], Tiling.LeafOf(space, max)?.Id, null, Tiling.FloatOf(space, max) is not null, left, 0, cw, ch));
         else
         {
-            foreach (var f in Tiling.Rects(space.Root, new(left, 0, cw, ch)).Frames)
-                rects.Add(Cells(f.R, f.Leaf.Tabs!, f.Leaf.Id, false, f.Leaf.Active!));
+            if (space.Root is not null) Walk(space.Root, new(left, 0, cw, ch));
             foreach (var f in space.Floats)
-                rects.Add(Cells(new(left + f.X * cw, f.Y * ch, f.W * cw, f.H * ch), [f.Panel], null, true, f.Panel));
+            {
+                int w = Math.Clamp((int)Math.Round(f.W * cw), Math.Min(24, cw), cw), h = Math.Clamp((int)Math.Round(f.H * ch), Math.Min(5, ch), ch);
+                rects.Add(new(f.Panel, [f.Panel], null, null, true, left + Math.Clamp((int)Math.Round(f.X * cw), 0, cw - w), Math.Clamp((int)Math.Round(f.Y * ch), 0, ch - h), w, h));
+            }
         }
         return rects;
+    }
+
+    private const int MinTileW = 14, MinTileH = 3;   // smaller tiles are shown as tabs
+
+    /// <summary>The boxes of the last paint, bottom to top (test hook).</summary>
+    internal IEnumerable<(string Panel, int X, int Y, int W, int H)> TileBoxes => _tileRects.Select(r => (r.Panel, r.X, r.Y, r.W, r.H));
+
+    // The tabs of a title that fit in the given cells. The one in front always shows; a count stands for the rest.
+    private List<(string? Tab, string Text)> FitTabs(TileRect r, int room)
+    {
+        string Name(string tab, int max) =>
+            TuiMarkup.TruncatePlain((_edits.TryGetValue(tab, out var changed) && changed.Dirty ? "* " : "") + TileTitleText(tab), Math.Max(1, max));
+        var fit = new List<(string? Tab, string Text)>();
+        if (room < 3) return fit;
+        int active = Math.Max(0, r.Tabs.IndexOf(r.Panel));
+        var texts = r.Tabs.Select(t => Name(t, Math.Min(24, room - 2))).ToList();
+        if (r.Tabs.Count == 1) return [(r.Panel, Name(r.Panel, room - 2))];
+        int first = active, last = active, used = TuiMarkup.Width(texts[active]) + 2;
+        const int More = 5;   // " +12 "
+        while (true)
+        {
+            int next = last + 1 < texts.Count ? last + 1 : first - 1;
+            if (next < 0) break;
+            int w = TuiMarkup.Width(texts[next]) + 2;
+            bool all = last - first + 2 == texts.Count;
+            if (used + w > room - (all ? 0 : More)) break;
+            used += w;
+            if (next > last) last = next; else first = next;
+        }
+        for (int i = first; i <= last; i++) fit.Add((r.Tabs[i], texts[i]));
+        int hidden = texts.Count - fit.Count;
+        if (hidden > 0 && used + More <= room) fit.Add((null, "+" + hidden));
+        return fit;
     }
 
     // ---- composing -------------------------------------------------------------------------------
@@ -291,7 +367,7 @@ internal sealed partial class TuiDriver
     private string TileTitleText(string panel) =>
         panel == ChatTile ? "conversation" : panel == SessionsTile ? "sessions" : panel == LogTile ? "log"
         : panel.StartsWith(FileTilePrefix, StringComparison.Ordinal) ? Path.GetFileName(panel[FileTilePrefix.Length..])
-        : ExtPanel(panel)?.Title ?? panel;
+        : ExtPanel(panel)?.Title ?? _starting.GetValueOrDefault(ExtOf(panel))?.App.Title ?? panel;
 
     private List<string> ComposeTiledRows(int height)
     {
@@ -315,21 +391,34 @@ internal sealed partial class TuiDriver
 
         var hits = new MouseHitMap();
         hits.Begin(_term.Width, height);
-        var rows = new System.Text.StringBuilder[areaH];
-        for (int i = 0; i < areaH; i++) rows[i] = new System.Text.StringBuilder(new string(' ', width));
-        void Put(int y, int x, string ansi)
+        // Each row is a list of cell ranges that never overlap: a tile on top cuts what is below it. So nothing is
+        // painted twice, and a glyph the terminal draws narrower or wider than expected cannot move its neighbours.
+        var rows = new List<(int X, int W, string Ansi)>[areaH];
+        for (int i = 0; i < areaH; i++) rows[i] = [];
+        void Put(int y, int x, int w, string ansi)
         {
-            if (y >= 0 && y < areaH) rows[y].Append("\u001b[").Append(x + 1).Append('G').Append(ansi).Append(Ansi.Reset);
+            if (y < 0 || y >= areaH || x < 0 || w <= 0 || x >= width) return;
+            w = Math.Min(w, width - x);
+            var row = rows[y];
+            for (int i = row.Count - 1; i >= 0; i--)
+            {
+                var (sx, sw, old) = row[i];
+                if (sx >= x + w || sx + sw <= x) continue;
+                row.RemoveAt(i);
+                if (sx < x) row.Add((sx, x - sx, TuiMarkup.SliceCells(old, 0, x - sx)));
+                if (sx + sw > x + w) row.Add((x + w, sx + sw - x - w, TuiMarkup.SliceCells(old, x + w - sx, sx + sw - x - w)));
+            }
+            row.Add((x, w, TuiMarkup.SliceCells(ansi, 0, w)));
         }
 
         _frameScrollBar = FrameScrollBar.Create(0, 0, Math.Max(1, areaH));
         _dockHits.Clear();
         if (_tileRects.Count == 0 && areaH > 1)
-            Put(areaH / 2, 2, TuiMarkup.ToAnsi($"[{TuiComponents.Muted}]Workspace {(_tiles?.Cur ?? 0) + 1} is empty: /tiles open <panel>, or /tiles workspace 1[/]"));
+            Put(areaH / 2, 2, width - 2, TuiMarkup.ToAnsi($"[{TuiComponents.Muted}]Workspace {(_tiles?.Cur ?? 0) + 1} is empty: /tiles opens something here, /tiles workspace 1 goes back[/]"));
         var space = _tiles!.Ws[_tiles.Cur];
         foreach (var r in _tileRects)
         {
-            if (r.W < 4 || r.H < 2) continue;
+            if (r.W < 4 || r.H < 1) continue;
             bool focused = _tileKeys == r.Panel || (_tileKeys is null && space.Focus == r.Panel);
             string edge = _tileKeys == r.Panel ? TuiComponents.Accent : focused ? TuiComponents.Text : RegionStyle.Color("divider.fg");
             string Paint(string s) => TuiMarkup.ToAnsi($"[{edge}]{s}[/]");
@@ -338,34 +427,40 @@ internal sealed partial class TuiDriver
             var title = new System.Text.StringBuilder($"[{edge}]\u256d\u2500[/]");
             var tabHits = new List<(int Col, int Width, string Panel)>();
             bool buttons = r.W >= 18 && r.Dock is null;
-            int room = r.W - 3 - (buttons ? 7 : r.Dock is not null ? 3 : 0), col = 2;
-            foreach (var tab in r.Tabs)
+            int tail = buttons ? 7 : r.Dock is not null && r.W >= 8 ? 3 : 0;
+            int col = 2;
+            foreach (var (tab, text) in FitTabs(r, r.W - 3 - tail))
             {
-                string text = TuiMarkup.TruncatePlain((_edits.TryGetValue(tab, out var changed) && changed.Dirty ? "* " : "") + TileTitleText(tab), Math.Max(1, room - 2));
                 int w = TuiMarkup.Width(text) + 2;
-                if (w > room) break;
                 string style = tab != r.Panel ? TuiComponents.Muted : _tileKeys == tab ? $"black on {TuiComponents.Accent}" : $"{TuiComponents.Text} bold";
                 title.Append($"[{style}] {Spectre.Console.Markup.Escape(text)} [/]");
-                tabHits.Add((col, w, tab));
-                col += w; room -= w;
+                if (tab is not null) tabHits.Add((col, w, tab));
+                col += w;
             }
-            int tail = buttons ? 7 : r.Dock is not null && r.W >= 8 ? 3 : 0;
             title.Append($"[{edge}]{new string('\u2500', Math.Max(0, r.W - col - 1 - tail))}[/]");
-            if (buttons) title.Append($"[{edge}] \u25ad \u25a1 \u00d7 [/]");
-            else if (tail == 3) title.Append($"[{edge}] \u00d7 [/]");
-            title.Append($"[{edge}]\u256e[/]");
-            Put(r.Y, r.X, TuiMarkup.ToAnsi(title.ToString()));
+            Put(r.Y, r.X, r.W - 1 - tail, TuiMarkup.ToAnsi(title.ToString()));
+            Put(r.Y, r.X + r.W - 1 - tail, 1 + tail, Paint((buttons ? " \u25ad \u25a1 \u00d7 " : tail == 3 ? " \u00d7 " : "") + "\u256e"));
 
             int bodyH = Math.Max(0, r.H - 2);
             var controls = new List<(int Row, int Col, int Width, MouseTargetKind Kind, int Payload, string? Tag)>();
+            _bodyTotal = _bodyTop = 0;
             var body = TileContent(r.Panel, inner, bodyH, controls);
+            // More than fits: the right border shows which part is on screen.
+            int thumb = _bodyTotal > bodyH && bodyH > 2 ? Math.Max(1, bodyH * bodyH / _bodyTotal) : 0;
+            int thumbAt = thumb == 0 ? 0 : (int)Math.Round((double)Math.Clamp(_bodyTop, 0, _bodyTotal - bodyH) / (_bodyTotal - bodyH) * (bodyH - thumb));
             for (int i = 0; i < bodyH; i++)
             {
-                string line = i < body.Count ? body[i] : "";
-                int pad = Math.Max(0, inner - TuiMarkup.Width(TuiMarkup.StripAnsi(line)));
-                Put(r.Y + 1 + i, r.X, Paint("\u2502") + line + Ansi.Reset + new string(' ', pad) + $"\u001b[{r.X + r.W}G" + Paint("\u2502"));
+                Put(r.Y + 1 + i, r.X, 1, Paint("\u2502"));
+                Put(r.Y + 1 + i, r.X + 1, inner, i < body.Count ? body[i] : "");
+                Put(r.Y + 1 + i, r.X + r.W - 1, 1, Paint(thumb > 0 && i >= thumbAt && i < thumbAt + thumb ? "\u2503" : "\u2502"));
             }
-            if (r.H >= 2) Put(r.Y + r.H - 1, r.X, Paint("\u2570" + new string('\u2500', inner) + "\u256f"));
+            if (r.H >= 2)
+            {
+                string hint = focused ? TileHint(r.Panel, inner - 2) : "";
+                int line = inner - (hint.Length == 0 ? 0 : TuiMarkup.Width(hint) + 2);
+                Put(r.Y + r.H - 1, r.X, r.W, TuiMarkup.ToAnsi($"[{edge}]\u2570{new string('\u2500', Math.Max(0, line - 1))}[/]"
+                    + (hint.Length == 0 ? "" : $"[{(_tileMode ? TuiComponents.Accent : TuiComponents.Muted)}] {hint} [/]") + $"[{edge}]{(line > 0 ? "\u2500" : "")}\u256f[/]"));
+            }
 
             void Hit(int y, int x, int h, int w, int part, string panel) =>
                 hits.Add(new HitRegion(y + 1, x + 1, h, w, MouseTargetKind.Tile, part, panel));
@@ -377,9 +472,12 @@ internal sealed partial class TuiDriver
             foreach (var t in tabHits) Hit(r.Y, r.X + t.Col, 1, t.Width, TileTitle, t.Panel);
             Hit(r.Y + 1, r.X, r.H - 2, 1, TileLeft, r.Panel);
             Hit(r.Y + 1, r.X + r.W - 1, r.H - 2, 1, TileRight, r.Panel);
-            Hit(r.Y + r.H - 1, r.X, 1, r.W, TileBottom, r.Panel);
-            Hit(r.Y + r.H - 1, r.X, 1, 2, TileCornerLeft, r.Panel);
-            Hit(r.Y + r.H - 1, r.X + r.W - 2, 1, 2, TileCornerRight, r.Panel);
+            if (r.H >= 2)
+            {
+                Hit(r.Y + r.H - 1, r.X, 1, r.W, TileBottom, r.Panel);
+                Hit(r.Y + r.H - 1, r.X, 1, 2, TileCornerLeft, r.Panel);
+                Hit(r.Y + r.H - 1, r.X + r.W - 2, 1, 2, TileCornerRight, r.Panel);
+            }
             if (buttons)
             {
                 Hit(r.Y, r.X + r.W - 7, 1, 2, TileFloat, r.Panel);
@@ -389,9 +487,46 @@ internal sealed partial class TuiDriver
             else if (tail == 3) Hit(r.Y, r.X + r.W - 3, 1, 2, TileClose, r.Panel);
         }
 
+        // Where a dragged tile would land, and the key overview: over everything.
+        void Panel(int x, int y, int w, int h, string name, IReadOnlyList<string> lines)
+        {
+            string label = TuiMarkup.TruncatePlain(name, Math.Max(1, w - 6));
+            Put(y, x, w, TuiMarkup.ToAnsi($"[{TuiComponents.Accent}]\u256d\u2500 {Spectre.Console.Markup.Escape(label)} {new string('\u2500', Math.Max(0, w - 5 - TuiMarkup.Width(label)))}\u256e[/]"));
+            for (int i = 1; i < h - 1; i++)
+                Put(y + i, x, w, TuiMarkup.ToAnsi($"[{TuiComponents.Accent}]\u2502[/]") + TuiMarkup.SliceCells(i <= lines.Count ? TuiMarkup.ToAnsi(" " + lines[i - 1]) : "", 0, w - 2) + TuiMarkup.ToAnsi($"[{TuiComponents.Accent}]\u2502[/]"));
+            Put(y + h - 1, x, w, TuiMarkup.ToAnsi($"[{TuiComponents.Accent}]\u2570{new string('\u2500', w - 2)}\u256f[/]"));
+        }
+        if (_tileDrop is { } drop && drop.W >= 8 && drop.H >= 2) Panel(drop.X, drop.Y, drop.W, drop.H, drop.Label, []);
+        if (_tileKeysShown)
+        {
+            var lines = TileKeyLines();
+            int w = Math.Min(width, 64), h = Math.Min(areaH, lines.Count + 2);
+            if (h >= 3)
+            {
+                Panel((width - w) / 2, (areaH - h) / 2, w, h, "keys for tiles", lines);
+                hits.Add(new HitRegion((areaH - h) / 2 + 1, (width - w) / 2 + 1, h, w, MouseTargetKind.Tile, TileBody, ChatTile));   // a click closes it
+            }
+        }
+
         var frame = new List<string>(height);
-        // End past the last tile: the renderer clears from the cursor to the end of the row.
-        foreach (var row in rows) frame.Add(row.Append("\u001b[").Append(width + 1).Append('G').ToString());
+        foreach (var row in rows)
+        {
+            var sb = new System.Text.StringBuilder();
+            int at = 0;
+            void Blank(int to) { if (to > at) sb.Append("\u001b[").Append(at + 1).Append('G').Append(' ', to - at); }
+            foreach (var (x, w, ansi) in row.OrderBy(s => s.X))
+            {
+                Blank(x);
+                sb.Append("\u001b[").Append(x + 1).Append('G');
+                // Terminals disagree about the width of some glyphs: blank those cells first so nothing old stays.
+                if (TuiMarkup.WidthIsUncertain(ansi)) sb.Append(' ', w).Append("\u001b[").Append(x + 1).Append('G');
+                sb.Append(ansi);
+                at = x + w;
+            }
+            Blank(width);
+            // End past the last tile: the renderer clears from the cursor to the end of the row.
+            frame.Add(sb.Append("\u001b[").Append(width + 1).Append('G').ToString());
+        }
         frame.AddRange(pinned);
 
         // The pinned zone keeps its click targets: modal options, lanes, jobs, compose rows, footer chips.
@@ -433,7 +568,9 @@ internal sealed partial class TuiDriver
     {
         if (height <= 0 || width <= 0) return [];
         if (panel == ChatTile) return ChatContent(width, height, controls);
-        List<string> Clip(IEnumerable<string> markup) => markup.Select(m => TuiMarkup.ToAnsi(TuiMarkup.TruncateMarkup(m, width, ""))).ToList();
+        // One row each: a line break or an escape sequence in a row would draw over the other tiles.
+        List<string> Clip(IEnumerable<string> markup) => markup
+            .Select(m => TuiMarkup.ToAnsi(TuiMarkup.TruncateMarkup(Plain(m.ReplaceLineEndings(" ")), width, ""))).ToList();
         if (ExtPanel(panel) is { } p)
         {
             var view = DockView(p);
@@ -442,8 +579,10 @@ internal sealed partial class TuiDriver
             var hits = new List<(int Row, int Col, int Width, int Payload)>();
             var body = view.RenderBody(width, height, hits);
             foreach (var h in hits) controls.Add((h.Row, h.Col, h.Width, MouseTargetKind.DockedPanel, h.Payload, ExtKey(panel)));
+            (_bodyTotal, _bodyTop) = (view.BodyRows, view.ScrollTop);
             return Clip(body);
         }
+        if (ExtKey(panel) is not null && _starting.GetValueOrDefault(ExtOf(panel)) is { } starting) return Clip(StartingLines(starting, width));
         string muted = TuiComponents.Muted;
         if (panel == SessionsTile)
         {
@@ -451,10 +590,11 @@ internal sealed partial class TuiDriver
             var lines = new List<string>();
             var threads = ServeThreads.List();
             foreach (var th in threads) lines.Add($" [{TuiComponents.Accent}]\u25cf[/] {Spectre.Console.Markup.Escape(th.Agent + "  " + th.Id)}  [{muted}]thread[/]");
-            if (_tileSessions.Count == 0) lines.Add($" [{muted}]no saved sessions[/]");
+            if (_tileSessions.Count == 0) lines.Add($" [{muted}]{(_tileSessionsRead ? "no saved sessions" : "reading the sessions \u2026")}[/]");
             _sessionSel = Math.Clamp(_sessionSel, 0, Math.Max(0, _tileSessions.Count - 1));
             int visible = Math.Max(1, height - lines.Count);
             int top = Math.Clamp(_sessionSel - visible + 1, 0, Math.Max(0, _tileSessions.Count - visible));
+            (_bodyTotal, _bodyTop) = (_tileSessions.Count + lines.Count, top);
             for (int i = top; i < _tileSessions.Count && lines.Count < height; i++)
             {
                 bool cur = i == _sessionSel && _tileKeys == panel;
@@ -469,14 +609,15 @@ internal sealed partial class TuiDriver
             _edits[panel] = restored;
         if (isFile && _edits.TryGetValue(panel, out var edit) && (edit.Dirty || _editing == panel))
             return Clip(edit.Render(width, height, Editing && _editing == panel));
-        if (!_tileText.TryGetValue(panel, out var cached) || Environment.TickCount64 - cached.At > 2000)
-            _tileText[panel] = cached = (Environment.TickCount64,
-                panel == LogTile ? LogsCommand.Rows()
+        if (!_tileText.TryGetValue(panel, out var cached) || MouseClock() - cached.At > 2000)
+            _tileText[panel] = cached = (MouseClock(),
+                panel == LogTile ? LogsCommand.Rows().SelectMany(l => l.ReplaceLineEndings("\n").Split('\n').Select((part, i) => i == 0 ? part : "      " + part)).ToList()
                 : panel.StartsWith(FileTilePrefix, StringComparison.Ordinal) ? FileLines(panel[FileTilePrefix.Length..])
                 : [$"[{muted}]{Spectre.Console.Markup.Escape(panel)} is not open[/]"]);
         var text = cached.Lines;
         int scroll = Math.Clamp(_tileScroll.GetValueOrDefault(panel), 0, Math.Max(0, text.Count - height));
         _tileScroll[panel] = scroll;
+        (_bodyTotal, _bodyTop) = (text.Count, scroll);
         if (isFile && _tileKeys == panel && height > 1)
             return Clip(new[] { $"[{muted}]Enter edits this file[/]" }.Concat(text.Skip(scroll).Take(height - 1)));
         return Clip(text.Skip(scroll).Take(height));
@@ -492,7 +633,9 @@ internal sealed partial class TuiDriver
         var owners = new List<int>(height);
         if (room > 0)
         {
-            _frameScroll = Math.Min(_frameScroll, Math.Max(0, GetFrameTotalRows(width) - room));
+            int total = GetFrameTotalRows(width);
+            _frameScroll = Math.Min(_frameScroll, Math.Max(0, total - room));
+            (_bodyTotal, _bodyTop) = (total + live.Count, total - room - _frameScroll);
             int want = room + _frameScroll, have = 0, first = VisibleStart();
             var parts = new List<(int Entry, List<string> Rows)>();
             for (int e = _transcript.Count - 1; e >= first && have < want; e--)
@@ -538,16 +681,25 @@ internal sealed partial class TuiDriver
         return rows;
     }
 
+    private bool _tileSessionsRead;
+    private volatile List<(string Id, string Label)>? _tileSessionsNew;   // read in the background; the idle tick takes it over
+    private int _tileSessionsLoading;
+
+    // Reading hundreds of saved sessions takes seconds, so never on the paint.
     private void LoadTileSessions()
     {
-        if (_tileSessionsAt != long.MinValue && Environment.TickCount64 - _tileSessionsAt < 5000) return;
-        _tileSessionsAt = Environment.TickCount64;
-        try
+        if (_tileSessionsAt != long.MinValue && MouseClock() - _tileSessionsAt < 5000 || Interlocked.Exchange(ref _tileSessionsLoading, 1) != 0) return;
+        _tileSessionsAt = MouseClock();
+        _ = Task.Run(() =>
         {
-            _tileSessions = CliCmdUtils.GetResumableSessions()
-                .Select(s => (s.Id, Label: Plain(s.Tag is { Length: > 0 } tag ? tag : s.Preview is { Length: > 0 } pv ? pv : s.Id))).ToList();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _tileSessions = new(); }
+            try
+            {
+                _tileSessionsNew = CliCmdUtils.GetResumableSessions()
+                    .Select(s => (s.Id, Label: Plain(s.Tag is { Length: > 0 } tag ? tag : s.Preview is { Length: > 0 } pv ? pv : s.Id))).ToList();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _tileSessionsNew = []; }
+            finally { Volatile.Write(ref _tileSessionsLoading, 0); }
+        });
     }
 
     // Text from a file or a saved session is shown as text: escape sequences and control characters are removed.
@@ -584,8 +736,10 @@ internal sealed partial class TuiDriver
 
     private bool CycleTiles(bool back)
     {
-        var order = _tileRects.Select(r => r.Panel).ToList();
+        var order = _tileRects.SelectMany(r => r.Tabs).ToList();   // tabs behind another one too
         if (order.Count == 0) return false;
+        // From the input box first to the tile that was used or opened last.
+        if (_tileKeys is null && !back && _tiles!.Ws[_tiles.Cur].Focus is { } last && last != ChatTile && order.Contains(last)) { FocusTile(last); return true; }
         int i = order.IndexOf(_tileKeys ?? ChatTile);
         FocusTile(order[((i < 0 ? 0 : i + (back ? -1 : 1)) + order.Count) % order.Count]);
         return true;
@@ -597,6 +751,12 @@ internal sealed partial class TuiDriver
     /// </summary>
     internal bool HandleTileKey(ConsoleKeyInfo key)
     {
+        // The prompt loop holds no lock, and the timer paints the same tiles.
+        lock (MuxConsole.ConsoleLock) return TileKey(key);
+    }
+
+    private bool TileKey(ConsoleKeyInfo key)
+    {
         if (!_engineFrame) return false;
         foreach (var (action, command) in TileActions)
             if (KeyBinds.Matches(action, key))
@@ -605,10 +765,36 @@ internal sealed partial class TuiDriver
                 return true;
             }
         if (!TilesActive) return false;
-        if (key.Key == ConsoleKey.F6) { CycleTiles(key.Modifiers.HasFlag(ConsoleModifiers.Shift)); _frame.Invalidate(); return true; }
+        if (_tileKeysShown)
+        {
+            _tileKeysShown = false;
+            if (key.Key is ConsoleKey.Escape or ConsoleKey.F1 or ConsoleKey.Enter) return true;
+        }
+        if (key.Key == ConsoleKey.F6) { CycleTiles(key.Modifiers.HasFlag(ConsoleModifiers.Shift)); return true; }
+        // Only while tiles are open, and never a key the user has given to something else.
+        if (key.Key is ConsoleKey.F1 or ConsoleKey.F7 or ConsoleKey.F8 or ConsoleKey.F9 && key.Modifiers == 0 && !KeyBinds.Current.Values.Any(b => b.Matches(key)))
+        {
+            switch (key.Key)
+            {
+                case ConsoleKey.F1: _tileKeysShown = true; break;
+                case ConsoleKey.F7: _tileMode = !_tileMode; break;
+                case ConsoleKey.F8: Do("max"); break;
+                default: Do("close"); break;
+            }
+            return true;
+        }
+        // A control chord still means what it always means (cancel, clear); it ends the mode.
+        if (_tileMode && key.Modifiers.HasFlag(ConsoleModifiers.Control) && key.Key is not (ConsoleKey.LeftArrow or ConsoleKey.RightArrow or ConsoleKey.UpArrow or ConsoleKey.DownArrow)) _tileMode = false;
+        if (_tileMode) { ArrangeKey(key); return true; }
         if (_tileKeys is not { } panel) return false;
-        if (key.Key == ConsoleKey.Escape) { _tileKeys = null; _dockFocus = null; _editing = null; _frame.Invalidate(); return true; }
+        if (key.Key == ConsoleKey.Escape) { _tileKeys = null; _dockFocus = null; _editing = null; return true; }
         if (Editing) return HandleEditKey(key);
+        if (ExtPanel(panel) is null && _starting.GetValueOrDefault(ExtOf(panel)) is { } starting)
+        {
+            if (key.Key == ConsoleKey.Enter) { if (!starting.Busy) StartApp(starting.App, panel); return true; }
+            _tileKeys = null;
+            return false;
+        }
         if (ExtKey(panel) is not null) return HandleDockKey(key);
         int step = key.Key switch
         {
@@ -619,11 +805,83 @@ internal sealed partial class TuiDriver
         if (key.Key == ConsoleKey.Enter && panel.StartsWith(FileTilePrefix, StringComparison.Ordinal))
         {
             if (!StartEdit(panel, out var why)) ShowToast(why!);
-            _frame.Invalidate();
             return true;
         }
         _tileKeys = null;   // anything else is typing: back to the prompt
         return false;
+    }
+
+    private bool _tileMode;         // F7: arrows and letters arrange the tiles until Esc
+    private bool _tileKeysShown;    // F1: the key overview is over the tiles
+    private bool _tileHint;         // the toast on screen is the first-use hint
+
+    private void Do(params string[] command) { if (TileCommand(command) is { } said) ShowToast(said); }
+
+    // Arrange mode: plain keys, because terminals disagree about chords.
+    private void ArrangeKey(ConsoleKeyInfo key)
+    {
+        char c = char.ToLowerInvariant(key.KeyChar);
+        string? dir = key.Key switch
+        {
+            ConsoleKey.LeftArrow => "left", ConsoleKey.RightArrow => "right", ConsoleKey.UpArrow => "up", ConsoleKey.DownArrow => "down", _ => null,
+        };
+        if (dir is not null) Do(key.Modifiers.HasFlag(ConsoleModifiers.Control) ? "resize" : key.Modifiers.HasFlag(ConsoleModifiers.Shift) ? "move" : "focus", dir);
+        else if ("wasd".IndexOf(c) is >= 0 and var m) Do("move", new[] { "up", "left", "down", "right" }[m]);
+        else if ("hjkl".IndexOf(c) is >= 0 and var r) Do("resize", new[] { "left", "down", "up", "right" }[r]);
+        else if (c is >= '1' and <= '4') Do("workspace", c.ToString());
+        else if (c == 'x') Do("close");
+        else if (c == 'z') Do("max");
+        else if (c == 'f') Do("float");
+        else if (c == 'g') Do("arrange", TilePresets[_preset++ % TilePresets.Length].Preset);
+        else if (c == '?') _tileKeysShown = true;
+        else if (key.Key is ConsoleKey.Escape or ConsoleKey.Enter || c == 'q') _tileMode = false;
+    }
+
+    private int _preset;
+
+    private static List<string> TileKeyLines()
+    {
+        string K(string keys, string does) => $"[{TuiComponents.Accent}]{keys.PadRight(17)}[/][{TuiComponents.Text}]{does}[/]";
+        string H(string title) => $"[{TuiComponents.Muted}]{title}[/]";
+        var lines = new List<string>
+        {
+            K("F6  Shift+F6", "next or previous tile"), K("Esc", "back to the input box"), K("F8", "full size, and back"), K("F9", "close the tile"),
+            K("F7", "arrange; then, until Esc:"),
+            K("  arrows", "choose a tile"), K("  Shift+arrows", "move it (or w a s d)"), K("  Ctrl+arrows", "size it (or h j k l)"),
+            K("  g f z x 1-4", "arrange, float, full, close, workspace"),
+            K("/tiles", "open something else"),
+            H("Mouse: drag a title to move, a border to size;"), H("the buttons float, enlarge and close."),
+        };
+        lines.AddRange(TileActions.Select(a => KeyBinds.Current[a.Action]).Where(b => b.Combination.Count > 0).Take(4).Select(b => K(b.Label, b.Description)));
+        return lines;
+    }
+
+    // The keys that matter for the tile in use, as much as fits its bottom border.
+    private string TileHint(string panel, int room)
+    {
+        string[] tries = _tileMode
+            ? ["ARRANGE  arrows choose \u00b7 Shift moves \u00b7 Ctrl sizes \u00b7 g f z x \u00b7 Esc done", "ARRANGE  arrows \u00b7 Shift moves \u00b7 Ctrl sizes \u00b7 Esc", "ARRANGE \u00b7 Esc", "Esc"]
+            : _tileKeys == panel
+                ? ["Esc input box \u00b7 F6 next \u00b7 F7 move/size \u00b7 F8 full \u00b7 F9 close \u00b7 F1 keys", "Esc back \u00b7 F6 next \u00b7 F9 close \u00b7 F1 keys", "Esc back \u00b7 F1 keys", "F1 keys"]
+                : ["F6 next \u00b7 F7 move/size \u00b7 F8 full \u00b7 F9 close \u00b7 F1 keys", "F6 next \u00b7 F9 close \u00b7 F1 keys", "F6 next \u00b7 F1 keys", "F1 keys"];
+        return tries.FirstOrDefault(t => TuiMarkup.Width(t) + 2 <= room) ?? "";
+    }
+
+    /// <summary>One line, the first time tiles are used on this install.</summary>
+    internal void HintFirstTile()
+    {
+        if (!TilesActive) return;
+        var seen = Path.Combine(TileLayoutsDirectory, ".hint");
+        try
+        {
+            if (File.Exists(seen)) return;
+            Directory.CreateDirectory(TileLayoutsDirectory);
+            File.WriteAllText(seen, "");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        ShowToast("Your first tile. F6 goes to it, F9 closes it, F1 shows all keys.");
+        _toastUntil = DateTime.UtcNow.AddSeconds(20);
+        _tileHint = true;
     }
 
     private void ScrollTile(string panel, int rows)
@@ -645,6 +903,7 @@ internal sealed partial class TuiDriver
 
     private void PressTile(HitRegion hit, int row, int col)
     {
+        if (_tileKeysShown) { _tileKeysShown = false; Repaint(); return; }
         if (_tiles is null || hit.Tag is not { } panel || _tileRects.LastOrDefault(r => r.Tabs.Contains(panel)) is not { } rect) return;
         FocusTile(panel);
         _tileDrag = (panel, hit.Payload, row, col, Tiling.Clone(_tiles), rect);
@@ -691,18 +950,33 @@ internal sealed partial class TuiDriver
             if (leftEdge) Move(true, r.X, dx);
             if (bottomEdge) Move(false, r.Y + r.H, dy);
         }
-        else if (dy != 0 && r.Y > 0)
-        {
-            return;   // moving a tile happens on release
-        }
+        // Moving happens on release; until then the place it would take is shown.
+        _tileDrop = d.Part == TileTitle && !r.Float && r.Dock != "bottom" && Math.Abs(dx) + Math.Abs(dy) > 1 ? DropAt(row, col, d.Panel) : null;
         _tiles = next;
         Repaint();
+    }
+
+    // What dropping a title on a cell does: the target, the cells it would take, and that in words.
+    private sealed record DropSpot(TileRect Target, string Where, int X, int Y, int W, int H, string Label);
+    private DropSpot? _tileDrop;
+
+    private DropSpot? DropAt(int row, int col, string panel)
+    {
+        int x = col - 1, y = row - 1;
+        if (_tileRects.LastOrDefault(r => x >= r.X && x < r.X + r.W && y >= r.Y && y < r.Y + r.H && (!r.Float || r.Panel != panel)) is not { } t) return null;
+        if (t.Dock is { } side) return new(t, side, t.X, t.Y, t.W, t.H, side + " sidebar");
+        if (t.Leaf is null || t.Tabs is [var only] && only == panel) return null;
+        double fx = (x - t.X + 0.5) / t.W, fy = (y - t.Y + 0.5) / t.H;
+        string where = fx < 0.25 ? "left" : fx > 0.75 ? "right" : fy < 0.3 ? "top" : fy > 0.7 ? "bottom" : "center";
+        int w = where is "left" or "right" ? t.W / 2 : t.W, h = where is "top" or "bottom" ? t.H / 2 : t.H;
+        return new(t, where, where == "right" ? t.X + t.W - w : t.X, where == "bottom" ? t.Y + t.H - h : t.Y, w, h, where == "center" ? "as a tab" : where);
     }
 
     private void ReleaseTile(int row, int col)
     {
         if (_tileDrag is not { } d || _tiles is null) return;
         _tileDrag = null;
+        _tileDrop = null;
         bool moved = Math.Abs(row - d.Row) + Math.Abs(col - d.Col) > 1;
         if (!moved)
         {
@@ -713,50 +987,129 @@ internal sealed partial class TuiDriver
                 case TileFloat: ApplyTiles(Tiling.Float(_tiles, d.Panel)); break;
             }
         }
-        else if (d.Part == TileTitle && !d.Rect.Float && d.Rect.Dock is null)
+        else if (d.Part == TileTitle && !d.Rect.Float && d.Rect.Dock != "bottom" && DropAt(row, col, d.Panel) is { } drop)
         {
-            int x = col - 1, y = row - 1;
-            var target = _tileRects.LastOrDefault(r => x >= r.X && x < r.X + r.W && y >= r.Y && y < r.Y + r.H);
-            if (target?.Dock is { } side) ApplyTiles(Tiling.Dock(_tiles, d.Panel, side));
-            else if (target?.Leaf is { } leaf)
-            {
-                double fx = (x - target.X + 0.5) / target.W, fy = (y - target.Y + 0.5) / target.H;
-                string where = fx < 0.25 ? "left" : fx > 0.75 ? "right" : fy < 0.3 ? "top" : fy > 0.7 ? "bottom" : "center";
-                ApplyTiles(Tiling.Move(_tiles, d.Panel, leaf, where));
-            }
+            ApplyTiles(drop.Target.Dock is not null ? Tiling.Dock(_tiles, d.Panel, drop.Where) : Tiling.Move(_tiles, d.Panel, drop.Target.Leaf!, drop.Where));
         }
-        _frame.Invalidate();
         Repaint();
     }
 
     // ---- /tiles ----------------------------------------------------------------------------------
 
+    /// <summary><c>/tiles help</c>.</summary>
     internal static readonly string[] TileHelp =
     [
-        "/tiles                                  list what is open",
-        "/tiles open <panel> [left|right|top|bottom|tab|float]   panel: chat, sessions, log, file <path>, <extension>/<id>",
-        "/tiles edit [path]                      change a sandbox file by hand: Ctrl+S or F2 saves, Ctrl+R reads again, Esc leaves",
+        "Tiles put apps, files, the log or your sessions next to the conversation.",
+        "",
+        "  /tiles                       choose from a list",
+        "  /tiles vault                 open something by its name; add left, right, top, bottom, tab or float",
+        "  /tiles open file notes.md    open a file; /tiles edit notes.md changes it",
+        "  /tiles close vault           close one; /tiles reset closes all",
+        "  /tiles arrange grid          also columns, master, dwindle; /tiles workspace 2 for more room",
+        "  /tiles save work             keep this layout; /tiles load work brings it back",
+        "",
+        "Keys with tiles open: F6 next, F7 move and size, F8 full size, F9 close, F1 all keys. The mouse works too.",
+        "Every command: /tiles help all",
+    ];
+
+    /// <summary><c>/tiles help all</c>: the reference.</summary>
+    internal static readonly string[] TileReference =
+    [
+        "/tiles list                             what is open",
+        "/tiles open <name> [left|right|top|bottom|tab|float]   chat, sessions, log, file <path>, an app or extension",
+        "/tiles edit [path]                      change a sandbox file: Ctrl+S or F2 saves, Ctrl+R reads again, Esc leaves",
         "                                        (or Enter on a focused file tile; unsaved text is kept, also after closing)",
-        "/tiles close [panel]                    closing the last extra tile returns to the normal screen",
-        "/tiles focus <panel|left|right|up|down> (F6 cycles; Esc returns to the input box)",
-        "/tiles move [panel] <left|right|up|down>",
-        "/tiles resize [panel] <left|right|up|down> [steps]",
-        "/tiles float [panel]   /tiles max [panel]",
-        "/tiles dock <panel> <left|right|bottom>   /tiles dock <left|right|bottom>  (show or hide)",
+        "/tiles close [name]                     closing the last extra tile returns to the normal screen",
+        "/tiles focus <name|left|right|up|down>  F6 cycles; Esc returns to the input box",
+        "/tiles move [name] <left|right|up|down> [steps]     /tiles resize [name] <left|right|up|down> [steps]",
+        "/tiles float [name]   /tiles max [name]",
+        "/tiles dock <name> <left|right|bottom>  pin it as a sidebar; /tiles dock <side> shows or hides that sidebar",
         "/tiles arrange <dwindle|master|columns|grid>",
-        "/tiles workspace <1-4>   /tiles workspace send <1-4> [panel]",
-        "/tiles save <name>   /tiles load <name>   /tiles reset",
+        "/tiles workspace <1-4>                  /tiles workspace send <1-4> [name]",
+        "/tiles save <name>   /tiles load <name>   /tiles reset   /tiles keys",
+        "Names: any case, the title or the start of it. Keys of your own for each action: /keybinds",
     ];
 
     /// <summary>Where saved tile layouts live: <c>Layouts/</c> next to the Configs folder.</summary>
     internal static string TileLayoutsDirectory => Path.Combine(
         Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(PlatformContext.ConfigPath)))!, "Layouts");
 
-    private string? FindTile(string name)
+    // An open tile by id, title, app name or file name.
+    private string? FindTile(string name) =>
+        Named(EveryTile(_tiles ?? Tiling.Empty()), p => [p, TileTitleText(p), TileName(p), p[(p.LastIndexOf('/') + 1)..]], name).FirstOrDefault();
+
+    private string NoTile(string name) => $"No tile is called '{name}'."
+        + (Nearest(EveryTile(_tiles ?? Tiling.Empty()).SelectMany(p => new[] { TileName(p), TileTitleText(p) }), name) is { } near ? $" Did you mean {near}?" : " /tiles list shows what is open.");
+
+    private string? _tilePick;   // a name that fits several: the caller shows the list for it
+
+    /// <summary>The words the picker should be opened with, once, or null.</summary>
+    internal string? TakeTilePick() { var pick = _tilePick; _tilePick = null; return pick; }
+
+    private static string? Side(string? s, bool open) => s?.ToLowerInvariant() switch
     {
-        var all = EveryTile(_tiles ?? Tiling.Empty()).ToList();
-        return all.Find(p => p.Equals(name, StringComparison.OrdinalIgnoreCase) || TileTitleText(p).Equals(name, StringComparison.OrdinalIgnoreCase))
-            ?? all.Find(p => p.EndsWith("/" + name, StringComparison.OrdinalIgnoreCase));
+        "left" => "left", "right" => "right",
+        "up" or "top" => open ? "top" : "up", "down" or "bottom" => open ? "bottom" : "down",
+        "tab" when open => "tab", "float" when open => "float", _ => null,
+    };
+
+    // The panel the user means by these words, or why there is none. An app that is not running is started.
+    private string? Resolve(List<string> words, string typed, out string? why)
+    {
+        why = null;
+        string name = string.Join(' ', words).Trim('"');
+        if (words[0].Equals("file", StringComparison.OrdinalIgnoreCase) && words.Count > 1)
+        {
+            string path = string.Join(' ', words.Skip(1)).Trim('"');
+            var found = FindFile(path);
+            if (found is null && _edits.ContainsKey(FileTilePrefix + path)) found = path;   // a new file
+            if (found is null) why = $"No such file: {path}";
+            return found is null ? null : FileTilePrefix + found;
+        }
+        if (words is [var word] && word.Equals("file", StringComparison.OrdinalIgnoreCase)) { why = "Which file? /tiles open file <path>"; return null; }
+        var targets = TileTargets();
+        var match = Named(targets, t => t.Words, name);
+        if (match.Count == 0 && FindFile(name) is { } file) return FileTilePrefix + file;
+        if (match.Count == 0)
+        {
+            bool verb = typed != "open";
+            var near = Nearest(targets.SelectMany(t => t.Words.Where(w => !w.Contains('/'))).Concat(verb ? TileVerbs.Select(v => v.Verb) : []), name);
+            if (near is null && verb && words.Count > 1 && Nearest(TileVerbs.Select(v => v.Verb), words[0]) is { } known) near = known + " " + string.Join(' ', words.Skip(1));
+            why = $"Nothing is called '{name}'." + (near is not null ? $" Did you mean /tiles {near}?" : " /tiles shows everything that can be opened.");
+            return null;
+        }
+        if (match.Count > 1)
+        {
+            _tilePick = name;
+            why = $"'{name}' fits several: {string.Join(", ", match.Take(6).Select(t => t.App?.Name ?? TileName(t.Panel)))}.";
+            return null;
+        }
+        if (match[0].App is { } app)
+        {
+            if (app.Blocked is { } blocked) { why = blocked; return null; }
+            if (_agentAsks) { why = $"{app.Name} is not running. Open it first (app_open)."; return null; }
+            string panel = _starting.GetValueOrDefault(app.Name)?.Panel ?? match[0].Panel;
+            StartApp(app, panel);
+            return panel;
+        }
+        return match[0].Panel;
+    }
+
+    private bool _agentAsks;
+
+    /// <summary><see cref="TileCommand"/> for an agent: nothing is started, no list is asked for, the keyboard stays.</summary>
+    internal string? AgentTileCommand(string[] args)
+    {
+        var (keys, dock, editing) = (_tileKeys, _dockFocus, _editing);
+        _agentAsks = true;
+        try { return TileCommand(args); }
+        finally
+        {
+            _agentAsks = false;
+            _tilePick = null;
+            if (keys is null || _tiles is { } t && EveryTile(t).Contains(keys)) (_tileKeys, _dockFocus, _editing) = (keys, dock, editing);
+            Repaint();
+        }
     }
 
     /// <summary>Run <c>/tiles ...</c> (arguments after the command word). Returns a message for the user, or null.</summary>
@@ -767,22 +1120,38 @@ internal sealed partial class TuiDriver
         var rest = args.Skip(1).ToList();
         var layout = _tiles ?? Tiling.Open(Tiling.Empty(), ChatTile);
         string? result = null;
-        string? Sides(string? s) => s?.ToLowerInvariant() is "left" or "right" or "up" or "down" ? s.ToLowerInvariant() : null;
+        // Other words for the same, and "<name> open".
+        verb = verb switch { "full" or "fullscreen" or "maximize" => "max", "ws" => "workspace", "?" => "help", "off" or "exit" or "quit" => "reset", _ => verb };
+        if (verb.Length > 0 && verb is not ("list" or "help" or "keys" or "reset" or "next") && TileVerbs.All(v => v.Verb != verb) && !(verb == SessionsTile && rest.Count == 0))
+        {
+            rest = args.ToList();
+            verb = "open";
+        }
         switch (verb)
         {
             case "" or "list":
-                if (!TilesActive) return "No tiles open. /tiles open sessions | log | file <path> | <extension>/<id>   (/tiles help)"
+                if (!TilesActive) return "No tiles are open. /tiles sessions, /tiles log or the name of an app opens one (/tiles help)."
                     + string.Concat(_edits.Values.Where(e => e.Dirty).Select(e => $"\nUnsaved: {e.FilePath} (/tiles edit <path>)"));
                 return "Workspace " + (layout.Cur + 1) + ": " + string.Join(", ", Tiling.PanelsOf(layout.Ws[layout.Cur]))
                     + string.Concat(_edits.Values.Where(e => e.Dirty).Select(e => $" | unsaved: {e.FilePath}"))
                     + string.Concat(Tiling.DockSides.Where(k => layout.Docks[k]!.Open).Select(k => $" | {k} dock: {string.Join(", ", layout.Docks[k]!.Tabs)}"));
             case "help":
-                return string.Join("\n", TileHelp);
+                return string.Join("\n", rest is ["all"] ? TileReference : TileHelp);
+            case "keys":
+                if (!TilesActive) return "The keys for tiles work once one is open:\n" + string.Join("\n", TileKeyLines().Select(TuiMarkup.Plain));
+                _tileKeysShown = true;
+                Repaint();
+                return null;
+            case "next":
+                CycleTiles(false);
+                Repaint();
+                return null;
             case "edit":
                 return EditCommand(rest);
             case "reset":
                 _tiles = layout;
-                _editing = null;
+                ReleaseTiles(EveryTile(layout).ToList());
+                _editing = null; _tileMode = _tileKeysShown = false;
                 _autoTiles.Clear(); _hiddenAuto.Clear(); _tileScroll.Clear(); _tileKeys = null; _dockFocus = null;
                 bool was = TilesActive;
                 _tiles = null;
@@ -792,33 +1161,13 @@ internal sealed partial class TuiDriver
                 return null;
             case "open":
             {
-                if (rest.Count == 0) return "Usage: /tiles open <panel> [left|right|top|bottom|tab|float]";
-                string? where = null;
-                if (rest.Count > 1 && rest[^1].ToLowerInvariant() is "left" or "right" or "top" or "bottom" or "tab" or "float")
-                {
-                    where = rest[^1].ToLowerInvariant();
-                    rest.RemoveAt(rest.Count - 1);
-                }
-                string panel;
-                if (rest[0].Equals("file", StringComparison.OrdinalIgnoreCase))
-                {
-                    string path = string.Join(' ', rest.Skip(1)).Trim('"');
-                    var found = FindFile(path);
-                    if (found is null && path.Length > 0 && _edits.ContainsKey(FileTilePrefix + path)) found = path;   // a new file
-                    if (found is null) return $"No such file: {path}";
-                    panel = FileTilePrefix + found;
-                }
-                else if (rest[0].ToLowerInvariant() is ChatTile or "conversation") panel = ChatTile;
-                else if (rest[0].ToLowerInvariant() is SessionsTile or LogTile) panel = rest[0].ToLowerInvariant();
-                else
-                {
-                    var found = ExtensionPanels.All().Where(p => (p.Extension + "/" + p.Id).Equals(rest[0], StringComparison.OrdinalIgnoreCase)
-                        || p.Id.Equals(rest[0], StringComparison.OrdinalIgnoreCase)).ToList();
-                    if (found.Count != 1)
-                        return $"No panel '{rest[0]}'. Panels: chat, sessions, log, file <path>"
-                            + string.Concat(ExtensionPanels.All().Select(p => $", {p.Extension}/{p.Id}"));
-                    panel = found[0].Extension + "/" + found[0].Id;
-                }
+                string typed = args[0].ToLowerInvariant();
+                if (rest.Count > 1 && rest[0].Equals("open", StringComparison.OrdinalIgnoreCase)) rest.RemoveAt(0);
+                string? where = rest.Count > 1 ? Side(rest[^1], open: true) : null;
+                if (where is not null) rest.RemoveAt(rest.Count - 1);
+                if (rest.Count > 1 && rest[^1].Equals("open", StringComparison.OrdinalIgnoreCase)) rest.RemoveAt(rest.Count - 1);
+                if (rest.Count == 0) { _tilePick = ""; return "What should open? /tiles shows the list."; }
+                if (Resolve(rest, typed, out var why) is not { } panel) return why;
                 _autoTiles.Remove(panel);
                 _hiddenAuto.Remove(panel);
                 if (panel == SessionsTile && where is null && Tiling.DockOf(layout, panel) is null && Tiling.WsOf(layout, panel) < 0) where = "left";
@@ -840,26 +1189,23 @@ internal sealed partial class TuiDriver
             }
             case "close" or "float" or "max" or "focus" or "move" or "resize":
             {
-                if (!TilesActive) return "No tiles open (/tiles open <panel>).";
+                if (!TilesActive) return "No tiles are open. /tiles opens one.";
                 var space = layout.Ws[layout.Cur];
-                string? dir = rest.Count > 0 && verb is "focus" or "move" or "resize" ? Sides(rest[0]) : null;
+                string? dir = null, name = null;
                 int steps = 1;
-                string? name = null;
-                if (dir is not null) { if (rest.Count > 1) int.TryParse(rest[1], out steps); }
-                else if (rest.Count > 0)
+                if (verb is "focus" or "move" or "resize")
                 {
-                    name = rest[0];
-                    if (rest.Count > 1) dir = Sides(rest[1]);
-                    if (rest.Count > 2) int.TryParse(rest[2], out steps);
+                    if (rest.Count > 1 && int.TryParse(rest[^1], out int count)) { steps = count; rest.RemoveAt(rest.Count - 1); }
+                    if (rest.Count > 0 && (dir = Side(rest[^1], open: false)) is not null) rest.RemoveAt(rest.Count - 1);
                 }
-                if (name is not null)
+                if (rest.Count > 0)
                 {
-                    if (FindTile(name) is not { } named) return $"No tile '{name}'.";
-                    name = named;
+                    string words = string.Join(' ', rest).Trim('"');
+                    if ((name = FindTile(words)) is null) return NoTile(words);
                 }
                 string? target = name ?? _tileKeys ?? space.Focus;
                 if (target is null) return "No tile has the focus.";
-                if (verb is "move" or "resize" && dir is null) return $"Usage: /tiles {verb} [panel] <left|right|up|down>";
+                if (verb is "move" or "resize" && dir is null) return $"Where to? /tiles {verb} [name] <left|right|up|down>";
                 if (verb == "close")
                 {
                     if (target == ChatTile) return "The conversation stays open. Close the other tiles to get the normal screen back.";
@@ -897,13 +1243,16 @@ internal sealed partial class TuiDriver
                     if (layout.Docks[side]!.Tabs.Count == 0) return $"The {side} dock is empty (/tiles dock <panel> {side}).";
                     layout = Tiling.ToggleDock(layout, side);
                 }
-                else if (rest.Count == 2 && rest[1].ToLowerInvariant() is "left" or "right" or "bottom")
+                else if (rest.Count >= 2 && rest[^1].ToLowerInvariant() is "left" or "right" or "bottom")
                 {
-                    if ((FindTile(rest[0]) ?? (rest[0] is SessionsTile or LogTile ? rest[0] : null)) is not { } docked) return $"No tile '{rest[0]}'.";
+                    var side = rest[^1].ToLowerInvariant();
+                    rest.RemoveAt(rest.Count - 1);
+                    if ((FindTile(string.Join(' ', rest)) ?? Resolve(rest, "open", out result)) is not { } docked) return result;
+                    result = null;
                     _autoTiles.Remove(docked);
-                    layout = Tiling.Dock(layout, docked, rest[1].ToLowerInvariant());
+                    layout = Tiling.Dock(layout, docked, side);
                 }
-                else return "Usage: /tiles dock <panel> <left|right|bottom>, or /tiles dock <left|right|bottom>";
+                else return "Usage: /tiles dock <name> <left|right|bottom>, or /tiles dock <left|right|bottom> to show or hide it";
                 break;
             }
             case "sessions":
@@ -920,7 +1269,7 @@ internal sealed partial class TuiDriver
             {
                 if (rest.Count >= 2 && rest[0].Equals("send", StringComparison.OrdinalIgnoreCase) && int.TryParse(rest[1], out int to) && to is >= 1 and <= 4)
                 {
-                    var panel = rest.Count > 2 ? FindTile(rest[2]) : layout.Ws[layout.Cur].Focus;
+                    var panel = rest.Count > 2 ? FindTile(string.Join(' ', rest.Skip(2))) : layout.Ws[layout.Cur].Focus;
                     if (panel is null) return "No tile to send.";
                     _autoTiles.Remove(panel);
                     layout = Tiling.Send(layout, panel, to - 1);
@@ -946,6 +1295,9 @@ internal sealed partial class TuiDriver
                     var loaded = System.Text.Json.JsonSerializer.Deserialize<TileLayout>(File.ReadAllText(file), Tiling.Json);
                     if (loaded is not { Ws.Count: 4 } || loaded.Cur is < 0 or > 3 || !Tiling.IsSound(loaded)) return $"{file} is not a tile layout.";
                     _autoTiles.Clear(); _hiddenAuto.Clear(); _tileKeys = null; _dockFocus = null;
+                    // Apps of the layout that are not running are started, with the usual rules.
+                    foreach (var id in EveryTile(loaded).Where(p => !_agentAsks && ExtKey(p) is not null && ExtPanel(p) is null).ToList())
+                        if (_tileApps.FirstOrDefault(a => a.Name == ExtOf(id) && a.Group != TileApps.Installed) is { Blocked: null, State: not "needs your OK" } app) StartApp(app, id);
                     layout = loaded;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
@@ -955,7 +1307,7 @@ internal sealed partial class TuiDriver
                 break;
             }
             default:
-                return $"Unknown: /tiles {verb} (/tiles help)";
+                return $"Unknown: /tiles {verb} (/tiles help)";   // every other word is taken as a name above
         }
         ApplyTiles(layout);
         if (verb == "sessions" && TilesActive && Tiling.DockOf(_tiles!, SessionsTile) is { } s && _tiles!.Docks[s]!.Open) _tileKeys = SessionsTile;

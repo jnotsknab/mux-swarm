@@ -148,7 +148,13 @@ internal sealed class FileEdit
         if (DiskHash() == _base) { _moved = false; return; }
         if (!Dirty)
         {
-            if (Load() is null) Message = "The file changed on disk and was read again.";
+            // Runs on every paint: a file another program is writing right now is tried again at the next one.
+            try { if (Load() is null) Message = "The file changed on disk and was read again."; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _stamp = (-1, -1);
+                Message = "Changed on disk; another program is using it.";
+            }
             return;
         }
         _moved = true;

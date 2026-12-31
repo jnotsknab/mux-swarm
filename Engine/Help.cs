@@ -105,7 +105,7 @@ public struct Help
         "  /status         View current system status: provider, models, tools, skills, and sessions",
         "  /shortcuts      Show keyboard shortcuts (alias /keys)",
         "  /apps           Ready-made and mini apps: list, open, close, update",
-        "  /tiles          Tiles and sidebars: open, close, move, resize, float, arrange, workspaces (/tiles help)",
+        "  /tiles          Open apps, files, the log or sessions next to the conversation (/tiles help)",
         "  /keybinds       Edit shortcuts in a panel (F4 saves Keybinds.json); reload | init (write defaults)",
         "  /exit           Exit Mux-Swarm",
         "",

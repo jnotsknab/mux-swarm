@@ -384,6 +384,53 @@ internal static class TuiMarkup
         return sb.ToString();
     }
 
+    /// <summary>Exactly <paramref name="count"/> display cells of a rendered ANSI row, starting at cell
+    /// <paramref name="from"/> (0-based): padded with blanks, tabs expanded, colours kept, every other control
+    /// sequence dropped. Half of a wide character at either edge becomes a blank.</summary>
+    public static string SliceCells(string ansi, int from, int count)
+    {
+        ansi ??= "";
+        var sb = new StringBuilder(ansi.Length + 16);
+        int col = 0, pos = 0, end = from + count, written = 0;
+        string style = "";      // colours in effect where the slice starts
+        bool open = false, styled = false;
+        void Text(string chunk)
+        {
+            var e = System.Globalization.StringInfo.GetTextElementEnumerator(chunk);
+            while (col < end && e.MoveNext())
+            {
+                string el = (string)e.Current;
+                int w = el == "\t" ? 4 - col % 4 : TextElementWidth(el);
+                if (el != "\t" && char.IsControl(el[0])) continue;
+                int inside = Math.Min(col + w, end) - Math.Max(col, from);
+                if (inside > 0 || w == 0 && col > from)
+                {
+                    if (!open) { sb.Append(style); open = true; styled = style.Length > 0; }
+                    if (inside == w && el != "\t") sb.Append(el); else sb.Append(' ', inside);
+                    written += inside;
+                }
+                col += w;
+            }
+        }
+        foreach (System.Text.RegularExpressions.Match m in AnsiSeq.Matches(ansi))
+        {
+            Text(ansi[pos..m.Index]);
+            pos = m.Index + m.Length;
+            if (col >= end) break;
+            if (!m.Value.EndsWith('m')) continue;
+            if (open) { sb.Append(m.Value); styled = true; }
+            else style = m.Value is Ansi.Reset or Ansi.CSI + "m" ? "" : style + m.Value;
+        }
+        if (col < end && pos < ansi.Length) Text(ansi[pos..]);
+        if (styled) sb.Append(Ansi.Reset);
+        return sb.Append(' ', Math.Max(0, count - written)).ToString();
+    }
+
+    /// <summary>True when <paramref name="text"/> has symbols or emoji that terminals draw one or two cells wide.</summary>
+    public static bool WidthIsUncertain(string text) => text.AsSpan().ContainsAnyInRange('\u2190', '\u24ff')
+        || text.AsSpan().ContainsAnyInRange('\u25a0', '\u2bff') || text.AsSpan().ContainsAnyInRange('\ud800', '\udfff')
+        || text.AsSpan().ContainsAny('\ufe0f', '\u200d');
+
     /// <summary>
     /// Hard-truncate plain text to a maximum display width, appending an ellipsis when
     /// truncation occurs (the ellipsis is included within <paramref name="maxWidth"/>).

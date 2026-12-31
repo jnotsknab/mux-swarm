@@ -711,6 +711,18 @@ public static class CliCmdUtils
         catch { return (null, null); }
     }
 
+    // The first message of a session file, parsed again only when the file changed: sessions can be many megabytes.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (long Ticks, long Size, string Text)> FirstMessages = new();
+    private static string FirstMessage(string file)
+    {
+        var info = new FileInfo(file);
+        var (ticks, size) = (info.LastWriteTimeUtc.Ticks, info.Length);
+        if (FirstMessages.TryGetValue(file, out var known) && known.Ticks == ticks && known.Size == size) return known.Text;
+        var text = Common.GetFirstUserMessage(file);
+        FirstMessages[file] = (ticks, size, text);
+        return text;
+    }
+
     /// <summary>
     /// Lightweight catalog of resumable single-agent sessions (id + first-user-message
     /// preview), newest first, for the live "/resume" autocomplete preview. Best-effort:
@@ -730,7 +742,7 @@ public static class CliCmdUtils
                 try
                 {
                     var file = Directory.GetFiles(d, "*.json").FirstOrDefault();
-                    if (file != null) preview = Common.GetFirstUserMessage(file);
+                    if (file != null) preview = FirstMessage(file);
                 }
                 catch { /* preview optional */ }
                 // Tags travel as their own field (v0.14.1): tagged sessions surface the tag as the

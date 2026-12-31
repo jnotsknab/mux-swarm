@@ -9,7 +9,7 @@ internal static class AppsInTerminal
     internal static bool Active => MuxConsole.TuiActive && ExtensionHub.Pages() == 0;
 
     /// <summary>Runs <c>/tiles</c>; tests replace it.</summary>
-    internal static Func<string[], string?> Tiles = MuxConsole.TuiTileCommand;
+    internal static Func<string[], string?> Tiles = MuxConsole.TuiAgentTileCommand;
 
     private static readonly string[] Own = ["chat", "conversation", "sessions", "log", "file"];
 
@@ -71,7 +71,7 @@ internal static class AppsInTerminal
                 "open" or "move" when !Own.Contains(panel.Split(' ')[0]) => await StartAsync(panel.Split('/')[0], side, ct),
                 "open" or "move" => Tiles(["open", panel, side]),
                 "close" or "focus" or "float" or "max" => Tiles([op, panel]),
-                "dock" => Tiles(["dock", panel, side]),
+                "dock" => (Own.Contains(panel.Split(' ')[0]) ? null : await StartAsync(panel.Split('/')[0], "right", ct)) ?? Tiles(["dock", panel, side]),
                 "toggleDock" => Tiles(["dock", side]),
                 "arrange" => Tiles(["arrange", Str("preset") ?? ""]),
                 "workspace" => Tiles(["workspace", (Number("n") + 1).ToString()]),

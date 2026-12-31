@@ -174,7 +174,9 @@ internal sealed class LiveRegion
         // marker that puts its text at a deeper column), every WRAPPED continuation row must
         // re-apply that indent - otherwise long agent-prose lines soft-wrap back to col 0 and
         // break the aligned column (the flush-left "off-indentation" bug).
+        // Never more than half the row: in a narrow tile the indent alone could fill it and nothing would ever fit.
         string hangIndent = ComputeHangIndent(spans);
+        if (hangIndent.Length > cols / 2) hangIndent = hangIndent[..Math.Max(0, cols / 2)];
         // Continuation rows open with the hang indent, so their text budget is (cols - hang).
         // The first row keeps the full width - its own prefix is real text already counted in
         // curW - and every row is bounded by `cols` through the shared remaining-columns math.
@@ -247,7 +249,11 @@ internal sealed class LiveRegion
                             // Nothing fit in the remaining columns (e.g. a wide glyph with 1 col
                             // left). Break and retry on a fresh row; guard against a row that can
                             // never hold the cluster so the loop always terminates.
-                            if (curW == 0) { head = rest[..1]; tail = rest[1..]; }
+                            if (curW <= hangW)
+                            {
+                                int whole = System.Globalization.StringInfo.GetNextTextElementLength(rest);
+                                head = rest[..whole]; tail = rest[whole..];
+                            }
                             else { NewRow(); continue; }
                         }
                         if (sgr.Length > 0) cur.Append(sgr);
