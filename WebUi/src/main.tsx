@@ -1,3 +1,4 @@
+import './migrate.js';
 import { h, html, render, signal, effect, useLayoutEffect, useRef, useState } from 'mux';
 import { connect, connection, rejected, signIn } from './connection.js';
 import { api } from './api.js';
@@ -10,6 +11,8 @@ import { restartServe, checkUpdate } from './ui/panels.js';
 import { RowMenu, needs, sidebarHooks } from './ui/sidebar.js';
 import { viewing } from './ui/chat.js';
 import { applyLook, startThemes, scheme, LookSettings } from './ui/look.js';
+import { applyPrefs } from './ui/apply.js';
+import { pref, setPref } from './prefs.js';
 import { Slot, startExts } from './ui/ext.js';
 import { rects, panelsOf, leaves, clone } from './core/layout.js';
 
@@ -66,6 +69,7 @@ function LayoutMenu() {
   return html`<div class="tpls">${[...TEMPLATES, ...savedLayouts.value.map((l) => ({ ...l, hint: 'saved by you' }))].map((l) => html`<button key=${l.name} class="tpl" onClick=${() => { useLayout(l.layout); shut('m-layout'); }}><${Thumb} layout=${l.layout}/><b>${l.name}</b><small>${l.hint}</small></button>`)}</div>
     <h3 class="sub-head">Arrange what is open</h3><div class="row wrap">${[['dwindle', 'Spiral'], ['master', 'Main + stack'], ['columns', 'Columns'], ['grid', 'Grid']].map(([k, t]) => html`<button class="btn" key=${k} onClick=${() => act('arrange', k)}>${t}</button>`)}</div>
     <form class="row" onSubmit=${(e: any) => { e.preventDefault(); if (name.trim()) { saveLayout(name.trim().slice(0, 40)); set(''); } }}><input class="field" aria-label="Layout name" placeholder="Save this layout as" value=${name} onInput=${(e: any) => set(e.target.value)}/><button class="btn">Save</button></form>
+    ${savedLayouts.value.length > 0 && html`<div class="row wrap saved-layouts">${savedLayouts.value.map((l) => html`<button class="btn" key=${l.name} title=${'Forget the saved layout ' + l.name} onClick=${() => { savedLayouts.value = savedLayouts.peek().filter((x) => x.name !== l.name); }}>${l.name} <${Icon} name="x" size=${12}/></button>`)}</div>`}
     <button class="btn quiet" onClick=${() => { lay.value = startLayout(); shut('m-layout'); }}>Reset everything</button>`;
 }
 const PanelMenu = () => html`<ul class="plain">${catalog().map((c) => { const at = lay.value.ws.findIndex((w) => panelsOf(w).includes(c.id)); return html`<li key=${c.id}><button onClick=${() => { shut('m-panels'); openPanel(c.id); }}><${Icon} name=${c.icon}/><span>${c.title}</span><small>${at >= 0 ? `on ${at + 1}` : c.from || ''}</small></button></li>`; })}</ul>`;
@@ -147,6 +151,7 @@ addEventListener('keydown', (e) => {
 
 function StockHeader() {
   const s = lay.value, st = state(), calls = needs();
+  if (pref('hideHeader')) return html`<button type="button" class="show-header" title="Show the top bar" aria-label="Show the top bar" onClick=${() => setPref('hideHeader', false)}><${Icon} name="chevron" size=${12}/></button>`;
   return html`<header data-mux="header">
     ${isPhone() && html`<button class="hb" aria-label=${'Threads and sessions' + (calls ? `, ${calls} need you` : '')} onClick=${toggleSidebar}><${Icon} name="menu"/>${calls > 0 && html`<span class="sign waiting"></span>`}</button>`}
     <h1 class="logo">MUX</h1>
@@ -174,6 +179,7 @@ function App() {
 }
 
 applyLook();
+applyPrefs();
 startThemes(onEvent);
 startExts();
 render(h(App, null), document.getElementById('app')!);

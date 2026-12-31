@@ -26,6 +26,8 @@ const plain = (s: string) => String(s || '').replace(/\[\/?[a-z0-9 #_]*\]/gi, ''
 /** Serve's own start-up lines: true on a terminal, noise at the top of every conversation here. */
 const NOISE = /^(Web UI available at |\S+ has \d+ tools available$|Exited from .* interface successfully|Loaded session: )/;
 const MODES = ['/agent', '/swarm', '/pswarm', '/stateless'];
+/** Status lines that are results, not chatter. */
+const IMPORTANT = /Total\s+Tokens?|Cached\s+Tokens?|tokens?\s+in\s+context|Context:\s*[\d,]+\s*\/\s*[\d,]+\s*tokens|Ready for next input|Compacted:|tokens remain| now on \S+ - | model \u2192 /i;
 
 export class Session {
   items = signal<Item[]>([]);
@@ -57,6 +59,9 @@ export class Session {
   private seq = 0;
   private dirty = false;
   private replaying = false;
+  /** True from a command the user sent until the next turn: what comes is its answer and always shows. */
+  private reply = false;
+  private turnAt = 0;
   private said = 0;
   private touched = new Set<Item>();
   private queue: any[] = [];
@@ -137,13 +142,16 @@ export class Session {
     this.dirty = true;
     return it;
   }
+  private note(cat: string, level: string, text: string) {
+    return this.add({ kind: 'note', cat, level, text, reply: this.reply });
+  }
   private endText() {
     if (!this.cur) return;
     if (this.cur.kind === 'text') { this.line(gist(this.cur.buf)); this.said = 0; }
     this.cur.done.value = true; this.cur = null;
   }
   private reset() {
-    this.list = []; this.cur = null; this.calls = new Map(); this.dirty = true; this.historyFor = [];
+    this.list = []; this.cur = null; this.reply = false; this.turnAt = 0; this.calls = new Map(); this.dirty = true; this.historyFor = [];
     this.ask.value = null; this.working.value = false; this.status.value = ''; this.title.value = '';
     this.now.value = ''; this.failed.value = false; this.decl.value = {}; this.subs.value = []; this.resumed.value = ''; this.saved.value = '';
   }
@@ -159,7 +167,8 @@ export class Session {
       case 'session_wiped': this.list = []; this.cur = null; this.dirty = true; return;
       case 'user_input': return this.userInput(ev);
       case 'agent_turn_start':
-        this.endText(); this.working.value = true; this.failed.value = false; this.since.value = Date.now();
+        this.endText(); this.working.value = true; this.failed.value = false; this.since.value = Date.now(); this.reply = false;
+        this.turnAt = this.replaying ? 0 : Date.now();
         this.agent.value = this.info.peek().agent || this.agent.peek() || ev.agent || '';
         this.add({ kind: 'turn', agent: ev.agent || 'Agent', at: new Date() });
         return;
@@ -209,7 +218,8 @@ export class Session {
         return;
       }
       case 'delegation': this.endText(); this.add({ kind: 'delegation', from: ev.from, to: ev.to, task: ev.task || '' }); this.sub(ev.to, String(ev.task || 'working').split('\n')[0], false); return;
-      case 'task_complete': this.sub(ev.agent, 'done', true); if (ev.summary) { this.endText(); this.add({ kind: 'note', level: 'info', text: `${ev.agent}: ${ev.summary}` }); } return;
+      case 'task_complete': this.sub(ev.agent, 'done', true); if (ev.summary) { this.endText(); this.note('done', 'info', `${ev.agent}: ${ev.summary}`); } return;
+      case 'task_start': case 'task_done': if (ev.message) { this.endText(); this.note('task', 'info', plain(ev.message)); } return;
       case 'confirm_request': case 'select_request': case 'multiselect_request': case 'input_request': {
         this.endText();
         const it = this.add({ kind: 'ask', ev, answer: signal(null) });
@@ -226,17 +236,42 @@ export class Session {
         this.working.value = false; this.status.value = ''; this.subs.value = [];
         for (const c of this.calls.values()) if (!c.result.value) c.result.value = { text: 'No result (the turn ended).', error: true, ms: null };
         return;
-      case 'success': case 'info': case 'warning': case 'error':
+      case 'success': case 'info': case 'warning': case 'error': {
         if (ev.type === 'error' && ev.message) { this.failed.value = true; this.line(plain(ev.message)); }
-        if (!ev.muted && ev.message && !NOISE.test(ev.message)) { this.endText(); this.add({ kind: 'note', level: ev.type, text: plain(ev.message) }); }
+        if (ev.muted || !ev.message || NOISE.test(ev.message)) return;
+        const text = plain(ev.message);
+        this.endText();
+        this.note(ev.type === 'error' ? 'error' : IMPORTANT.test(text) ? 'important' : /^\W*Compacting/i.test(text) ? 'compact' : ev.type === 'warning' ? 'warn' : 'status', ev.type, text);
+        if (/Ready for next input/i.test(text)) this.reply = false;
         return;
-      case 'body': case 'markup': if (String(ev.text || '').trim()) { this.endText(); this.add({ kind: 'out', text: ev.type === 'markup' ? plain(ev.text) : String(ev.text) }); } return;
+      }
+      case 'body': case 'markup': {
+        const text = String(ev.text || '');
+        if (!text.trim()) return;
+        this.endText();
+        // The engine tells a terminal user to type /sub; here it is a button.
+        const hint = /^\W*(?:\[AGENT\]\s*)?(\S+) is configured with delegation capabilities/i.exec(plain(text));
+        if (hint) { if (!this.list.some((i) => i.kind === 'hint' && i.agent === hint[1])) this.add({ kind: 'hint', agent: hint[1] }); return; }
+        this.add({ kind: 'out', text: ev.type === 'markup' ? plain(text) : text });
+        return;
+      }
       case 'panel': this.endText(); this.add({ kind: 'out', title: plain(ev.title), text: plain(ev.content) }); return;
       case 'table': this.endText(); this.add({ kind: 'table', columns: ev.columns || [], rows: ev.rows || [] }); return;
-      case 'step': this.endText(); this.add({ kind: 'note', level: 'info', text: `${ev.number ?? ''} ${plain(ev.title)}` }); return;
-      case 'debug': { const m = /\[AGENT SESSION\] Saved to .*[\\/]([^\\/\s]+)\s*$/.exec(String(ev.message || '')); if (m) this.saved.value = m[1]; return; }
+      case 'step': this.endText(); this.note('status', 'info', `${ev.number ?? ''} ${plain(ev.title)}`); return;
+      case 'debug': {
+        const text = plain(ev.message);
+        const saved = /\[AGENT SESSION\] Saved to (.*[\\/]([^\\/\s]+))\s*$/.exec(String(ev.message || ''));
+        const used = /^\s*Total Tokens:\s*([\d,]+)(?:\s*-\s*Cached Tokens:\s*([\d,]+))?/i.exec(text);
+        if (saved) {
+          this.saved.value = saved[2];
+          // Saved again and again: one line, which moves down.
+          this.list = this.list.filter((i) => i.kind !== 'saved'); this.endText(); this.add({ kind: 'saved', path: saved[1] });
+        } else if (used) { this.endText(); this.add({ kind: 'tokens', total: used[1], cached: used[2] || '', ms: this.turnAt ? Date.now() - this.turnAt : 0 }); this.turnAt = 0; }
+        else if (text.trim()) { this.endText(); this.note('debug', 'debug', text); }
+        return;
+      }
       case 'compaction_start': this.status.value = 'Compacting'; return;
-      case 'compaction_done': this.endText(); this.add({ kind: 'note', level: 'info', text: 'Context compacted.' }); return;
+      case 'compaction_done': this.endText(); this.note('important', 'info', 'Context compacted.'); return;
       case 'ext_panel': {
         const id = ev.extension + '/' + ev.id, d = { ...this.decl.value };
         if (ev.op === 'close') delete d[id];
@@ -267,10 +302,12 @@ export class Session {
       if (c === '/qc' || c === '/exit') { this.mode.value = ''; this.title.value = ''; this.resumed.value = ''; }
       if (MODES.includes(c)) { this.saved.value = ''; if (this.list.some((i) => i.kind !== 'note')) this.add({ kind: 'divider', text: 'New session' }); return; }
       if (c === '/qc' || c === '/exit') { this.saved.value = ''; this.add({ kind: 'divider', text: 'Session ended. It is saved in the sidebar.' }); return; }
+      this.reply = true;
       this.add({ kind: 'command', text });
       if (c === '/resume' && arg) this.history(arg);
       return;
     }
+    this.reply = false;
     this.add({ kind: 'user', text, steer: !!ev.steer, at: Date.now() });
     if (!this.title.value) this.title.value = text.replace(/\[file:[^\]]*\]\s*/g, '').split('\n')[0].slice(0, 300);
     this.failed.value = false;
