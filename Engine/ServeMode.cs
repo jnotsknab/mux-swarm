@@ -98,8 +98,6 @@ public static partial class ServeMode
         builder.Logging.ClearProviders();
 
         var app = builder.Build();
-        _app = app;
-        RecordBoundAddresses([]);
 
         app.UseWebSockets(new WebSocketOptions
         {
@@ -188,7 +186,9 @@ public static partial class ServeMode
 
         // A failed start ends `running` instead (the error is already printed): nothing listens, nothing to warn about.
         await Task.WhenAny(started.Task, running);
+        // An earlier server may still be listening then (a restart trigger fired by mistake), so what is recorded about it stays.
         if (!started.Task.IsCompleted) return;
+        _app = app;
 
         // What Kestrel really listens on: Kestrel:Endpoints settings (appsettings.json in the start folder,
         // Kestrel__* variables) replace the address given to UseUrls.

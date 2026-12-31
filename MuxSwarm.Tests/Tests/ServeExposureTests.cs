@@ -148,6 +148,29 @@ public sealed class ServeExposureTests : IDisposable
         }
     }
 
+    /// <summary>The daemon's restart trigger starts serve again when a health check fails, also while the first server
+    /// still listens. That second start cannot bind, and must not hide that the port is open.</summary>
+    [Fact]
+    public async Task A_second_start_while_the_first_still_listens_keeps_the_warning()
+    {
+        var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        probe.Start();
+        var port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        ConfigureServe();
+        ServeMode.BoundAddresses = _ => ["http://0.0.0.0:7400"];
+        try
+        {
+            await ServeMode.StartAsync(port);
+            Assert.True(ServeMode.Exposed);
+            await ServeMode.StartAsync(port);
+            using var http = new HttpClient();
+            var health = await http.GetStringAsync($"http://127.0.0.1:{port}/api/health");
+            Assert.Contains("\"exposed\":true", health.Replace(" ", ""));
+        }
+        finally { await ServeMode.StopForTestsAsync(); }
+    }
+
     private static void ConfigureServe()
     {
         App.Config.ServeAddress = "127.0.0.1";
