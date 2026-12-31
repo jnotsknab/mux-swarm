@@ -144,7 +144,7 @@ Available inside a live lead-agent session (including supported team-lead launch
 | `/share [--local\|--lan]` (+ status/control/kick/stop) | Share this session live with guests you approve ([Session sharing](share.md)) |
 | `/join <link>` | Watch (and, if allowed, type into) someone else's shared session |
 | `/qc` / `/qm` | Quit the session loop |
-| `!<command>` | Run a shell command and add its output to context |
+| `!<command>` | Run a shell command and add its output to context. Terminal only: the web page, its threads and the chat bridges refuse it |
 
 ### Both scopes (process-level)
 

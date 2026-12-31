@@ -257,7 +257,7 @@ Gates for the web UI and HTTP API when running `--serve`. All gates default to t
 | Key | Default | Description |
 |-----|---------|-------------|
 | `editable` | `false` | Allow the in-browser Monaco editor to WRITE files (read is always available). |
-| `configExposed` | `false` | Expose config file contents through the API/editor. |
+| `configExposed` | `false` | Expose config file contents through the API/editor. Only takes effect while `auth.enabled` is on. |
 | `auth.enabled` | `false` | Require a bearer token on `/api/*` and `/ws`. |
 | `auth.token` | - | The shared token clients must present. |
 | `auth.scheme` | `bearer` | **Reserved / not implemented.** The runtime always uses the `Bearer` scheme; this value is never read. |

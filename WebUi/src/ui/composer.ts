@@ -228,7 +228,7 @@ function StockComposer({ session }: { session: Session }) {
     <div class="composer-body" inert=${small}>
     <${LiveLine}/>
     <button type="button" class="fold-box" title="Fold the message box away (Ctrl+Shift+Space)" aria-label="Fold the message box away" onClick=${() => setCollapsed(true)}><${Icon} name="down" size=${14}/></button>
-    <textarea ref=${el} data-autofocus data-mux="composer-input" rows="1" aria-label="Message" placeholder=${(working ? 'Steer while it works. Esc stops.' : 'Ask anything. / commands, @ files, ! runs a command') + (ctrl ? ' Ctrl+Enter sends.' : '')} value=${v}
+    <textarea ref=${el} data-autofocus data-mux="composer-input" rows="1" aria-label="Message" placeholder=${(working ? 'Steer while it works. Esc stops.' : 'Ask anything. / commands, @ files') + (ctrl ? ' Ctrl+Enter sends.' : '')} value=${v}
       onFocus=${() => { if (collapsed.peek()) setCollapsed(false); }}
       onBlur=${() => { if (list.length) setDismissed(v); }}
       onInput=${(e: any) => { hist.current.at = -1; moved.current = false; session.draft.value = e.target.value; setSel(0); setDismissed(''); }} onKeyDown=${key}></textarea>
