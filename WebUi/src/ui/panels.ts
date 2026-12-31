@@ -6,9 +6,9 @@ import { Extensions, Source } from './apps.js';
 import { Chat } from './chat.js';
 import { SidebarPanel } from './sidebar.js';
 import { Markdown } from './md.js';
-import { LookSettings } from './look.js';
+import { Settings, updateCheck } from './settings.js';
 import { api, withThread } from '../api.js';
-import { cur, commands, health, config, toast } from '../app.js';
+import { cur, commands, toast } from '../app.js';
 
 export interface Panel { id: string; title: string; icon: string; from?: string; C: any; hidden?: boolean }
 
@@ -36,14 +36,6 @@ function Files() {
 const Catalog = ({ path, title }: { path: string; title: string }) => html`<div class="pad scroll"><h2>${title}</h2><${Loaded} path=${path}>${(d: any) => html`<ul class="catalog">${d.items.map((t: any) => html`<li key=${t.name}><b>${t.name}</b><small>${t.server || ''}</small><p title=${t.description}>${t.description}</p></li>`)}</ul>`}<//></div>`;
 const Tools = () => html`<${Catalog} path="/api/tools" title="Tools"/>`;
 const Skills = () => html`<${Catalog} path="/api/skills" title="Skills"/>`;
-
-function Settings() {
-  const h = health.value, c = config.value;
-  return html`<div class="pad scroll"><h2>Look</h2><${LookSettings}/>
-    <h2>Engine</h2><p class="muted">Version ${h.version || '?'} · port ${h.port || '?'} · sign-in ${c.serve?.authRequired ? 'on' : 'off'}</p>
-    <div class="row wrap"><button class="btn" onClick=${() => dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'classic:settings' }))}>All other settings (classic)</button>
-      <button class="btn" onClick=${() => dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'classic:config' }))}>Edit Config.json and Swarm.json (classic)</button></div></div>`;
-}
 
 function Commands() {
   const [q, set] = useState('');
@@ -79,15 +71,12 @@ export const panels: Panel[] = [
   own('extensions', 'Extensions', 'puzzle', Extensions),
   own('source', 'Extension source', 'code', Source),
   own('commands', 'Commands', 'terminal', Commands),
-  own('settings', 'Look and settings', 'sun', Settings),
+  own('settings', 'Settings', 'gauge', Settings),
   classic('workspace', 'File editor and workspace', 'edit', click('sidebarToggle')),
   classic('graph', 'Node graph and runtimes', 'grid', (w) => w.MuxNodeGraph.open()),
   classic('workflows', 'Workflows and schedules', 'activity', (w) => { w.MuxNodeGraph.open(); w.MuxFlows.show(); }),
   classic('browser', 'Browser panel', 'columns', (w) => w.MuxBrowser.open()),
   classic('voice', 'Voice input and live voice', 'activity'),
-  classic('settings', 'All settings', 'gauge', (w) => w.MuxSettings.open()),
-  classic('config', 'Config editor', 'edit', (w) => w.MuxEditor.open('config', 'config', 'Config.json')),
-  classic('theme', 'Classic themes', 'sun', click('themeBtn')),
   classic('page', 'The whole classic page', 'layout'),
 ];
 
@@ -95,6 +84,4 @@ export async function restartServe() {
   if (!confirm('Restart the serve process? Running turns stop.')) return;
   try { await api('/api/restart', { method: 'POST' }); toast('Restarting. The page reconnects by itself.'); } catch (e: any) { toast(e.message); }
 }
-export async function checkUpdate() {
-  try { const r = await api('/api/update'); toast(r.updateAvailable ? `Version ${r.latest} is available. Apply it from the classic settings.` : 'You are up to date.'); } catch (e: any) { toast(e.message); }
-}
+export const checkUpdate = updateCheck;
