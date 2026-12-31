@@ -117,7 +117,11 @@ internal static partial class ExtensionHub
         var loaded = ExtensionRegistry.Loaded;
         var rows = new List<Info>();
         foreach (var e in loaded.Extensions)
-            rows.Add(Row(e.Name, e.Dir, e.Manifest, e, loaded, trusted.Contains(e.Name) ? null : "untrusted"));
+        {
+            // CSS and themes need no trust; only code (components, a process) does.
+            bool runsCode = e.Process is not null || e.Components.Count > 0;
+            rows.Add(Row(e.Name, e.Dir, e.Manifest, e, loaded, !runsCode || trusted.Contains(e.Name) ? null : "untrusted"));
+        }
         foreach (var e in loaded.Disabled) rows.Add(Row(e.Name, e.Dir, ReadManifest(e.Dir, out _), null, loaded, "disabled"));
         if (config.Extensions.Enabled)
             foreach (var dir in AppDirectories())

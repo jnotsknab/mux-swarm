@@ -43,8 +43,12 @@ public static partial class MuxConsole
     /// Why extension panels cannot show right now, or null when they can: the TUI (shown from the
     /// idle prompt) with keyboard input.
     /// </summary>
+    /// <summary>True from launch when this run will serve the web UI.</summary>
+    internal static bool ServePending = Environment.GetCommandLineArgs().Contains("--serve");
+
     internal static string? PanelsUnavailable() =>
-        ViaDriver && InputOverride == Console.In && ConsoleInputPump.Current is { Disposed: false } ? null
+        // Under --serve, processes start before the web server does: a panel opened then is kept for the page.
+        ServePending || ViaDriver && InputOverride == Console.In && ConsoleInputPump.Current is { Disposed: false } ? null
             : $"panels are not available on this surface ({Surface})";
 
     /// <summary>Drop queued extension input (tests, teardown).</summary>
