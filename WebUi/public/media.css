@@ -36,3 +36,5 @@
 .voice-switch { flex: 0 1 260px; }
 .voice-draft { padding: 8px 10px; border-left: 2px solid var(--edge); white-space: pre-wrap; }
 :root[data-motion="less"] .voice-b, :root[data-motion="less"] .live-dot { animation: none !important; }
+/* In a narrow message box the two voice buttons must not squeeze the model's name. */
+@container (max-width: 420px) { .composer .row > .voice-b { width: 32px; margin-left: -6px; } .toolbar > .ctx { margin-left: 0; } .toolbar > .ctx i { display: none; } }

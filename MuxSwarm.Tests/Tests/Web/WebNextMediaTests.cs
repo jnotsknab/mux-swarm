@@ -87,7 +87,7 @@ public sealed class WebNextMediaTests : IAsyncLifetime
             app.UseWebSockets();
             ServeMode.SetAuthForTests(null);
             ServeMode.UseWebUi(app);
-            app.Map("/ws", ServeMode.HandleWebSocket);
+            app.Map("/ws", serve.Events);   // its own socket: the real one replays what other tests left behind
             app.MapGet("/api/health", () => Results.Json(new { version = "test" }));
             app.MapGet("/api/browser", () => Results.Json(serve.Status));
             app.Map("/api/browser/ws", serve.View);
@@ -104,6 +104,25 @@ public sealed class WebNextMediaTests : IAsyncLifetime
             await app.StartAsync();
             serve.Url = app.Urls.First().TrimEnd('/');
             return serve;
+        }
+
+        /// <summary>Lines the page sent to serve.</summary>
+        public ConcurrentQueue<string> Lines { get; } = new();
+
+        private async Task Events(HttpContext ctx)
+        {
+            using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
+            var buf = new byte[1 << 16];
+            try
+            {
+                while (ws.State == WebSocketState.Open)
+                {
+                    var r = await ws.ReceiveAsync(buf, ctx.RequestAborted);
+                    if (r.MessageType == WebSocketMessageType.Close) break;
+                    Lines.Enqueue(Encoding.UTF8.GetString(buf, 0, r.Count));
+                }
+            }
+            catch (Exception e) when (e is WebSocketException or OperationCanceledException) { }
         }
 
         private async Task View(HttpContext ctx)
@@ -240,9 +259,8 @@ public sealed class WebNextMediaTests : IAsyncLifetime
         await Task.Delay(50);   // past the hover throttle
         await page.Mouse.MoveAsync(box.X + 60, box.Y + 60);
         await serve.Op(o => Is(o, "mouse", "mouseMoved") && S(o, "buttons") == "0");
-        // two frames: a wheel turned before the browser has composited the last change can be dropped
-        await page.EvaluateAsync("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))");
-        for (int i = 0; i < 20 && !serve.Ops.Any(o => Is(o, "wheel")); i++) { await page.Mouse.WheelAsync(0, 120); await Task.Delay(100); }
+        // dispatched on the canvas: the browser may drop an injected wheel right after a drag, which is not what is tested
+        await canvas.EvaluateAsync("(c, [x, y]) => c.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, clientX: x, clientY: y, bubbles: true, cancelable: true }))", new[] { box.X + 60, box.Y + 60 });
         Assert.Equal("120", S(await serve.Op(o => Is(o, "wheel")), "dy"));
 
         // keys go to the page, also the ones the UI itself uses; paste arrives as text
@@ -358,6 +376,7 @@ public sealed class WebNextMediaTests : IAsyncLifetime
         await page.EvaluateAsync("window.__rec.say('send this by voice')");
         await Expect(box).ToHaveValueAsync("send this by voice");
         await Expect(box).ToHaveValueAsync("", new() { Timeout = 8000 });   // sent after three silent seconds
+        Assert.Contains(serve.Lines, l => l.Contains("send this by voice"));
         await Expect(mic).ToHaveAttributeAsync("data-state", "recording");   // and dictation goes on
         await mic.ClickAsync();
         await Expect(mic).ToHaveAttributeAsync("data-state", "");

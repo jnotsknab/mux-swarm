@@ -37,6 +37,7 @@ namespace MuxSwarm.Engine;
 ///   GET /api/themes                  extension themes mapped to the web UI's CSS variables (+ web block CSS/fonts/variants)
 ///   GET /ext/{name}/{**path}         static CSS/font/image assets from an enabled extension's web folder
 ///   POST /api/voice/transcribe       raw audio body -> { text, ms, model } via local whisper.cpp
+///   GET  /api/speech/voice            { voice, backend }; POST { voice } saves the voice of live speech
 ///   WS   /api/speech/live            realtime voice (web Live mode): PCM16 24 kHz binary frames both ways + JSON status
 ///   GET /api/file, /api/file/meta    file bytes / metadata under sandbox, sessions or allowedPaths (ServeMode.Files.cs)
 ///   GET  /api/ext/panels             open extension panels (element trees, see DOCS Extension panels)
