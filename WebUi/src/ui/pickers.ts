@@ -14,6 +14,7 @@ const EXTRAS: [string, string, string][] = [['plan', 'Plan', 'Shows a plan and w
   ['giga', 'Giga', 'Ultra plus teams that are formed as needed'], ['sub', 'Sub-agents', 'The agent may delegate to others'], ['psub', 'Parallel sub-agents', 'It may delegate to several at once']];
 export const EFFORTS: [string, string, string][] = [['low', 'Low', 'Quick answers'], ['med', 'Medium', 'A balance of speed and care'], ['high', 'High', 'Thinks longer'], ['xhigh', 'Extra high', 'Thinks much longer'], ['max', 'Max', 'As long as the model allows']];
 const MODE_SHORT: Record<string, string> = { agent: 'Agent', swarm: 'Swarm', pswarm: 'Parallel', stateless: 'Stateless' };
+const SHORT_EXTRA: Record<string, string> = { 'Sub-agents': 'subs', 'Parallel sub-agents': 'psubs' };
 const effortName = (v: string) => EFFORTS.find((e) => e[0] === v)?.[1] || (v === 'medium' ? 'Medium' : v);
 
 const models = signal<string[]>([]);
@@ -134,11 +135,11 @@ export function Pickers({ session }: { session: Session }) {
   const [tab, setTab] = useState('model');
   const tabs: [string, string, any][] = [['session', 'Session', SessionMenu], ...(single ? [['agent', 'Agent', AgentMenu] as [string, string, any]] : []), ['model', 'Model', ModelList], ...(effort ? [['effort', 'Effort', EffortMenu] as [string, string, any]] : [])];
   return html`<div class="pickers">
-    <${Popover} class="pick p-session" label="Session mode" title=${[modeName, ...extras].join(' + ')} button=${chip('Mode', (mode ? MODE_SHORT[mode] || modeName : 'None') + (extras.length === 1 ? ' + ' + extras[0].toLowerCase() : extras.length ? ` + ${extras.length} extras` : ''))}>${(close: any) => html`<${SessionMenu} session=${session} close=${close}/>`}<//>
+    <${Popover} class="pick p-session" label="Session mode" title=${[modeName, ...extras].join(' + ')} button=${chip('Mode', (mode ? MODE_SHORT[mode] || modeName : 'None') + (extras.length === 1 ? ' + ' + (SHORT_EXTRA[extras[0]] || extras[0].toLowerCase()) : extras.length ? ` + ${extras.length} extras` : ''))}>${(close: any) => html`<${SessionMenu} session=${session} close=${close}/>`}<//>
     ${single && html`<${Popover} class="pick p-agent" label="Agent" title="Which agent answers" button=${chip('Agent', s.agent || 'Agent')}>${(close: any) => html`<${AgentMenu} session=${session} close=${close}/>`}<//>`}
     <${Popover} class="pick p-model" label="Model" title=${s.model || 'Model'} boxClass="wide" button=${chip('Model', model)}>${(close: any) => html`<${ModelList} session=${session} close=${close}/>`}<//>
     ${effort && html`<${Popover} class="pick p-effort" label="Reasoning effort" title="How long the model thinks before it answers" button=${chip('Effort', effortName(effort))}>${(close: any) => html`<${EffortMenu} session=${session} close=${close}/>`}<//>`}
-    <${Popover} class="pick p-setup" label="Session, agent, model and effort" title="Mode, agent, model and effort" boxClass="wide" button=${html`<span>${[model, effort && effortName(effort), ...extras].filter(Boolean).join(' · ')}</span><${Icon} name="chevron" size=${12}/>`}>${(close: any) => {
+    <${Popover} class="pick p-setup" label="Session, agent, model and effort" title="Mode, agent, model and effort" boxClass="wide" button=${html`<span>${model}${effort && html`<em> · ${effortName(effort)}</em>`}</span><${Icon} name="chevron" size=${12}/>`}>${(close: any) => {
       const [id, , C] = tabs.find((t) => t[0] === tab) || tabs[0];
       return html`<div class="pseg" role="tablist">${tabs.map(([k, t]) => html`<button type="button" key=${k} role="tab" aria-selected=${k === id} onClick=${() => setTab(k)}>${t}</button>`)}</div><${C} key=${id} session=${session} close=${close}/>`;
     }}<//>

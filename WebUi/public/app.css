@@ -616,7 +616,7 @@ span.g-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-
 .think { margin-left: 9px; padding: 2px 0 6px 14px; border-left: 1px solid var(--border); }
 .think .prose { color: var(--muted); font-style: italic; font-size: var(--ui-size); }
 
-.turn-end { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: var(--small); color: var(--muted); font-variant-numeric: lining-nums tabular-nums; }
+.turn-end { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; font-size: var(--small); color: var(--muted); font-variant-numeric: lining-nums tabular-nums; }
 .turn-end .saved { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; } .turn-end code { font: 400 11px var(--mono); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; }
 .compaction { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 6px 10px; font-size: var(--small); color: var(--muted); border-top: 1px dashed var(--border); border-bottom: 1px dashed var(--border); }
 .note.error { display: flex; align-items: flex-start; gap: 8px; padding: 7px 8px 7px 10px; border: 1px solid color-mix(in srgb, var(--red) 45%, transparent); border-radius: var(--radius); color: var(--red); text-align: left; } .note.error > span { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; } .note.error > .icon { margin-top: 3px; }
@@ -651,7 +651,10 @@ span.g-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-
 .pick small, .gauge small { font-size: 11px; color: var(--muted); font-style: italic; }
 .pick > span { overflow: hidden; text-overflow: ellipsis; max-width: 21ch; } .pick .icon { transform: rotate(90deg); opacity: .6; }
 .pick:hover, .gauge:hover, .logbtn:hover, .pick[aria-expanded="true"], .gauge[aria-expanded="true"] { background: var(--tint); }
-.p-setup { display: none; }
+.p-setup { display: none; } .p-setup em { font-style: normal; }
+/* One row: the pickers keep their words, Send becomes its arrow first. */
+@container (max-width: 760px) { .composer:not(.busy) .btn.send > span { display: none; } .composer .btn.send { padding: 3px 10px; } }
+@container (max-width: 440px) { .p-setup em { display: none; } }
 @container (max-width: 700px) { .pick small { display: none; } }
 .composer.busy .pick small, .composer.busy .gauge small, .composer.busy .btn.stop > span { display: none; }
 @container (max-width: 610px) {

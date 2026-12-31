@@ -235,7 +235,7 @@ function StockComposer({ session }: { session: Session }) {
       <${ContextGauge} session=${session} run=${(c: string) => void run(session, c)}/><${Actions} session=${session}/>
       <${VoiceButtons} session=${session} send=${() => submit(session)}/>
       ${working && html`<button type="button" class="btn stop" title="Stop (Esc)" onClick=${() => session.stop()}><${Icon} name="stop" size=${14}/> <span>Stop</span></button>`}
-      ${(!working || !empty) && html`<button type="button" class="btn main send" disabled=${empty || offline} title=${offline ? 'Not connected' : ctrl ? 'Ctrl+Enter' : 'Enter'} onClick=${() => void submit(session)}><${Icon} name="send" size=${14}/> <span>${working ? 'Steer' : 'Send'}</span></button>`}</div></div></div>`;
+      ${(!working || !empty) && html`<button type="button" class="btn main send" aria-label=${working ? 'Steer' : 'Send'} disabled=${empty || offline} title=${offline ? 'Not connected' : ctrl ? 'Ctrl+Enter' : 'Enter'} onClick=${() => void submit(session)}><${Icon} name="send" size=${14}/> <span>${working ? 'Steer' : 'Send'}</span></button>`}</div></div></div>`;
 }
 export const Composer = register('composer', StockComposer);
 
