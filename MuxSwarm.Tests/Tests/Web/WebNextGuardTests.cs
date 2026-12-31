@@ -153,4 +153,29 @@ public sealed class WebNextGuardTests(BrowserFixture browser) : IClassFixture<Br
             """, vectors);
         Assert.Equal("same", result);
     });
+
+    [BrowserFact]
+    public Task WhatIsTypedWhileAMessageIsOnItsWay_StaysInTheBox() => Run(async ui =>
+    {
+        ui.StatusDelay = 500;
+        await ui.Box.FillAsync("first");
+        await ui.Box.PressAsync("Enter");
+        await ui.Box.PressSequentiallyAsync("and the next one");
+        await ui.WaitForSent(1);
+        await ui.Page.WaitForTimeoutAsync(200);
+        Assert.Equal(["first"], ui.Sent);
+        await Expect(ui.Box).ToHaveValueAsync("and the next one");
+    });
+
+    [BrowserFact]
+    public Task AMessageThatCouldNotBeSent_ComesBackInFrontOfWhatWasTyped() => Run(async ui =>
+    {
+        ui.StatusDelay = 700;
+        await ui.Box.FillAsync("first");
+        await ui.Box.PressAsync("Enter");
+        await ui.Box.PressSequentiallyAsync("second");
+        await ui.Socket!.CloseAsync();
+        await Expect(ui.Box).ToHaveValueAsync("first\nsecond");
+        Assert.Empty(ui.Sent);
+    });
 }
