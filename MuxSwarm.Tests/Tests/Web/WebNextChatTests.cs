@@ -132,6 +132,20 @@ public sealed class WebNextChatTests(BrowserFixture browser) : IClassFixture<Bro
     });
 
     [BrowserFact]
+    public Task PanelsOpenedInARow_StayLargeEnoughToUse() => Run(async c =>
+    {
+        foreach (var id in new[] { "files", "workspace", "log", "extensions", "graph", "workflows" })
+        {
+            await c.Page.EvaluateAsync($"dispatchEvent(new CustomEvent('mux:open-panel', {{ detail: '{id}' }}))");
+            var pane = c.Page.Locator($".pane[data-panel={id}]");
+            await Expect(pane).ToBeVisibleAsync();
+            await c.Page.WaitForTimeoutAsync(400);
+            var at = (await pane.BoundingBoxAsync())!;
+            Assert.True(at.Width >= 340 && at.Height >= 220, $"{id} opened at {at.Width:0}x{at.Height:0}");
+        }
+    });
+
+    [BrowserFact]
     public Task Enter_Sends_ShiftEnterBreaksTheLine_AndAnAtWordStillSends() => Run(async c =>
     {
         await c.Box.FillAsync("one");
