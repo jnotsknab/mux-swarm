@@ -110,6 +110,39 @@ public sealed class WebNextPageTests(BrowserFixture browser) : IClassFixture<Bro
         Assert.All(problems, p => Assert.Contains("401", p));
     }
 
+    /// <summary>The page and the terminal share one saved layout, so both engines must agree after every recorded step
+    /// (TileLayoutTests replays the same file).</summary>
+    [BrowserFact]
+    public async Task TheLayoutEngine_ReachesTheSameStates_AsTheTerminalOne()
+    {
+        await using var serve = await WebNextServe.StartAsync();
+        var vectors = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "layout-vectors.json"));
+        await Open(async (page, status) =>
+        {
+            await Expect(status).ToHaveTextAsync("connected");
+            var result = await page.EvaluateAsync<string>("""
+                async (text) => {
+                  const L = await import(document.querySelector('script[type=module]').src.replace('main.js', 'core/layout.js'));
+                  // A missing field and null mean the same, and field order does not matter.
+                  const plain = (v) => Array.isArray(v) ? v.map(plain) : v && typeof v === 'object'
+                    ? Object.fromEntries(Object.entries(v).filter(([, x]) => x != null).sort().map(([k, x]) => [k, plain(x)])) : v;
+                  const same = (a, b) => JSON.stringify(plain(a)) === JSON.stringify(plain(b));
+                  let steps = 0;
+                  for (const run of JSON.parse(text)) {
+                    let s = L.empty();
+                    for (const { op, args, state } of run) {
+                      s = op === 'go' ? L.go(s, L.rects(s.ws[s.cur].root, { x: 0, y: 0, w: 160, h: 48 }).frames, ...args) : L.ops[op](s, ...args);
+                      if (!same(s, state)) return `step ${steps}: ${op} ${JSON.stringify(args)}`;
+                      steps++;
+                    }
+                  }
+                  return steps >= 900 ? 'same' : 'only ' + steps;
+                }
+                """, vectors);
+            Assert.Equal("same", result);
+        }, serve, []);
+    }
+
     [BrowserFact]
     public async Task ThePolicy_StopsForeignAndInjectedScript_ButAllowsWhatLaterFeaturesLoad()
     {

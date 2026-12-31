@@ -79,9 +79,9 @@ export function toggleSidebar() {
   const side = dockOf(lay.value, 'sessions');
   if (!side) { if (panelsOf(ws()).includes('sessions')) { closePanel('sessions'); return; } act('dock', 'sessions', 'left'); collapsed.value = false; if (isPhone()) drawer.value = 'left'; return; }
   if (isPhone()) { drawer.value = drawer.value === side ? null : side; return; }
-  if (!lay.value.docks[side].open) { act('dockToggle', side, true); collapsed.value = false; }
+  if (!lay.value.docks[side].open) { act('toggleDock', side, true); collapsed.value = false; }
   else if (side === 'left' && lay.value.docks[side].tabs.length === 1) collapsed.value = !collapsed.value;
-  else act('dockToggle', side, false);
+  else act('toggleDock', side, false);
 }
 sidebarHooks.toggle = toggleSidebar;
 sidebarHooks.close = () => { drawer.value = null; if (ws().focus !== 'chat' && panelsOf(ws()).includes('chat')) act('focus', 'chat'); };
@@ -139,7 +139,7 @@ const DO: Record<string, (s: Layout, o: any) => Layout> = {
     const { path, i, n } = found, last = i === n.kids.length - 1;
     return ops.resize(s, path, last ? i - 1 : i, (o.size - n.sizes[i]) * (last ? -1 : 1));
   },
-  dock: (s, o) => ops.dock(s, o.panel, o.side), toggleDock: (s, o) => ops.dockToggle(s, o.side, o.open), dockSize: (s, o) => ops.dockSize(s, o.side, o.size),
+  dock: (s, o) => ops.dock(s, o.panel, o.side), toggleDock: (s, o) => ops.toggleDock(s, o.side, o.open), dockSize: (s, o) => ops.dockSize(s, o.side, o.size),
   workspace: (s, o) => ops.workspace(s, o.n), send: (s, o) => ops.send(s, o.panel, o.n), arrange: (s, o) => ops.arrange(s, o.preset),
   apply: (s, o) => (o.layout ? read(o.layout) || s : ops.apply(s, o.space)),
 };
@@ -240,7 +240,7 @@ function DockSash({ side, r }: { side: Side; r: any }) {
   const at = side === 'left' ? { x: r.x + r.w, y: r.y, w: 8, h: r.h } : side === 'right' ? { x: r.x - 8, y: r.y, w: 8, h: r.h } : { x: r.x, y: r.y - 8, w: r.w, h: 8 };
   return html`<div role="separator" tabindex="0" aria-label=${'Resize the ' + side + ' dock'} class=${'sash ' + (side === 'bottom' ? 'h' : 'v')} style=${px(at) + 'z-index:8'} onPointerDown=${down}
     onKeyDown=${(e: any) => { const d = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: 1, ArrowDown: -1 } as any)[e.key]; if (d && !e.altKey) { e.preventDefault(); act('dockSize', side, lay.value.docks[side].size + d * 0.02 * (side === 'bottom' ? 1 : grow)); } }}
-    onDblClick=${() => { if (side === 'left' && lay.value.docks.left.tabs.join() === 'sessions') collapsed.value = !collapsed.value; else act('dockSize', side, side === 'left' ? 0.22 : 0.3); }}></div>`;
+    onDblClick=${() => { if (side === 'left' && lay.value.docks.left.tabs.join() === 'sessions') collapsed.value = !collapsed.value; else act('dockSize', side, side === 'left' ? 0.22 : side === 'right' ? 0.28 : 0.3); }}></div>`;
 }
 
 function Frame({ tabs, active, rect, z, focused, floating, maxed, dock }: any) {
@@ -294,7 +294,7 @@ function StockShell() {
       if (!r || !d.active) continue;
       // The sidebar on its own needs no title bar.
       if (d.tabs.length === 1 && d.active === 'sessions') at.sessions = { x: r.x, y: r.y, w: r.w - (side === 'left' ? 1 : 0), h: r.h, z: 3, bare: true, rail: r.rail, side };
-      else put(d.tabs, d.active, side === 'bottom' ? r : { x: side === 'left' ? GAP : r.x, y: GAP, w: r.w - GAP, h: r.h - GAP - 2 }, 2, { key: 'd:' + side, dock: side, focused: false });
+      else put(d.tabs, d.active, side === 'bottom' ? r : { x: side === 'left' ? GAP : r.x, y: GAP, w: r.w - GAP, h: r.h - GAP - 2 }, 2, { key: 'd:' + side, dock: side });
       dockSashes.push({ side, r });
     }
   }
@@ -305,7 +305,7 @@ function StockShell() {
     const p = e.target.closest?.('.pane');
     if (!p) return;
     if (e.altKey && e.button === 0) { e.preventDefault(); e.stopPropagation(); startDrag({ button: 0, clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId, currentTarget: p }, p.dataset.panel); }
-    else if (w.focus !== p.dataset.panel && open.includes(p.dataset.panel) && p.dataset.panel !== 'sessions') act('focus', p.dataset.panel);
+    else if (w.focus !== p.dataset.panel && (open.includes(p.dataset.panel) || dockOf(s, p.dataset.panel)) && p.dataset.panel !== 'sessions') act('focus', p.dataset.panel);
   };
   return html`<main class=${'ws' + (d || still ? ' still' : '') + (d?.panel ? ' dragging' : '')} ref=${el} onPointerDownCapture=${altDrag}>
     ${chrome.map((c) => html`<${Frame} ...${c}/>`)}

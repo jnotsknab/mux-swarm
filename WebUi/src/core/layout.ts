@@ -1,5 +1,5 @@
 // Layout engine: plain data in, plain data out. No DOM, no framework, no clock: the terminal UI ports these rules
-// line by line, and WebUi/test/layout-vectors.json holds both to the same results.
+// line by line, and MuxSwarm.Tests/Fixtures/layout-vectors.json holds both to the same results.
 //
 // layout = { v: 1, next, cur, ws: [ Workspace x 4 ], docks: { left, right, bottom } }
 // Workspace = { root, floats, max, focus }
@@ -7,7 +7,7 @@
 // floats = [ { panel, x, y, w, h } ]        fractions of the workspace, so pixels and terminal cells both work
 // dock   = { tabs: [panel ids], active, size, open }   shared by all workspaces; size is a fraction of the width
 //                                                      (left, right) or height (bottom) of the whole area
-// A panel is in exactly one place: a tile, a float or a dock.
+// A panel is in exactly one place: a tile, a float or a dock. focus may name a docked panel.
 export type Side = 'left' | 'right' | 'bottom';
 export interface Leaf { id: string; tabs: string[]; active: string }
 export interface Split { split: 'row' | 'col'; sizes: number[]; kids: Node[] }
@@ -21,7 +21,7 @@ export interface Rect { x: number; y: number; w: number; h: number }
 export const MIN = 0.08;
 export const DOCK_MIN = 0.1, DOCK_MAX = 0.6;
 export const SIDES: Side[] = ['left', 'right', 'bottom'];
-const dockSize: Record<Side, number> = { left: 0.22, right: 0.3, bottom: 0.3 };
+const dockSize: Record<Side, number> = { left: 0.22, right: 0.28, bottom: 0.3 };
 export const clone = <T = any>(o: T): T => JSON.parse(JSON.stringify(o));
 const r4 = (x: number) => Math.floor(x * 10000 + 0.5) / 10000;
 const total = (a: number[]) => a.reduce((s, x) => s + x, 0);
@@ -46,6 +46,7 @@ export function leaves(n: any, out: Leaf[] = []): Leaf[] {
   if (n.tabs) out.push(n); else n.kids.forEach((k: Node) => leaves(k, out));
   return out;
 }
+const firstPanel = (w: Workspace): string | null => leaves(w.root)[0]?.active || w.floats[0]?.panel || null;
 export const leafOf = (ws: Workspace, panel: string) => leaves(ws.root).find((l) => l.tabs.includes(panel)) || null;
 export const floatOf = (ws: Workspace, panel: string) => ws.floats.find((f) => f.panel === panel) || null;
 export const panelsOf = (ws: Workspace) => [...leaves(ws.root).flatMap((l) => l.tabs), ...ws.floats.map((f) => f.panel)];
@@ -74,21 +75,26 @@ const swapNode = (n: any, id: string, make: (n: any) => any): any => (n.tabs ? (
 const newLeaf = (s: Layout, tabs: string[], active?: string) => ({ id: 'n' + s.next++, tabs, active: active || tabs[0] });
 
 function detach(s: Layout, panel: string) {
-  SIDES.forEach((side) => {
-    const d = s.docks[side], i = d.tabs.indexOf(panel);
-    if (i < 0) return;
-    d.tabs.splice(i, 1);
-    if (d.active === panel) d.active = d.tabs[Math.min(i, d.tabs.length - 1)] || null;
-    if (!d.tabs.length) d.open = false;
-  });
   for (const w of s.ws) {
     const l = leafOf(w, panel);
     if (l) l.tabs = l.tabs.filter((t) => t !== panel);
     w.floats = w.floats.filter((f) => f.panel !== panel);
     w.root = tidy(w.root);
     if (w.max === panel) w.max = null;
-    if (w.focus === panel) w.focus = panelsOf(w).length ? (leaves(w.root)[0] || { active: w.floats[0]?.panel }).active : null;
+    if (w.focus === panel) w.focus = firstPanel(w);
   }
+  for (const side of SIDES) {
+    const d = s.docks[side];
+    if (!d.tabs.includes(panel)) continue;
+    d.tabs = d.tabs.filter((t) => t !== panel);
+    if (d.active === panel) d.active = d.tabs[d.tabs.length - 1] || null;
+    if (!d.tabs.length) d.open = false;
+  }
+}
+function showDocked(s: Layout, side: Side, panel: string): Layout {
+  const d = s.docks[side];
+  d.active = panel; d.open = true; s.ws[s.cur].focus = panel;
+  return s;
 }
 function place(s: Layout, w: Workspace, panel: string, leafId: string | null, side: string) {
   const target = leaves(w.root).find((l) => l.id === leafId) || leaves(w.root)[0];
@@ -109,7 +115,7 @@ export const ops: Record<string, (s: Layout, ...a: any[]) => Layout> = {
   open(s, panel, side = 'right') {
     s = clone(s);
     const docked = dockOf(s, panel);
-    if (docked) { s.docks[docked].active = panel; s.docks[docked].open = true; return s; }
+    if (docked) return showDocked(s, docked, panel);
     const at = wsOf(s, panel);
     if (at >= 0) { s.cur = at; return ops.focus(s, panel); }
     const w = s.ws[s.cur], f = w.focus && leafOf(w, w.focus);
@@ -119,6 +125,8 @@ export const ops: Record<string, (s: Layout, ...a: any[]) => Layout> = {
   close(s, panel) { s = clone(s); detach(s, panel); return s; },
   focus(s, panel) {
     s = clone(s);
+    const docked = dockOf(s, panel);
+    if (docked) return showDocked(s, docked, panel);
     const w = s.ws[s.cur], l = leafOf(w, panel);
     if (l) l.active = panel;
     else if (floatOf(w, panel)) w.floats = [...w.floats.filter((f) => f.panel !== panel), floatOf(w, panel)!];
@@ -146,15 +154,16 @@ export const ops: Record<string, (s: Layout, ...a: any[]) => Layout> = {
   dock(s, panel, side: Side) {                                          // move a panel into a dock and open it
     if (!SIDES.includes(side)) return s;
     s = clone(s);
-    detach(s, panel);
-    const d = s.docks[side];
-    d.tabs.push(panel); d.active = panel; d.open = true;
-    return s;
+    if (dockOf(s, panel) !== side) { detach(s, panel); s.docks[side].tabs.push(panel); }
+    return showDocked(s, side, panel);
   },
-  dockToggle(s, side: Side, open?: boolean) {
+  toggleDock(s, side: Side, open?: boolean) {
     s = clone(s);
-    const d = s.docks[side];
-    if (d) d.open = d.tabs.length > 0 && (open === undefined ? !d.open : open);
+    const d = s.docks[side], w = s.ws[s.cur];
+    if (!d || !d.tabs.length || d.open === open) return s;
+    d.open = !d.open;
+    if (d.open) w.focus = d.active;
+    else if (d.tabs.includes(w.focus!)) w.focus = firstPanel(w);
     return s;
   },
   dockSize(s, side: Side, size: number) {
@@ -177,7 +186,7 @@ export const ops: Record<string, (s: Layout, ...a: any[]) => Layout> = {
     s = clone(s);
     const w = s.ws[s.cur], f = floatOf(w, panel);
     if (f) { detach(s, panel); const l = leaves(w.root); place(s, w, panel, l.length ? l[l.length - 1].id : null, 'right'); return s; }
-    if (!leafOf(w, panel)) return s;
+    if (!leafOf(w, panel) && !dockOf(s, panel)) return s;
     detach(s, panel);
     w.floats.push({ panel, ...(box || { x: 0.2, y: 0.16, w: 0.5, h: 0.6 }) });
     w.focus = panel;
@@ -192,7 +201,7 @@ export const ops: Record<string, (s: Layout, ...a: any[]) => Layout> = {
     }
     return s;
   },
-  max(s, panel) { s = clone(s); const w = s.ws[s.cur]; w.max = w.max === panel ? null : panel; w.focus = panel; return s; },
+  max(s, panel) { s = clone(s); if (dockOf(s, panel)) return s; const w = s.ws[s.cur]; w.max = w.max === panel ? null : panel; w.focus = panel; return s; },
   workspace(s, n) { s = clone(s); if (s.ws[n]) s.cur = n; return s; },
   send(s, panel, n) {                                                   // move a panel to workspace n and follow it
     s = clone(s);
@@ -287,6 +296,15 @@ export function sashFor(root: any, id: string, dir: string): [number[], number, 
 export function go(s: Layout, frames: any[], verb: string, dir: string): Layout {
   const w = s.ws[s.cur], l = w.focus && leafOf(w, w.focus);
   const side = ({ left: 'left', right: 'right', up: 'top', down: 'bottom' } as Record<string, string>)[dir];
+  const docked = w.focus && dockOf(s, w.focus);
+  if (docked) {                                                         // a sidebar has the focus
+    if (verb === 'resize') {
+      const grow = { left: 'right', right: 'left', bottom: 'up' }[docked], shrink = { left: 'left', right: 'right', bottom: 'down' }[docked];
+      return dir === grow || dir === shrink ? ops.dockSize(s, docked, s.docks[docked].size + (dir === grow ? 0.04 : -0.04)) : s;
+    }
+    const first = firstPanel(w);
+    return verb === 'focus' && first ? ops.focus(s, first) : s;
+  }
   if (!l) {
     const f = w.focus && floatOf(w, w.focus), d = 0.04, h = dir === 'left' || dir === 'right', k = dir === 'left' || dir === 'up' ? -d : d;
     if (!f) return leaves(w.root)[0] ? ops.focus(s, leaves(w.root)[0].active) : s;
@@ -300,7 +318,11 @@ export function go(s: Layout, frames: any[], verb: string, dir: string): Layout 
     return ops.resize(s, g[0], g[1], g[2] * 0.04);
   }
   const n = neighbour(frames, l.id, dir);
-  if (verb === 'focus') return n ? ops.focus(s, leaves(w.root).find((x) => x.id === n)!.active) : s;
+  if (verb === 'focus') {
+    if (n) return ops.focus(s, leaves(w.root).find((x) => x.id === n)!.active);
+    const d = s.docks[(dir === 'down' ? 'bottom' : dir) as Side];       // past the last tile: the sidebar on that side
+    return d && d.open ? ops.focus(s, d.active) : s;
+  }
   if (l.tabs.length > 1) return ops.move(s, w.focus, l.id, side);       // pull a tab out of its group
   return n ? ops.swap(s, l.id, n) : s;
 }
