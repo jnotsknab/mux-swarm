@@ -112,7 +112,7 @@ function Canvas({ svg, onAdd }: { svg: any; onAdd: (at: { x: number; y: number }
       ${g.nodes.map((n) => html`<g key=${n.id} data-node=${n.id} transform=${`translate(${n.x},${n.y})`} tabindex="0" role="button" aria-label=${`${n.label}, ${statuses.value[n.id] || 'unknown'}`}
           class=${'g-node' + (selected.value === n.id ? ' selected' : '') + (g.mainId === n.id ? ' main' : '') + (g.activeId === n.id ? ' active' : '')}
           onKeyDown=${(e: any) => { const d = ({ ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] } as any)[e.key]; if (d && !e.altKey) { e.preventDefault(); updateNode(n.id, { x: n.x + d[0], y: n.y + d[1] }); } else if (e.key === 'Enter') selected.value = n.id; }}>
-        <rect width=${NODE_W} height=${NODE_H} rx="3"/><circle class=${'g-dot ' + (statuses.value[n.id] || '').replace('needs sign-in', 'signin')} cx="11" cy="13" r="4"/>
+        <rect width=${NODE_W} height=${NODE_H} rx="3"/><circle class=${'g-dot ' + (statuses.value[n.id] || '').replace('needs sign-in', 'asks')} cx="11" cy="13" r="4"/>
         <text class="name" x="22" y="17">${cut(n.label, 17)}${g.mainId === n.id ? ' (main)' : ''}</text><text x="12" y="35">${cut(n.url || '—', 22)}</text>
         <text x="12" y="49">${n.kind}${g.activeId === n.id ? ' · active' : ''}</text><circle class="port" data-port=${n.id} cx=${NODE_W} cy=${NODE_H / 2} r="6"/></g>`)}
     </g></svg>`;
@@ -231,7 +231,7 @@ export function GraphPanel() {
           ${n ? html`<${NodeForm} n=${n}/>` : html`<p class="muted">Select a node on the canvas, or choose Add.</p>`}
           ${n && html`<${Bridge} key=${n.id} from=${n}/>`}
           <section class="g-section"><h3>Nodes</h3>${g.nodes.map((o) => html`<button key=${o.id} class="g-item" aria-current=${o.id === selected.value} title=${o.url} onClick=${() => { selected.value = o.id; }}>
-            <span class=${'g-dot ' + (statuses.value[o.id] || '').replace('needs sign-in', 'signin')}></span><span class="grow">${o.label}</span>${g.mainId === o.id && html`<small>main</small>`}${g.activeId === o.id && html`<small>active</small>`}</button>`)}
+            <span class=${'g-dot ' + (statuses.value[o.id] || '').replace('needs sign-in', 'asks')}></span><span class="grow">${o.label}</span>${g.mainId === o.id && html`<small>main</small>`}${g.activeId === o.id && html`<small>active</small>`}</button>`)}
             ${!g.nodes.length && html`<p class="muted">No nodes yet.</p>`}</section>
           <details class="g-section"><summary>Tips</summary><p class="muted">Drag nodes to move them. Drag from the port on the right edge to link two. Double-click empty space to add one. Scroll or pinch to zoom. Right-click a link to remove it.</p></details>
         </div>`}

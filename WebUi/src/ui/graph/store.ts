@@ -40,7 +40,11 @@ addEventListener('storage', (e) => { if (e.key === KEY) graph.value = load(); })
 export const nodeOf = (id: string | null) => graph.value.nodes.find((n) => n.id === id) || null;
 export function addNode(url: string, at?: { x: number; y: number }, label?: string): Node {
   const g = graph.peek();
-  const n: Node = { id: uid(), url: normalizeUrl(url), label: label || normalizeUrl(url) || 'Node', scheme: /^(wss|https):/i.test(url.trim()) ? 'wss' : null, kind: 'runtime', x: at?.x ?? 80 + g.nodes.length * 30, y: at?.y ?? 80 + g.nodes.length * 24 };
+  // The first free place below the others, so a new node never lies on one.
+  const free = (x: number, y: number) => g.nodes.every((o) => Math.abs(o.x - x) > 190 || Math.abs(o.y - y) > 80);
+  let place = { x: 80, y: 80 };
+  while (!free(place.x, place.y)) place = place.y > 600 ? { x: place.x + 220, y: 80 } : { ...place, y: place.y + 100 };
+  const n: Node = { id: uid(), url: normalizeUrl(url), label: label || normalizeUrl(url) || 'Node', scheme: /^(wss|https):/i.test(url.trim()) ? 'wss' : null, kind: 'runtime', x: at?.x ?? place.x, y: at?.y ?? place.y };
   commit({ nodes: [...g.nodes, n], mainId: g.mainId || n.id });
   return n;
 }
