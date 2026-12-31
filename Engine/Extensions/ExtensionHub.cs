@@ -107,6 +107,9 @@ internal static partial class ExtensionHub
         IReadOnlyDictionary<string, Report> Reports, IReadOnlyList<string> Log)
     {
         [System.Text.Json.Serialization.JsonIgnore] public string Dir { get; init; } = "";
+
+        /// <summary>The manifest's <c>web.api</c>; stylesheets without it were written for the classic page.</summary>
+        public int? Api { get; init; }
     }
 
     /// <summary>Every installed extension and every mini app folder.</summary>
@@ -174,7 +177,7 @@ internal static partial class ExtensionHub
             [.. (manifest?.Tools ?? []).Select(t => t.Name)],
             manifest?.Process is not null, process is { IsRunning: true } ? process.ProcessId : null,
             Reports.TryGetValue(name, out var r) ? r : new ConcurrentDictionary<string, Report>(),
-            process?.StderrTail.TakeLast(8).ToList() ?? (IReadOnlyList<string>)[]) { Dir = dir };
+            process?.StderrTail.TakeLast(8).ToList() ?? (IReadOnlyList<string>)[]) { Dir = dir, Api = web?.Api };
     }
 
     internal static ExtensionManifest? ReadManifest(string dir, out string? error)

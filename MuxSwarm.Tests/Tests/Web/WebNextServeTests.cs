@@ -42,7 +42,8 @@ public sealed class WebNextServeTests
         var inline = Assert.Single(Regex.Matches(page, "<script(?![^>]*\\ssrc=)[^>]*>(.*?)</script>", RegexOptions.Singleline));
         var hash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(inline.Groups[1].Value)));
         var policy = Header(response, "Content-Security-Policy").Split("; ");
-        Assert.Contains($"script-src 'self' 'sha256-{hash}'", policy);
+        Assert.Contains($"script-src 'self' 'sha256-{hash}' 'wasm-unsafe-eval'", policy);
+        Assert.Contains("frame-src 'self' blob: http: https:", policy);
         Assert.Contains("default-src 'self'", policy);
         Assert.Contains("object-src 'none'", policy);
         Assert.Contains("base-uri 'none'", policy);
