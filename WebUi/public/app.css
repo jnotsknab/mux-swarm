@@ -49,27 +49,28 @@ pre { font: 400 var(--code)/1.6 var(--mono); overflow: auto; background: var(--t
 .field { width: 100%; min-width: 0; min-height: 30px; padding: 3px 9px; background: var(--input); border: 1px solid var(--edge); border-radius: var(--radius); } .field::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .chip { font-size: var(--small); padding: 2px 8px; border-radius: var(--radius); color: var(--muted); } .chip:hover { background: var(--tint); } .chip[aria-pressed="true"] { background: var(--tint); color: var(--text); } .chip.bad { color: var(--red); }
 .mark { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--muted); } .mark.ok { background: var(--green); border-color: var(--green); } .mark.bad { background: var(--red); border-color: var(--red); } .mark.wait, .sign.waiting { width: 12px; height: 12px; border: 0; background: var(--amber); display: inline-grid; place-items: center; } :is(.mark.wait, .sign.waiting)::before { content: "?"; font: 700 10px/1 var(--mono); color: var(--bg); }
-.mark.run, .sign.working { width: 9px; height: 9px; border: 0; border-radius: 0; background: var(--accent); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); animation: turn 1.8s ease-in-out infinite; } :root[data-motion="less"] :is(.mark.run, .sign.working) { animation: none; }
-@keyframes fades { 0% { --f: 0px; --g: 22px; } 8% { --f: 18px; } 92% { --g: 22px; } 100% { --f: 18px; --g: 0px; } } @keyframes turn { 50% { transform: scaleX(.12); } } @keyframes rise { from { opacity: 0; transform: translateY(6px); } } @keyframes appear { from { opacity: 0; transform: scale(.985); } } @keyframes vanish { to { opacity: 0; transform: scale(.985); } }
+/* Work: a lozenge beating inside its outline, a whole figure in every still picture. */
+.mark.run, .sign.working { position: relative; width: 12px; height: 12px; margin: -2px; border: 0; border-radius: 0; } :is(.mark.run, .sign.working)::before, :is(.mark.run, .sign.working)::after { content: ""; position: absolute; inset: 0; background: var(--accent); clip-path: polygon(evenodd, 50% 0, 100% 50%, 50% 100%, 0 50%, 50% 0, 50% 18%, 18% 50%, 50% 82%, 82% 50%, 50% 18%); }
+:is(.mark.run, .sign.working)::after { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); transform: scale(.56); animation: beat 1.4s ease-in-out infinite; } :root[data-motion="less"] :is(.mark.run, .sign.working)::after { animation: none; }
+@keyframes fades { 0% { --f: 0px; --g: 22px; } 8% { --f: 18px; } 92% { --g: 22px; } 100% { --f: 18px; --g: 0px; } } @keyframes beat { 50% { transform: scale(.3); } } @keyframes rise { from { opacity: 0; transform: translateY(6px); } } @keyframes appear { from { opacity: 0; transform: scale(.985); } } @keyframes vanish { to { opacity: 0; transform: scale(.985); } }
 
 /* masthead */
 header { flex: none; display: flex; align-items: center; gap: 6px; height: 46px; padding: 0 12px; border-bottom: 3px double color-mix(in srgb, var(--text) 32%, transparent); }
 .logo { font-weight: 500; font-size: 21px; letter-spacing: .2em; margin-right: 10px; }
 .spaces { display: flex; margin-right: 8px; font: 400 13px/1 "IBM Plex Sans", system-ui, sans-serif; } header .seg { flex-wrap: nowrap; flex: none; } .spaces button { width: 28px; height: 30px; text-align: center; color: var(--muted); position: relative; font-variant-numeric: lining-nums tabular-nums; } .spaces .used::before { content: ""; position: absolute; left: 7px; right: 7px; bottom: 3px; height: 2px; background: var(--border); } .spaces button:hover { color: var(--text); }
-.spaces [aria-current="true"] { color: var(--text); } .spaces [aria-current="true"]::before { display: none; }
 .hb { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 32px; height: 32px; color: var(--muted); border-radius: var(--radius); } .hb:hover, .hb:has(+ .menu:popover-open) { color: var(--text); background: var(--tint); }
-.seg { display: flex; flex-wrap: wrap; border-radius: var(--radius); gap: 2px; } .seg legend { font-size: var(--small); color: var(--muted); margin-bottom: 4px; } .seg button { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 2px 10px; border-radius: var(--radius); color: var(--muted); } .seg button:hover { color: var(--text); } .seg [aria-pressed="true"] { color: var(--text); }
+.seg { display: flex; flex-wrap: wrap; border-radius: var(--radius); gap: 2px; } .seg legend { font-size: var(--small); color: var(--muted); margin-bottom: 4px; } .seg button { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 2px 10px; border-radius: var(--radius); color: var(--muted); } .seg button:hover { color: var(--text); } 
 .fstate { display: inline-flex; align-items: center; gap: 8px; } .fstate:empty { display: none; } footer { flex: none; display: flex; align-items: center; gap: 8px; height: 27px; padding: 0 14px; font-size: var(--small); color: var(--muted); } .fchip:first-child { padding-left: 0; border-left: 0; } .fchip:not(:first-child) { padding-left: 10px; border-left: 1px solid var(--border); } .fchip { font-variant-numeric: lining-nums tabular-nums; } .keys { white-space: nowrap; }
 
 /* workspace */
 .ws { flex: 1; position: relative; min-height: 0; overflow: hidden; }
 .frame, .pane { position: absolute; transition: left var(--t3) var(--out), top var(--t3) var(--out), width var(--t3) var(--out), height var(--t3) var(--out); }
 .still .frame, .still .pane { transition: none; }
-.frame { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); animation: appear var(--t2) var(--out); transition-property: left, top, width, height, border-color; } .frame.focused { border-color: color-mix(in srgb, var(--accent) 62%, transparent); }
+.frame { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); animation: appear var(--t2) var(--out); transition-property: left, top, width, height, border-color; } .frame.focused { border-color: var(--accent); }
 .pane { overflow: hidden; contain: strict; animation: appear var(--t2) var(--out); border-radius: 0 0 var(--radius) var(--radius); background: var(--card); } .leaving { animation: vanish var(--t2) var(--in) forwards; }
 .frame:has(.acts [aria-label="Float"][aria-pressed="true"]) { box-shadow: 0 2px 6px rgba(10, 14, 20, .14), 0 18px 44px rgba(10, 14, 20, .24); border-color: color-mix(in srgb, var(--text) 42%, transparent); }
 .bar { height: 33px; display: flex; align-items: stretch; border-bottom: 1px solid var(--border); touch-action: none; user-select: none; } .tabs { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.tab { display: flex; align-items: center; gap: 6px; padding: 0 11px; color: var(--muted); white-space: nowrap; position: relative; touch-action: none; } .tab:hover { color: var(--text); } .tab[aria-selected="true"] { color: var(--text); } .tab:focus-visible { outline-offset: -3px; }
+.tab { display: flex; align-items: center; gap: 6px; padding: 0 11px; color: var(--muted); white-space: nowrap; position: relative; touch-action: none; } .tab:hover { color: var(--text); } .tab:focus-visible { outline-offset: -3px; }
 .acts { margin-left: auto; display: flex; align-items: center; padding: 0 4px; opacity: 0; transition: opacity var(--t1); } .frame:hover .acts, .focused .acts, .acts:focus-within { opacity: 1; } @media (hover: none) { .acts { opacity: 1; } }
 .ib { width: 26px; height: 26px; display: grid; place-items: center; color: var(--muted); border-radius: var(--radius); } .ib:hover, .ib[aria-pressed="true"] { color: var(--text); background: var(--tint); }
 .sash { position: absolute; z-index: 5; touch-action: none; } .sash::after { content: ""; position: absolute; background: var(--accent); opacity: 0; transition: opacity var(--t1); border-radius: 2px; } .sash.v { cursor: col-resize; } .sash.h { cursor: row-resize; } .sash.v::after { inset: 0 3px; } .sash.h::after { inset: 3px 0; } .sash:hover::after, .sash:focus-visible::after, .sash:active::after { opacity: .75; } .sash:focus-visible { outline: none; }
@@ -164,7 +165,7 @@ progress { appearance: none; width: 100%; height: 5px; border: 0; border-radius:
 .ws-status { flex: 1; min-width: 80px; }
 .ws-modes { display: flex; border: 1px solid var(--edge); border-radius: var(--radius); overflow: hidden; }
 .ws-modes button { padding: 2px 10px; font-size: var(--small); }
-.ws-modes button { color: var(--muted); } .ws-modes button[aria-pressed="true"] { color: var(--text); }
+.ws-modes button { color: var(--muted); } 
 .ws-conflict { flex-wrap: wrap; gap: 8px; margin: 8px; padding: 8px 10px; border: 1px solid var(--amber); border-radius: var(--radius); }
 .ws-conflict span { flex: 1 1 220px; }
 .ws-note { gap: 12px; font-size: var(--small); color: var(--muted); flex-wrap: wrap; }
@@ -203,7 +204,7 @@ progress { appearance: none; width: 100%; height: 5px; border: 0; border-radius:
 .toasts { position: fixed; right: 20px; bottom: 44px; display: grid; gap: 8px; z-index: 200; justify-items: end; pointer-events: none; } .toast { max-width: 380px; padding: 9px 13px; background: var(--input); border: 1px solid var(--edge); border-radius: var(--radius); box-shadow: var(--lift); animation: rise var(--t2) var(--out); overflow-wrap: anywhere; }
 
 /* phone: one panel at a time, same layout data */
-.phone-tabs { display: flex; overflow-x: auto; border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); flex: none; } .phone-tabs button { flex: 1 0 68px; display: grid; justify-items: center; gap: 1px; padding: 7px 6px 6px; color: var(--muted); font-size: 12px; } .phone-tabs span { max-width: 86px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .phone-tabs [aria-selected="true"] { color: var(--text); }
+.phone-tabs { display: flex; overflow-x: auto; border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); flex: none; } .phone-tabs button { flex: 1 0 68px; display: grid; justify-items: center; gap: 1px; padding: 7px 6px 6px; color: var(--muted); font-size: 12px; } .phone-tabs span { max-width: 86px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } 
 @media (max-width: 735px) { header { padding: 0 6px; gap: 0; } header > .grow { flex-basis: 0; } header [aria-label="Search everything"] { order: 0; } .logo { margin-right: 4px; letter-spacing: .12em; } .spaces { margin-right: 2px; } .spaces button { width: 24px; } .seg.small button { padding: 2px 5px; font-size: var(--small); } .hb { min-width: 30px; width: 30px; } .logo { font-size: 15px; letter-spacing: .06em !important; } .spaces button { width: 22px !important; } .pane { border-radius: 0; } footer { display: none; } .column { padding: 10px 16px 16px; } .toasts { bottom: 74px; } .field, .composer textarea, .source textarea { font-size: 16px; } }
 }
 
@@ -264,7 +265,7 @@ progress { appearance: none; width: 100%; height: 5px; border: 0; border-radius:
 .subs li { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--muted); } .subs b { font-weight: 500; color: var(--text); white-space: nowrap; } .subs li > span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 /* A: Wire */
-.threads h2 { margin-bottom: 3px; } .wire { padding-left: 47px; } .wire > .l1 > .face { position: absolute; left: 11px; top: 9px; } .wire > .l1 > .marked { --drop: 1px; } .wire .l2 { margin: 5px 0 0; height: 18px; overflow: hidden; font-size: 13px; line-height: 18px; color: var(--text); white-space: nowrap; } .wire .l2.cmd { font: 400 12px/18px var(--mono); } .answer-here { margin: 3px 0 0; } .ans { min-height: 24px; padding: 0 9px; border: 1px solid var(--amber); border-radius: var(--radius); font-size: var(--small); }
+.threads h2 { margin-bottom: 3px; } .wire { padding-left: 51px; } .wire > .l1 > .face { position: absolute; left: 11px; top: 9px; } .wire > .l1 > .marked {  } .wire .l2 { margin: 5px 0 0; height: 18px; overflow: hidden; font-size: 13px; line-height: 18px; color: var(--text); white-space: nowrap; } .wire .l2.cmd { font: 400 12px/18px var(--mono); } .answer-here { margin: 3px 0 0; } .ans { min-height: 24px; padding: 0 9px; border: 1px solid var(--amber); border-radius: var(--radius); font-size: var(--small); }
 .wire .l2 .roll { display: block; overflow: hidden; text-overflow: ellipsis; animation: roll 260ms var(--out); } .wire .l2 b { font-weight: 700; }
 .wire:is(.is-idle, .is-done) .l2 { color: var(--muted); }
 .wire.is-waiting .l2 b { color: var(--amber); } .wire.is-failed .l2 b { color: var(--red); } .wire.is-unread .l2 b { color: var(--accent); }
@@ -316,7 +317,7 @@ button.chan.free { display: flex; align-items: baseline; gap: 8px; color: var(--
 
 .rail { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0; height: 100%; overflow-y: auto; scrollbar-width: none; }
 .rb { flex: none; position: relative; width: 38px; height: 34px; display: grid; place-items: center; border-radius: var(--radius); color: var(--muted); border: 1px solid transparent; } .rb:hover:not(:disabled) { background: var(--tint); color: var(--text); }
-.chip-t { height: 42px; padding-bottom: 6px; }
+.chip-t { width: 44px; height: 40px; }
 .rule { width: 24px; border-top: 1px solid var(--border); margin: 4px 0; flex: none; }
 
 .rowmenu { position: fixed; z-index: 120; width: 224px; max-height: 70dvh; overflow: auto; padding: 5px; background: var(--input); border: 1px solid var(--edge); border-radius: 4px; box-shadow: var(--lift); animation: rise var(--t2) var(--out); }
@@ -467,7 +468,7 @@ header .hb .sign { margin-left: 3px; }
 .switch[aria-checked="true"] { background: var(--accent); border-color: var(--accent); } .switch[aria-checked="true"] i { transform: translateX(15px); background: var(--on-accent); }
 .slide { display: flex; align-items: center; gap: 10px; } .slide input { width: 180px; max-width: 46cqw; accent-color: var(--accent); } .slide output { min-width: 7ch; font-size: var(--small); color: var(--muted); font-variant-numeric: lining-nums tabular-nums; }
 .swatches { display: flex; flex-wrap: wrap; gap: 6px; } .swatches button { padding: 4px 11px; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--input); }
-.swatches button:hover { border-color: var(--text); } .swatches button[aria-pressed="true"] { border-color: var(--text); }
+.swatches button:hover { border-color: var(--text); }
 .colour { display: inline-flex; align-items: center; gap: 6px; } .colour input { width: 34px; height: 28px; padding: 1px; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--input); cursor: pointer; }
 .fonts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .fonts > span { display: inline-flex; align-items: center; gap: 4px; padding-left: 10px; border: 1px solid var(--border); border-radius: var(--radius); }
 .actpick { display: grid; gap: 8px; justify-items: start; } .actpick ol { list-style: none; width: min(100%, 420px); } .actpick li { display: flex; align-items: center; gap: 4px; padding: 2px 0; border-bottom: 1px solid var(--border); }
@@ -668,7 +669,7 @@ pre.raw { margin: 0; max-width: 100%; overflow: auto; white-space: pre-wrap; ove
 .pop.wide { width: min(380px, calc(100vw - 16px)); }
 .pop-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
 .pseg { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 4px; }
-.pseg button { flex: 1; text-align: center; padding: 3px 9px; border-radius: 2px; font-size: var(--small); color: var(--muted); } .pseg button[aria-selected="true"] { color: var(--text); }
+.pseg button { flex: 1; text-align: center; padding: 3px 9px; border-radius: 2px; font-size: var(--small); color: var(--muted); } 
 .sw-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 6px 8px 6px 30px; border-radius: var(--radius); line-height: 1.3; } .sw-row:hover:not(:disabled) { background: var(--tint); }
 .sw { flex: none; width: 30px; height: 17px; border-radius: 9px; border: 1px solid var(--edge); position: relative; } .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: var(--muted); transition: transform var(--t2) var(--out); }
 [aria-checked="true"] > .sw { background: var(--accent); border-color: var(--accent); } [aria-checked="true"] > .sw::after { transform: translateX(13px); background: var(--on-accent); }
@@ -699,34 +700,35 @@ pre.raw { margin: 0; max-width: 100%; overflow: auto; white-space: pre-wrap; ove
 @media (max-width: 600px), (pointer: coarse) { .fchip-open { min-height: 26px; } .fchip-act, .filechip:hover .fchip-act { min-width: 24px; min-height: 24px; } .fold-box { width: 40px; height: 24px; top: -14px; } .turn-end .act { min-width: 28px; flex: none; } }
 .p-group { padding: 8px 10px 2px; font-size: var(--small); color: var(--muted); font-weight: 600; }
 
-/* ---- the mark: what is selected, focused or at work ----
-   A printer's rule broken by a lozenge, set under the words. It is the only sign of a selection in the whole page, and
-   the lozenge alone (turning) is the sign of work. Never a coloured bar at an edge, never only a fill.
-   For a row: put class "marked" on the element that holds just the words. The mark shows when the row around it has
-   aria-current, aria-selected, aria-pressed or aria-checked "true". It is drawn in room the words always have and
-   weight comes from an outline, so nothing moves or changes width. */
+/* ---- the nameplate: what is selected ----
+   The printer's lozenge opened up to hold the words: a solid plate with pointed ends, the words set in reverse. It is
+   the only sign of a selection in the whole page. The focused tile is told by its frame, work by the beating lozenge.
+   For a row: put class "marked" on the element that holds just the words. The plate shows when the row around it has
+   aria-current, aria-selected, aria-pressed or aria-checked "true". It fills room the words always have, so nothing
+   moves or changes width. Never a coloured bar at an edge. Colours: --mark and --on-mark. */
 @layer base {
-:root { --lozenge: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 7'%3E%3Cpath d='M3.5 0L7 3.5 3.5 7 0 3.5z'/%3E%3C/svg%3E"); --rule: 1px; }
-@media (min-resolution: 1.4dppx) { :root { --rule: 1.5px; } }
-.marked { position: relative; padding-bottom: 6px; margin-bottom: -6px; }
-.seg button, .pseg button, .ws-modes button, .swatches button, .spaces button, .chip-t { position: relative; }
-:is(:is([aria-current="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]) > .marked, :is([aria-current="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]) > * > .marked),
-:is(.seg, .ws-modes, .swatches) > [aria-pressed="true"], .pseg > [aria-selected="true"] { -webkit-text-stroke: .35px currentColor; }
-:is(:is([aria-current="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]) > .marked, :is([aria-current="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]) > * > .marked)::after,
-:is(.seg, .ws-modes, .swatches) > [aria-pressed="true"]::after, .pseg > [aria-selected="true"]::after, .spaces > [aria-current="true"]::after, .chip-t[aria-current="true"]::after {
-  content: ""; position: absolute; left: var(--from, 0px); right: var(--from, 0px); bottom: var(--drop, 0px); height: 7px; pointer-events: none; background: var(--mark, var(--accent));
-  mask: var(--lozenge) center / 7px 7px no-repeat, linear-gradient(#000 0 0) 0 50% / var(--arm, calc(50% - 6px)) var(--rule) no-repeat, linear-gradient(#000 0 0) 100% 50% / var(--arm, calc(50% - 6px)) var(--rule) no-repeat; }
-.seg > button, .pseg > button, .ws-modes > button, .swatches > button { --from: 5px; --drop: -1px; } .swatches > button { padding: 6px 11px; --from: 9px; --drop: 1px; }
-/* In a menu the current choice has a check; the mark follows the pointer and the arrow keys. */
-.pm-list [aria-current="true"]:not([aria-selected="true"]) .marked::after { display: none; }
-/* Too short for a rule: the lozenge alone. */
-.spaces > button { --arm: 0px; } .chip-t { --from: 5px; }
-header > .face { margin-left: 12px; } @media (max-width: 760px) { header > .hb + .logo { margin-left: 10px; } } header .hb .sign { margin-right: 6px; }
-/* The tile that has the keyboard carries the mark in colour; a tile without it shows it in grey, and only among several tabs. */
-.frame:not(.focused) .tab { --mark: var(--muted); } .frame:not(.focused) .tab:only-child > .marked::after { display: none; }
-.marked.ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (forced-colors: active) { :is([aria-current="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]) *::after { forced-color-adjust: none; background: Highlight; } }
+:root { --mark: var(--text); --on-mark: var(--bg); --plate: polygon(6px 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 6px 100%, 0 50%); --lozenge: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.marked { display: inline-block; max-width: 100%; box-sizing: content-box; padding: 1px 9px; margin: -1px -9px; } .marked:not(:first-child) { margin-left: -4px; } .marked.ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: calc(100% - 18px); }
+:is([aria-current="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]) > .marked, :is([aria-current="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]) > * > .marked { background: var(--mark); color: var(--on-mark); clip-path: var(--plate); }
+.thr > .l1 > .name.marked { margin-left: -9px; margin-right: 0; } .ses .name.marked { margin-right: 0; }
+.pm-text { padding-left: 4px; } .pm-text .marked { justify-self: start; }
+/* Tabs and buttons that hold only an icon and words are the plate themselves. */
+.seg > button, .pseg > button, .ws-modes > button, .swatches > button, .spaces > button, .chip-t, .tab, .phone-tabs > button { position: relative; isolation: isolate; } :is(.tab, .phone-tabs > button) > .marked { all: unset; } .phone-tabs > button > .marked { max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab[aria-selected="true"] { color: var(--text); }
+:is(.seg, .ws-modes, .swatches) > button[aria-pressed="true"], .pseg > button[aria-selected="true"], .spaces > button[aria-current="true"], .tab[aria-selected="true"]:not(:only-child), .phone-tabs > button[aria-selected="true"] { color: var(--on-mark); background: none; border-color: transparent; }
+:is(.seg, .ws-modes, .swatches) > [aria-pressed="true"]::before, .pseg > [aria-selected="true"]::before, .spaces > [aria-current="true"]::before, .chip-t[aria-current="true"]::before, .tab[aria-selected="true"]:not(:only-child)::before, .phone-tabs > [aria-selected="true"]::before { content: ""; display: block; position: absolute; inset: 1px 0; height: auto; z-index: -1; background: var(--mark); clip-path: var(--plate); }
+.spaces > [aria-current="true"]::before { clip-path: var(--lozenge); } .tab[aria-selected="true"]::before { inset: 5px 3px; } .phone-tabs > [aria-selected="true"]::before { inset: 3px 4px; }
+/* The face on a plate is printed in reverse; its badge lies on the plate and keeps the colour of the state. */
+:is(.chip-t[aria-current="true"], .tab[aria-selected="true"]:not(:only-child)) .face :is(.fig, .eyes) { --ink: var(--on-mark); --cut: var(--mark); }
+.chip-t .face .tell { right: -3px; box-shadow: 0 0 0 1.5px var(--bg); }
+/* In a menu the current choice has a check; the plate follows the pointer and the arrow keys. */
+.pm-list [aria-current="true"]:not([aria-selected="true"]) .marked { background: none; color: inherit; clip-path: none; }
+/* A tile with one tab has nothing to choose from; a tile without the keyboard shows its choice in grey. */
+.frame:not(.focused) .tab { --mark: color-mix(in srgb, var(--text) 66%, var(--bg)); }
+@media (forced-colors: active) { :root { --mark: Highlight; --on-mark: HighlightText; } .marked, .seg > button, .pseg > button, .ws-modes > button, .swatches > button, .spaces > button, .chip-t, .tab, .phone-tabs > button { forced-color-adjust: none; } }
 }
+
+header > .face { margin-left: 12px; } @media (max-width: 760px) { header > .hb + .logo { margin-left: 6px; } } header .hb:has(.sign) { flex: none; width: auto; padding-inline: 8px; } header .hb .sign { margin: 0; }
 
 /* ---- the face of a thread (src/ui/faces.ts) ----
    A solid figure in the ink of its state; eyes and badge are cut out of it. Whatever moves is a layer of its own that
@@ -739,8 +741,7 @@ header > .face { margin-left: 12px; } @media (max-width: 760px) { header > .hb +
 .face.is-working, .face.is-unread { --ink: var(--accent); } .face.is-waiting { --ink: var(--amber); } .face.is-failed { --ink: var(--red); } .face.is-done { --ink: var(--green); }
 .face.is-failed .fig, .face.is-failed .eyes { transform: rotate(-10deg); }
 .face.cut-1 .fig { fill: var(--cut); stroke: var(--ink); stroke-width: 1.7; stroke-linejoin: round; } .face.cut-1 .eyes { fill: var(--ink); } .face.cut-1 .line { stroke: var(--ink); } .face.cut-1 .eyes .ink { fill: var(--cut); }
-.face .band { stroke: var(--cut); stroke-width: 1.6; }
-.face .tell { inset: auto -4px -3px auto; width: 13px; height: 13px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 1.5px var(--cut); fill: none; stroke: var(--cut); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; } .face .tell:is(.face[style] *) { inset: auto -3px -2px auto; width: 9px; height: 9px; stroke-width: 2; box-shadow: 0 0 0 1px var(--cut); } .face .tell circle { fill: var(--cut); }
+.face .tell { inset: auto -4px -3px auto; width: 13px; height: 13px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 1.5px var(--cut); fill: none; stroke: var(--cut); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; } .face .tell:is(.face[style] *) { inset: auto -3px -2px auto; width: 9px; height: 9px; stroke-width: 2; box-shadow: 0 0 0 1px var(--cut); } .face.is-unread .tell { border-radius: 2px; }
 .face.is-working .eyes { animation: face-look 5s var(--out) infinite; } .face.is-working .fig { animation: face-breathe 2.5s ease-in-out infinite; transform-origin: 50% 100%; }
 @keyframes face-look { 0%, 24% { transform: translateX(-4%); } 30%, 58% { transform: translateX(5%); } 64%, 90% { transform: translate(0, 5%); } 93% { transform: scaleY(.1); } 96%, 100% { transform: translateX(-4%); } }
 @keyframes face-breathe { 50% { transform: scaleY(.95); } }

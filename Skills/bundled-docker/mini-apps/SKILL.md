@@ -51,7 +51,7 @@ export default { component: View };
   light and dark. Prefix your own classes with the app name and put them in `@layer ext { }`. The root element is `<div class="pad scroll">`
   unless the app fills its panel.
 - Selected or active items: `aria-current="true"` on the row and class `marked` on the element around its words (`<button aria-current=${on}><span class="marked">${name}</span></button>`).
-  The page draws its own mark under the words. Never a coloured bar on the left (no thick or coloured `border-left`, no `inset 3px 0 0` shadow, no
+  The page prints those words in reverse on a pointed plate; keep icons and badges outside `marked`. Never a coloured bar on the left (no thick or coloured `border-left`, no `inset 3px 0 0` shadow, no
   `::before` strip), not for notices or quotes either: outline a notice with `1px solid var(--amber)`. A selection must not move or resize anything.
 - A panel can be 300 to 1400 px wide: use flex wrap or grid auto-fill.
 - The page blocks scripts and data from other sites: ship libraries, fonts and data as files under `web/`
