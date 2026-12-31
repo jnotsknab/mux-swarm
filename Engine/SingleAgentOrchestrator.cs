@@ -1223,6 +1223,7 @@ public static class SingleAgentOrchestrator
                     {
                         string shellCmd = firstInput.Trim()[1..].Trim();
                         if (shellCmd.Length == 0) { MuxConsole.WriteMuted("Usage: !<command>"); continue; }
+                        if (!MuxConsole.InputIsLocal) { MuxConsole.WriteError(MuxConsole.ShellRefused); continue; }
                         ShellCapture.Result r = await ShellCapture.RunAsync(
                             shellCmd, PlatformContext.WorkspaceRoot, 60, 60_000, cancellationToken);
                         string output = string.IsNullOrWhiteSpace(r.Combined) ? "(no output)" : r.Combined;
@@ -3028,6 +3029,7 @@ public static class SingleAgentOrchestrator
                 {
                     string shellCmd = metaCmd[1..].Trim();
                     if (shellCmd.Length == 0) { MuxConsole.WriteMuted("Usage: !<command>"); }
+                    else if (!MuxConsole.InputIsLocal) { MuxConsole.WriteError(MuxConsole.ShellRefused); }
                     else
                     {
                         ShellCapture.Result r = await ShellCapture.RunAsync(

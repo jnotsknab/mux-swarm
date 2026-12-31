@@ -414,3 +414,10 @@ def test_logs_panel_with_a_pairing_code_is_never_relayed():
     out = s.on_event({"type": "prompt"})
     assert "ABC123" not in " ".join(getattr(o, "text", o) for o in out)
 
+
+def test_refused_shell_line_shows_the_reason_and_offers_no_agent():
+    s = db.MuxSession()
+    s.sent("!whoami", plain=True)
+    out = s.on_event({"type": "error", "message": "Commands starting with ! only run in the terminal."})
+    assert len(out) == 1 and "only run in the terminal" in out[0].text
+    assert s.on_event({"type": "prompt", "message": "> "}) == []

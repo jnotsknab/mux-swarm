@@ -205,7 +205,7 @@ public class WebNextRoughTests(BrowserFixture browser) : IClassFixture<BrowserFi
         });
         await page.GotoAsync(serve.Url + "/?ui=next");
         await Expect(page.Locator("[data-mux=connection]")).ToHaveTextAsync("connected");
-        await Expect(page.Locator("[data-mux=composer-input]")).ToHaveAttributeAsync("placeholder", new System.Text.RegularExpressions.Regex("! runs a command"));
+        await Expect(page.Locator("[data-mux=composer-input]")).ToHaveAttributeAsync("placeholder", "Ask anything. / commands, @ files");
         for (var i = 0; i < 100 && live is null; i++) await page.WaitForTimeoutAsync(50);
         foreach (var e in new object[] { new { type = "user_input", text = "hi" }, new { type = "agent_turn_start", agent = "MuxAgent" },
             new { type = "stream", agent = "MuxAgent", text = "## Head\n\nText with `code` in it.\n\n```js\nrun();\n```" }, new { type = "stream_end", agent = "MuxAgent" },
