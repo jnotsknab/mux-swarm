@@ -3,6 +3,7 @@ import { html, signal, Component, useEffect, useMemo } from 'mux';
 import { api } from '../api.js';
 import { cur, send, toast, refreshCommands } from '../app.js';
 import { onEvent } from '../session.js';
+import { token } from '../connection.js';
 import { Icon } from './icons.js';
 import { claim, release } from './parts.js';
 
@@ -35,6 +36,28 @@ export function compose(text: string) {
 
 // ---- what a component receives
 const shared = new Map<string, any>();
+const full = new Set<string>();
+function connect(ext: string, on: (event: string, data: any, bytes: Uint8Array | null) => void) {
+  let ws: WebSocket | null = null, done = false, timer: any;
+  const waiting: string[] = [], text = new TextDecoder();
+  const open = () => {
+    const url = new URL(`/api/ext/${ext}/ws`, location.href), held = token();
+    url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    if (held) url.searchParams.set('token', held);
+    ws = new WebSocket(url); ws.binaryType = 'arraybuffer';
+    ws.onopen = () => { for (const m of waiting.splice(0)) ws!.send(m); };
+    ws.onmessage = (m) => {
+      if (typeof m.data === 'string') { const e = JSON.parse(m.data); if (e.event) on(e.event, e.data, null); return; }
+      const n = new DataView(m.data).getUint32(0, true), e = JSON.parse(text.decode(new Uint8Array(m.data, 4, n)));
+      on(e.event, e.data, new Uint8Array(m.data, 4 + n));
+    };
+    ws.onclose = () => { if (!done) timer = setTimeout(open, 1500); };
+  };
+  open();
+  return { send(method: string, params?: any) { const m = JSON.stringify({ method, params }); if (ws?.readyState === 1) ws.send(m); else if (waiting.length < 32) waiting.push(m); }, close() { done = true; clearTimeout(timer); ws?.close(); } };
+}
+// A file dropped beside an app's drop zone must not replace the whole page with that file.
+for (const type of ['dragover', 'drop']) addEventListener(type, (e: any) => { if (e.dataTransfer?.types.includes('Files') && !e.defaultPrevented) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } });
 const storage = (scope?: string) => (scope === 'session' ? sessionStorage : localStorage);
 function makeHost(ext: string, comp: string) {
   const offs = new Set<() => void>(), key = (k: string) => `ext.${ext}.${comp}.${k}`;
@@ -49,13 +72,23 @@ function makeHost(ext: string, comp: string) {
       return () => { off(); offs.delete(off); };
     },
     api: (path: string, opts?: any) => api(path, opts), send: (line: string) => send(line), toast: (t: string) => toast(t, ext),
-    call: async (method: string, params?: any) => (await post(`/api/ext/${ext}/call`, { method, params })).result,
+    /** Ask the app's process. A long job (a render, an export) says how long it may take. */
+    call: async (method: string, params?: any, opts: { timeoutMs?: number } = {}) => (await post(`/api/ext/${ext}/call`, { method, params, ...opts })).result,
+    /** A direct line to the process for pictures and high rates: on(event, data, bytes); send() needs no answer. */
+    connect(on: (event: string, data: any, bytes: Uint8Array | null) => void) { const c = connect(ext, on); offs.add(c.close); return { send: c.send, close() { c.close(); offs.delete(c.close); } }; },
+    /** Address of a file the process keeps in its data folder. */
+    dataUrl: (path: string) => { const x = exts.peek().find((e) => e.name === ext); return `/ext/${ext}/@${x?.rev || ''}/~data/${path.split('/').map(encodeURIComponent).join('/')}`; },
+    /** Address of a program shown with frame/open. */
+    frameUrl: (f: { port: number; ticket: string }, path = '/') => `${location.protocol}//${location.hostname}:${f.port}/~mux/${f.ticket}?to=${encodeURIComponent(path)}`,
     compose,
     open: (panel: string) => openPanel(panel.includes('/') ? panel : `${ext}/${panel}`),
     signal(name: string, init: any) { if (!shared.has(name)) shared.set(name, signal(init)); return shared.get(name); },
     state: {
       get(k: string, d: any, scope?: string) { try { const v = storage(scope).getItem(key(k)); return v === null ? d : JSON.parse(v); } catch { return d; } },
-      set(k: string, v: any, scope?: string) { try { storage(scope).setItem(key(k), JSON.stringify(v)); } catch { /* storage blocked or full */ } },
+      /** Browser storage, about 5 MB for everything. False (and one message) when it did not fit: keep files in the process. */
+      set(k: string, v: any, scope?: string): boolean {
+        try { storage(scope).setItem(key(k), JSON.stringify(v)); return true; } catch { if (!full.has(ext)) { full.add(ext); toast('This browser could not store it: its storage is full or blocked. It is lost when the page closes.', ext); } return false; }
+      },
     },
     layout: { read: () => layoutHook.read(), apply: (ops: any[]) => layoutHook.apply(ops) },
     dispose() { for (const off of offs) off(); offs.clear(); },

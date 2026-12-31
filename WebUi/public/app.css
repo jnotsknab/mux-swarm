@@ -372,3 +372,4 @@ header .hb .sign { margin-left: 3px; }
 .ext-stale { padding: 8px 14px; border-bottom: 1px solid var(--border); font-size: var(--small); }
 .composer .extra { flex-wrap: wrap; } .composer .extra:empty { display: none; } .prose code.whole { white-space: nowrap; } .prose code { box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 @media (hover: none) and (max-width: 760px) { .pane .btn, .pane .field, .pane select.field { min-height: 42px; } .ext-list button, .plain button, .d-list button { min-height: 44px; } .chip { min-height: 34px; } }
+.gallery li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--border); } .gallery p { grid-column: 1 / -1; color: var(--muted); font-size: var(--small); line-height: 1.35; } .gallery b { font-weight: 600; }

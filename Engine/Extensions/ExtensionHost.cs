@@ -94,6 +94,14 @@ internal static class ExtensionHost
                 problems.Add($"{ext.Name}: process not started; add \"{ext.Name}\" to extensions.trusted to allow it.");
                 continue;
             }
+            // A thread shares the app process of the main serve. Gates and event listeners stay local: they concern this process.
+            if (ServeThreads.IsChild && ext.Components.Count > 0 && ext.Intercepts.Count == 0 && ext.Events.Count == 0)
+            {
+                var shared = ExtensionProcess.Remote(ext.Name);
+                shared.Scope = ScopeOf(ext.Name, scopes);
+                started.Add(shared);
+                continue;
+            }
             bool exempt = unsandboxed?.Contains(ext.Name) == true;
             if (!exempt && sandboxError is not null)
             {
@@ -104,7 +112,8 @@ internal static class ExtensionHost
             }
             try
             {
-                var process = ExtensionProcess.Start(ext.Name, ext.Dir, procSpec, ext.Events, exempt ? null : spec, ext.Intercepts);
+                var process = ExtensionProcess.Start(ext.Name, ext.Dir, procSpec, ext.Events, exempt ? null : spec, ext.Intercepts,
+                    ext.Manifest?.Web?.Api is null ? null : Directory.CreateDirectory(ExtensionHub.DataDirectory(ext.Name)).FullName);
                 process.Scope = ScopeOf(ext.Name, scopes);
                 started.Add(process);
             }

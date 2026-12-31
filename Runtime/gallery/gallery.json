@@ -1,0 +1,43 @@
+[
+ {
+  "name": "model-studio",
+  "title": "3D studio",
+  "description": "Shape a twisted pot with sliders or by asking, turn it in 3D and save it for printing.",
+  "needs": "Python"
+ },
+ {
+  "name": "studio",
+  "title": "Slides",
+  "description": "A slide editor you and the agent work on together. Presents, and exports PDF, PNG and PPTX.",
+  "needs": "Python; a browser on this computer for PDF and PNG"
+ },
+ {
+  "name": "kanban",
+  "title": "Kanban board",
+  "description": "Cards in three columns that you drag. Kept in this browser."
+ },
+ {
+  "name": "vault",
+  "title": "Notes folder",
+  "description": "Read, search, link and edit a folder of Markdown notes, next to any other program that uses it.",
+  "needs": "Python"
+ },
+ {
+  "name": "office",
+  "title": "Office",
+  "description": "Documents, sheets and slides as pages; edit tables, and put them into a report.",
+  "needs": "Python and LibreOffice"
+ },
+ {
+  "name": "blender",
+  "title": "Blender",
+  "description": "Set up a small scene and render it in the background.",
+  "needs": "Python and Blender"
+ },
+ {
+  "name": "window",
+  "title": "Live window",
+  "description": "A desktop program on a virtual screen, shown and used inside a panel.",
+  "needs": "Python and Docker, here or on another computer"
+ }
+]

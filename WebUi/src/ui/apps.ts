@@ -13,6 +13,18 @@ const chosen = signal(''), editing = signal<{ name: string; path?: string } | nu
 const failing = (x: Ext) => x.state === 'error' || Object.values(x.reports).some((r) => !r.ok) || (x.state === 'on' && x.errors.length > 0);
 export function edit(name: string, path?: string) { editing.value = { name, path }; openPanel('source'); }
 
+// ---- the apps that ship with Mux: only files until one is opened
+interface Ready { name: string; title: string; description: string; needs?: string; state: string }
+const ready = signal<Ready[]>([]);
+function Gallery() {
+  const [busy, setBusy] = useState(''), states = exts.value.map((x) => x.name + x.state).join();
+  useEffect(() => { api('/api/gallery').then((l) => { if (Array.isArray(l)) ready.value = l; }, () => {}); }, [states]);
+  const open = async (a: Ready) => { setBusy(a.name); chosen.value = a.name; await tell(post(`/api/gallery/${a.name}/open`)); setBusy(''); };
+  const list = ready.value.filter((a) => a.state !== 'on');
+  if (!list.length) return null;
+  return html`<h3>Ready-made apps</h3><ul class="gallery">${list.map((a) => html`<li key=${a.name}><b>${a.title}</b><button class="btn" disabled=${!!busy} onClick=${() => open(a)}>${busy === a.name ? 'Opening' : 'Open'}</button><p>${a.description}${a.needs ? ` Needs ${a.needs}.` : ''}</p></li>`)}</ul>`;
+}
+
 function NewApp() {
   const [name, setName] = useState(''), [tpl, setTpl] = useState('blank');
   const make = async (e: any) => {
@@ -63,7 +75,7 @@ export function Extensions() {
     const l = list.filter((e) => e.kind === kind);
     return html`<h3>${title}</h3>${l.length ? html`<ul class="ext-list">${l.map((e) => html`<li key=${e.name}><button aria-current=${e === x} onClick=${(ev: any) => { chosen.value = e.name; const main = ev.currentTarget.closest('.ext').querySelector('.ext-main'); if (main.offsetLeft < 40) requestAnimationFrame(() => main.scrollIntoView({ block: 'start', behavior: 'smooth' })); }}><span class=${'mark ' + (failing(e) ? 'bad' : e.state === 'on' ? 'ok' : e.state === 'waiting' ? 'wait' : '')}></span><b>${e.name}</b><small>${STATE[e.state] || e.state}</small></button></li>`)}</ul>` : html`<p class="muted">${none}</p>`}`;
   };
-  return html`<div class="ext scroll"><div class="ext-side">${group('extension', 'Extensions', 'None installed.')}${group('app', 'Mini apps', 'None yet.')}<${NewApp}/></div>
+  return html`<div class="ext scroll"><div class="ext-side">${group('extension', 'Extensions', 'None installed.')}${group('app', 'Mini apps', 'None open yet.')}<${Gallery}/><${NewApp}/></div>
     ${x ? html`<${Detail} key=${x.name} x=${x}/>` : html`<div class="ext-main"><h2>Nothing here yet</h2><p>Ask the agent for the view you are missing. It writes a mini app and opens it as a panel.</p><p class="muted">An extension can also replace these parts: ${partNames().join(', ')}.</p></div>`}</div>`;
 }
 
