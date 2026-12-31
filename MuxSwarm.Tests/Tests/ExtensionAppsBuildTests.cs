@@ -335,6 +335,9 @@ public sealed class ExtensionAppsBuildTests : IAsyncLifetime
         object Call(string name) => new { name, arguments = new { text = "x" } };
         Assert.Equal(JsonValueKind.Object, (await thread.RequestAsync("tool/call", Call("echo"), Long)).ValueKind);
 
+        // "No answer" looks the same whether this side or the main serve says it.
+        Assert.Equal(JsonValueKind.Undefined, (await ExtensionProcess.Remote("nobody").RequestAsync("tool/call", Call("echo"), Long)).ValueKind);
+
         var clock = Stopwatch.StartNew();
         var late = await thread.RequestAsync("tool/call", Call("slow"), TimeSpan.FromMilliseconds(400));
         Assert.Equal(JsonValueKind.Undefined, late.ValueKind);

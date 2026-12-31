@@ -40,7 +40,7 @@ internal static class ExtensionLink
                     if (Waiting.TryGetValue(id, out var running)) running.Output?.Invoke(text.GetString() ?? "");
                 }
                 else if (Waiting.TryRemove(id, out var call))
-                    call.Reply.TrySetResult(message.TryGetProperty("reply", out var reply) ? reply.Clone() : default);
+                    call.Reply.TrySetResult(message.TryGetProperty("reply", out var reply) && reply.ValueKind != JsonValueKind.Null ? reply.Clone() : default);
             }
         }
         catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or JsonException) { }
