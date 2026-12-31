@@ -35,7 +35,11 @@ internal static class ExtensionGallery
         {
             // An app whose process ended is still listed as open: opening it again starts it again.
             var has = ExtensionRegistry.Loaded.Extensions.FirstOrDefault(e => e.Name == name)?.Process is not null;
-            if (!has || ExtensionHost.Running.Any(p => p.Name == name && p.IsRunning)) return new(true, "already open", "on");
+            if (!has || ExtensionHost.Running.Any(p => p.Name == name && p.IsRunning))
+            {
+                ExtensionHub.ShowPanel(name);
+                return new(true, "already open", "on");
+            }
             ExtensionHub.Reload(name);
             return new(true, "started again", "on");
         }

@@ -25,6 +25,13 @@ internal static partial class ExtensionHub
     /// it, and the files are still there after Keep, Delete or an update.</summary>
     internal static string DataDirectory(string name) => Path.Combine(KeepOverride ?? ExtensionRegistry.DefaultDirectory, ".data", name);
 
+    /// <summary>Ask the pages to load the app and show its first panel.</summary>
+    internal static void ShowPanel(string name)
+    {
+        var ext = ExtensionRegistry.Loaded.Extensions.FirstOrDefault(e => e.Name == name);
+        Emit(new { type = "app_open", name, rev = Rev(name), component = ext?.Components.FirstOrDefault(c => c.Slot == "panel")?.Id });
+    }
+
     private static readonly string TemplatesDirectory = Path.Combine(PlatformContext.BaseDirectory, "Runtime", "app-templates");
 
     private static StringComparison PathComparison => PlatformContext.IsWindows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
@@ -161,8 +168,7 @@ internal static partial class ExtensionHub
                 foreach (var e in row.Errors) LogError(dir, e);
                 return new(false, string.Join("; ", row.Errors), row.State);
             }
-            var panel = WebComponents.Build(name, dir, manifest.Web, []).FirstOrDefault(c => c.Slot == "panel");
-            Emit(new { type = "app_open", name, rev = row.Rev, component = panel?.Id });
+            ShowPanel(name);
             Report? report = null;
             if (manifest.Web?.Components is { Count: > 0 } && Pages() > 0)
             {
