@@ -62,7 +62,8 @@ function openMenu(e: any, what: any) {
 }
 
 const Thread = register('sidebar.thread', function StockThread({ t }: { t: Row }) {
-  const on = current.value === t.id && !viewing.value, editing = renaming.value === 't:' + t.id;
+  // Reading a saved session takes the highlight away, but not the row's lines: the list must not move under a double click.
+  const here = current.value === t.id, on = here && !viewing.value, editing = renaming.value === 't:' + t.id;
   const [answers, setAnswers] = useState(false), [text, setText] = useState('');
   const key = (e: any) => {
     if (e.target !== e.currentTarget) return;
@@ -72,14 +73,14 @@ const Thread = register('sidebar.thread', function StockThread({ t }: { t: Row }
   const ask = t.s.ask.value?.ev;
   const opts: string[] = !ask ? [] : ask.type === 'confirm_request' ? ['Yes', 'No'] : ask.type === 'select_request' ? (ask.bailout ? (ask.choices || []).slice(0, -2) : ask.choices || []) : [];
   const busy = t.subs.filter((a) => !a.done).length;
-  const more = [on && [t.agent, t.model].filter(Boolean).join(' · '), t.ctx >= 75 && `context ${t.ctx}% full`, !on && busy > 0 && `${busy} of ${t.subs.length} sub-agents busy`].filter(Boolean);
+  const more = [here && [t.agent, t.model].filter(Boolean).join(' · '), t.ctx >= 75 && `context ${t.ctx}% full`, !here && busy > 0 && `${busy} of ${t.subs.length} sub-agents busy`].filter(Boolean);
   const stop = (e: any) => e.stopPropagation();
   return html`<div class=${`thr wire is-${t.state}${on ? ' on' : ''}`} data-row=${t.id} data-nav role="button" tabindex="0" aria-current=${on} aria-label=${`${t.name}. ${WORD[t.state]}. ${t.now}`}
     onClick=${() => !editing && pick(t.id)} onDblClick=${() => { if (t.id) renaming.value = 't:' + t.id; }} onKeyDown=${key} onContextMenu=${(e: any) => openMenu(e, { thread: t.id })}>
     <div class="l1"><${Sign} state=${t.state}/>${editing ? html`<${Rename} value=${t.name} label="Thread name" done=${(v: string | null) => { renaming.value = null; if (v !== null) renameThread(t.id, v); }}/>` : html`<span class="name" title=${t.name}>${t.name}</span>`}<time>${when(t)}</time></div>
     ${t.now && html`<div class="l2"><span key=${t.now} class="roll">${t.state === 'waiting' ? html`<b>Asks:</b> ` : t.state === 'failed' ? html`<b>Failed:</b> ` : t.state === 'unread' ? html`<b>New:</b> ` : ''}${t.now}</span></div>`}
     ${more.length > 0 && html`<div class="l3">${more.join(' · ')}</div>`}
-    ${on && t.subs.length > 0 && t.state === 'working' && html`<ul class="subs" aria-label="Sub-agents">${t.subs.map((a) => html`<li key=${a.agent}><span class=${'sign ' + (a.done ? 'done' : 'working')}></span><b>${a.agent.replace(/Agent$/, '')}</b><span>${a.done ? 'done' : a.now}</span></li>`)}</ul>`}
+    ${here && t.subs.length > 0 && t.state === 'working' && html`<ul class="subs" aria-label="Sub-agents">${t.subs.map((a) => html`<li key=${a.agent}><span class=${'sign ' + (a.done ? 'done' : 'working')}></span><b>${a.agent.replace(/Agent$/, '')}</b><span>${a.done ? 'done' : a.now}</span></li>`)}</ul>`}
     ${ask && !on && html`<div class="answer-here" onClick=${stop} onDblClick=${stop} onKeyDown=${stop}>
       <button class="ans" aria-expanded=${answers} onClick=${() => setAnswers(!answers)}>${answers ? 'Hide' : 'Answer here'}</button>
       ${answers && html`<div class="choices">${opts.map((c, i) => html`<button key=${c} onClick=${() => send(ask.type === 'confirm_request' ? (i ? 'n' : 'y') : String(i + 1), t.s)}><kbd>${i + 1}</kbd><span>${c}</span></button>`)}

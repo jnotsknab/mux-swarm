@@ -144,12 +144,18 @@ public class WebNextRoughTests(BrowserFixture browser) : IClassFixture<BrowserFi
     });
 
     [BrowserFact]
-    public Task APastSession_EscLeaves_ItsIdCanBeCopied_AndADoubleClickResumes() => Run(async (page, _, _) =>
+    public Task APastSession_EscLeaves_ItsIdCanBeCopied_AndADoubleClickResumes() => Run(async (page, emit, _) =>
     {
         await page.RouteAsync("**/api/download/sessions/**", route => route.FulfillAsync(new() { ContentType = "application/json", Body = "{}" }));
         var row = page.Locator(".ses[data-row='2026-01-02_10-00-00']");
+        // The first click of a double click opens the view: the row must stay under the pointer for the second. The open
+        // thread above it shows its agent, as in a running session.
+        await emit([new { type = "agent_turn_start", agent = "MuxAgent" }, new { type = "agent_turn_end" }]);
+        await Expect(page.Locator(".thr .l3")).ToContainTextAsync("MuxAgent");
+        var before = (await row.BoundingBoxAsync())!.Y;
         await row.ClickAsync();
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Copy session ID" })).ToBeVisibleAsync();
+        Assert.Equal(before, (await row.BoundingBoxAsync())!.Y, 0.5);
         await page.Keyboard.PressAsync("Escape");
         await Expect(page.Locator(".thead.saved")).ToHaveCountAsync(0);
         await row.DblClickAsync();
