@@ -1,12 +1,38 @@
-// Theme, light or dark, and motion. Motion is "full" unless the user chooses otherwise in the app.
+// Theme, light or dark, custom colours and motion. Motion is "full" unless the user chooses otherwise in the app.
+// The theme choice is kept under the old page's keys (mux-theme-state, mux-theme-variant.<id>), so it carries over.
 import { html, signal, effect } from 'mux';
 import { stored } from '../app.js';
 import { api } from '../api.js';
 import { exts } from './ext.js';
+import { COLOUR_THEMES } from './themes.js';
 
-export const scheme = stored('scheme', 'system'), theme = stored('theme', 'gazette'), motion = stored('motion', 'full');
-const BUILT_IN: [string, string][] = [['gazette', 'Gazette'], ['bench', 'Bench']];
+const read = (key: string): string | null => { try { return localStorage.getItem(key); } catch { return null; } };
+const write = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* storage blocked */ } };
+const renamed = (id: string) => (id === 'broadsheet' ? 'gazette' : id);
+function savedTheme(): { id: string; overrides: Record<string, string> } {
+  try {
+    const s = JSON.parse(read('mux-theme-state') || 'null');
+    if (s?.id) return { id: renamed(String(s.id)), overrides: s.overrides || {} };
+    const own = JSON.parse(read('muxui.theme') || 'null');
+    if (own) return { id: renamed(String(own)), overrides: {} };
+  } catch { /* unreadable: the default */ }
+  return { id: 'gazette', overrides: {} };
+}
+const first = savedTheme();
+export const theme = signal(first.id), overrides = signal<Record<string, string>>(first.overrides);
+export const scheme = stored('scheme', read('mux-theme-variant.' + first.id) || 'system'), motion = stored('motion', 'full');
+/** Choosing a theme drops the custom colours, and brings back the light or dark choice made for it. */
+export function chooseTheme(id: string) {
+  overrides.value = {};
+  theme.value = renamed(id);
+  // The choice made for this theme before, or the one its author asks for.
+  const v = read('mux-theme-variant.' + theme.peek()) || listed.peek()[theme.peek()]?.defaultVariant;
+  if (v) scheme.value = v;
+}
+const BUILT_IN: [string, string][] = [['gazette', 'Gazette'], ['bench', 'Bench'], ...COLOUR_THEMES.map((t): [string, string] => [t.id, t.name])];
 export const themes = signal<[string, string][]>(BUILT_IN);
+/** Themes with one fixed palette: light or dark has nothing to choose there. */
+export const fixedScheme = signal(false);
 const dark = matchMedia('(prefers-color-scheme: dark)'), less = matchMedia('(prefers-reduced-motion: reduce)'), sys = signal(0);
 dark.onchange = less.onchange = () => { sys.value++; };
 
@@ -59,19 +85,44 @@ export function startThemes(on: (fn: (s: any, e: any) => void) => void) {
   });
 }
 
+/** Background, text and accent of one's own, over whatever theme is on. */
+function custom(o: Record<string, string>): string {
+  const out: string[] = [];
+  if (o['--bg']) out.push(`--bg:${o['--bg']}`, '--card:color-mix(in srgb, var(--bg) 94%, var(--text))', `--input:color-mix(in srgb, var(--bg) 90%, var(--text))`);
+  if (o['--text']) out.push(`--text:${o['--text']}`);
+  if (o['--accent']) out.push(`--accent:${o['--accent']}`, `--on-accent:${light(o['--accent']) ? '#14161a' : '#ffffff'}`);
+  return out.length ? `:root:root{${out.join(';')}}` : '';
+}
+const COLOR = /^#[0-9a-f]{6}$/i;
 export function applyLook() {
   const sheet = document.head.appendChild(document.createElement('style'));
+  let was = '';
   effect(() => {
     sys.value;
-    const root = document.documentElement, want = scheme.value === 'system' ? (dark.matches ? 'dark' : 'light') : scheme.value, old = listed.value[theme.value];
-    const v = old && (old.variants?.[want] || Object.values(old.variants || {})[0] as any || old);
-    root.dataset.scheme = v && !old.variants?.[want] ? (old.isLight ? 'light' : 'dark') : want;
-    root.dataset.theme = theme.value;
+    const root = document.documentElement, id = theme.value, want = scheme.value === 'system' ? (dark.matches ? 'dark' : 'light') : scheme.value;
+    const plain = COLOUR_THEMES.find((t) => t.id === id), old = plain ? null : listed.value[id];
+    const v = plain || (old && (old.variants?.[want] || Object.values(old.variants || {})[0] as any || old));
+    const fixed = !!plain || (!!old && !old.variants?.[want]);
+    fixedScheme.value = fixed;
+    const own = Object.fromEntries(Object.entries(overrides.value).filter(([, c]) => COLOR.test(String(c))));
+    root.dataset.scheme = fixed ? (plain ? (light(plain.vars['--bg']) ? 'light' : 'dark') : old.isLight ? 'light' : 'dark') : want;
+    root.dataset.theme = id;
     root.dataset.motion = motion.value === 'system' ? (less.matches ? 'less' : 'full') : motion.value;
-    sheet.textContent = v ? tokens(v.vars || {}) : '';
+    const faces = (old?.fonts || []).filter((f: any) => /^\/ext\/[a-z0-9-]+\//.test(f.url))
+      .map((f: any) => `@font-face{font-family:'${String(f.family).replace(/['\\\n\r]/g, '')}';src:url('${String(f.url).replace(/['\\\n\r]/g, '')}');font-weight:${parseInt(f.weight, 10) || 400};font-display:swap}`).join('');
+    sheet.textContent = faces + (v ? tokens(v.vars || {}) : '') + custom(own);
+    const detail = { id, scheme: root.dataset.scheme, bg: getComputedStyle(root).getPropertyValue('--bg').trim(), changed: was !== id + root.dataset.scheme };
+    was = id + root.dataset.scheme;
+    dispatchEvent(new CustomEvent('mux:theme-changed', { detail }));
   });
+  effect(() => { write('mux-theme-state', JSON.stringify({ id: theme.value, overrides: overrides.value })); write('muxui.theme', JSON.stringify(theme.value)); });
+  effect(() => { write('mux-theme-variant.' + theme.peek(), scheme.value); });
 }
-const Choice = ({ label, s, options }: any) => html`<fieldset class="seg"><legend>${label}</legend>${options.map(([v, t]: any) => html`<button key=${v} type="button" aria-pressed=${s.value === v} onClick=${() => { s.value = v; }}>${t}</button>`)}</fieldset>`;
-export const LookSettings = () => html`<${Choice} label="Theme" s=${theme} options=${themes.value}/>
-  <${Choice} label="Light or dark" s=${scheme} options=${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]}/>
-  <${Choice} label="Motion" s=${motion} options=${[['full', 'Full'], ['less', 'Reduced'], ['system', 'Follow system']]}/>`;
+const Choice = ({ label, value, pick, options }: any) => html`<fieldset class="seg"><legend>${label}</legend>${options.map(([v, t]: any) => html`<button key=${v} type="button" aria-pressed=${value === v} onClick=${() => pick(v)}>${t}</button>`)}</fieldset>`;
+export const SCHEMES: [string, string][] = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']];
+export const MOTIONS: [string, string][] = [['full', 'Full'], ['less', 'Reduced'], ['system', 'Follow system']];
+/** The quick menu in the header. Everything else about the look is in Settings. */
+export const LookSettings = () => html`<label class="look-theme"><span>Theme</span><select class="field" value=${theme.value} onChange=${(e: any) => chooseTheme(e.target.value)}>${themes.value.map(([v, t]) => html`<option key=${v} value=${v}>${t}</option>`)}</select></label>
+  ${!fixedScheme.value && html`<${Choice} label="Light or dark" value=${scheme.value} pick=${(v: string) => { scheme.value = v; }} options=${SCHEMES}/>`}
+  <${Choice} label="Motion" value=${motion.value} pick=${(v: string) => { motion.value = v; }} options=${MOTIONS}/>
+  <button type="button" class="btn" onClick=${(e: any) => { e.target.closest('[popover]')?.hidePopover(); dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'settings' })); }}>All settings</button>`;
