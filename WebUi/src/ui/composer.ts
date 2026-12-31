@@ -1,10 +1,11 @@
 // The message box: send, steer, slash commands, file mentions and uploads, mode, model, effort and context use.
-import { html, signal, useEffect, useLayoutEffect, useRef, useState } from 'mux';
+import { html, signal, useLayoutEffect, useRef, useState } from 'mux';
 import { Icon } from './icons.js';
 import { register } from './parts.js';
 import { Slot } from './ext.js';
 import { api } from '../api.js';
 import { send, agents, commands, status, toast } from '../app.js';
+import { fileIndex, find, size, lookup, baseName } from './files/common.js';
 import type { Session } from '../session.js';
 
 const MODES: [string, string][] = [['agent', 'Single agent'], ['swarm', 'Swarm'], ['pswarm', 'Parallel swarm'], ['stateless', 'Stateless']];
@@ -101,6 +102,12 @@ export async function submit(session: Session): Promise<boolean> {
   return ok;
 }
 
+async function attachSandbox(session: Session, rel: string) {
+  // The engine reads an absolute path.
+  const m = await lookup(rel);
+  session.files.value = [...session.files.peek(), { path: m?.path || rel, name: m?.name || baseName(rel) }];
+}
+
 export async function upload(session: Session, list: FileList | File[]) {
   for (const file of Array.from(list)) {
     const form = new FormData();
@@ -113,19 +120,14 @@ export async function upload(session: Session, list: FileList | File[]) {
   }
 }
 
-function useSuggestions(session: Session, value: string) {
-  const [files, setFiles] = useState<any[]>([]);
+function useSuggestions(value: string) {
+  const [, tick] = useState(0);
   const mention = /(^|\s)@([^\s@]*)$/.exec(value);
-  const dir = mention ? mention[2].slice(0, mention[2].lastIndexOf('/') + 1) : null;
-  useEffect(() => {
-    if (dir === null) return;
-    api('/api/list/sandbox' + (dir ? '/' + dir.split('/').filter(Boolean).map(encodeURIComponent).join('/') : ''), {}, session.id)
-      .then((r) => setFiles(r.items || []), () => setFiles([]));
-  }, [dir, session.id]);
   if (mention) {
-    const q = mention[2].toLowerCase(), head = value.slice(0, value.length - mention[2].length - 1);
-    return files.filter((f) => f.path.toLowerCase().includes(q)).slice(0, 12)
-      .map((f) => ({ key: f.path, label: '@' + f.path + (f.isDir ? '/' : ''), text: f.isDir ? 'folder' : '', from: 'file', value: head + '@' + f.path + (f.isDir ? '/' : ' ') }));
+    // '@' finds files anywhere in the sandbox; picking one attaches it like an upload.
+    const q = mention[2], head = value.slice(0, value.length - q.length - 1);
+    const ix = fileIndex(() => tick((n) => n + 1));
+    return find(ix.entries.filter((e) => !e.isDir), q, 30).map((f) => ({ key: f.path, label: '@' + f.path, text: size(f.size), from: 'file', value: head, attach: f.path }));
   }
   if (value.startsWith('/') && !value.includes('\n') && !value.includes(' ')) {
     return commands.value.filter((c) => c.cmd.startsWith(value)).slice(0, 40).map((c) => ({ key: c.cmd, label: c.cmd, text: c.desc, from: c.scope === 'repl' ? 'menu' : 'session', value: c.cmd + ' ' }));
@@ -182,9 +184,9 @@ function Toolbar({ session }: { session: Session }) {
 function StockComposer({ session }: { session: Session }) {
   const el = useRef<any>(null), pick = useRef<any>(null), [sel, setSel] = useState(0), [dismissed, setDismissed] = useState(''), hist = useRef(-1);
   const v = session.draft.value, working = session.working.value;
-  const all = useSuggestions(session, v), list = dismissed === v ? [] : all;
+  const all = useSuggestions(v), list = dismissed === v ? [] : all;
   useLayoutEffect(() => { const t = el.current; t.style.height = '0'; t.style.height = Math.min(t.scrollHeight, 220) + 'px'; }, [v]);
-  const take = (c: any) => { session.draft.value = c.value; setSel(0); el.current.focus(); };
+  const take = (c: any) => { session.draft.value = c.value; setSel(0); el.current.focus(); if (c.attach) void attachSandbox(session, c.attach); };
   const key = (e: any) => {
     const open = list.length > 0;
     if (open && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.altKey) { e.preventDefault(); setSel((s) => (s + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length); }

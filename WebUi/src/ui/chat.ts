@@ -2,6 +2,8 @@
 import { html, signal, useEffect, useLayoutEffect, useRef, useState } from 'mux';
 import { Icon } from './icons.js';
 import { Markdown } from './md.js';
+import { Thumbs, Sent, pathText } from './files/chips.js';
+import { pref } from '../prefs.js';
 import { register } from './parts.js';
 import { Composer, submit } from './composer.js';
 import { targetOf, type Session, type Item } from '../session.js';
@@ -93,10 +95,10 @@ const Ask = register('prompt.card', function StockAsk({ it, session }: { it: Ite
 
 const UserMessage = register('message.user', function StockUser({ it }: { it: Item }) {
   const long = it.text.length > 900 || it.text.split('\n').length > 14, [all, set] = useState(false);
-  return html`<div class="user" data-mux="msg-user"><p class=${long && !all ? 'cut' : ''}>${it.text}</p>
+  return html`<div class="user" data-mux="msg-user"><${Sent} text=${it.text}>${(t: string) => html`<p class=${long && !all ? 'cut' : ''}>${pathText(t)}</p>`}<//>
     ${long && html`<button class="link" onClick=${() => set(!all)}>${all ? 'Show less' : 'Show all'}</button>`}${it.steer && html`<span class="steer">sent while the agent was working</span>`}</div>`;
 });
-const AgentMessage = register('message.agent', ({ it }: { it: Item }) => html`<div class=${it.done.value ? '' : 'streaming'} data-mux="msg-agent"><${Markdown} text=${it.text.value}/></div>`);
+const AgentMessage = register('message.agent', ({ it }: { it: Item }) => html`<div class=${it.done.value ? '' : 'streaming'} data-mux="msg-agent"><${Markdown} text=${it.text.value} chips=${it.done.value && pref('fileChips')}/>${it.done.value && html`<${Thumbs} text=${it.text.value}/>`}</div>`);
 const time = (d: Date) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 function View({ it, session, lead }: { it: any; session?: Session; lead?: string }) {
@@ -108,7 +110,7 @@ function View({ it, session, lead }: { it: any; session?: Session; lead?: string
     // The question card says it all; only a failed ask is worth a row. A saved session has no card, so it keeps the row.
     case 'tool': if (it.tool === 'ask_user' && it.at && !it.result.value?.error) return null; return html`<${ToolCard} tool=${it.tool} args=${it.args} result=${it.result.value} sub=${it.agent && lead && it.agent !== lead ? it.agent : ''}/>`;
     case 'ask': return html`<${Ask} it=${it} session=${session}/>`;
-    case 'note': return html`<p class=${'note ' + it.level}>${it.text}</p>`;
+    case 'note': return html`<p class=${'note ' + it.level}>${pathText(it.text)}</p>`;
     case 'divider': return html`<p class="divider"><span>${it.text}</span></p>`;
     case 'command': return html`<p class="command">${it.text}</p>`;
     case 'delegation': return html`<p class="delegation"><b>${it.from}</b> asked <b>${it.to}</b>: ${String(it.task).slice(0, 400)}</p>`;
