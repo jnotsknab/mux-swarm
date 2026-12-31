@@ -153,7 +153,7 @@ internal sealed class FileEdit
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 _stamp = (-1, -1);
-                Message = "The file changed on disk; another program is still using it.";
+                Message = "Changed on disk; another program is using it.";
             }
             return;
         }

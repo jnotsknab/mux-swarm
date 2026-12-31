@@ -206,7 +206,7 @@ public sealed class TuiFileEditTests : IDisposable
         {
             other.Write("two\n"u8);
             other.Flush();
-            Assert.Contains("still using it", Screen(d));
+            Assert.Contains("another program is using it", Screen(d));
             Assert.Contains("one", Screen(d));
         }
         Assert.Contains("two", Screen(d));
