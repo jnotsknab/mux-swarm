@@ -8,6 +8,8 @@ import { Settings, updateCheck } from './settings.js';
 import { Files } from './files/browser.js';
 import { Tools, Skills, Output } from './files/catalog.js';
 import { WorkspacePanel } from './files/editor.js';
+import { GraphPanel } from './graph/panel.js';
+import { FlowsPanel } from './graph/flows.js';
 import { api, withThread } from '../api.js';
 import { cur, commands, toast } from '../app.js';
 
@@ -49,8 +51,8 @@ export const panels: Panel[] = [
   own('source', 'Extension source', 'code', Source),
   own('commands', 'Commands', 'terminal', Commands),
   own('settings', 'Settings', 'gauge', Settings),
-  classic('graph', 'Node graph and runtimes', 'grid', (w) => w.MuxNodeGraph.open()),
-  classic('workflows', 'Workflows and schedules', 'activity', (w) => { w.MuxNodeGraph.open(); w.MuxFlows.show(); }),
+  own('graph', 'Node graph', 'grid', GraphPanel),
+  own('workflows', 'Workflows', 'activity', FlowsPanel),
   classic('browser', 'Browser panel', 'columns', (w) => w.MuxBrowser.open()),
   classic('voice', 'Voice input and live voice', 'activity'),
   classic('page', 'The whole classic page', 'layout'),
