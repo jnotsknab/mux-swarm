@@ -151,7 +151,7 @@ addSettings('sessions', 'Sessions', 90, [
   { key: 'warnSessionSwitch', label: 'Ask before a session is ended', hint: 'When a command or a mode change has to end the open session first. It is always saved.', def: true },
 ]);
 addSettings('engine', 'Server and updates', 100, [
-  { key: 'server', label: 'This server', words: 'version port restart auth editing editable read only turn on', C: Server, wide: true },
+  { key: 'server', label: 'This server', words: 'version port restart auth editing editable read only turn on off config editing configExposed', C: Server, wide: true },
   { key: 'updates', label: 'Updates', words: 'upgrade version', C: Updates, wide: true },
   { key: 'files', label: 'Config.json and Swarm.json', words: 'configuration agents models editor config editing configExposed turn on', C: ConfigEditor, wide: true },
 ]);
