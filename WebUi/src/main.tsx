@@ -132,6 +132,7 @@ sidebarHooks.foot = (what) => {
 // ---- keyboard
 const DIR: Record<string, string> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', KeyH: 'left', KeyL: 'right', KeyK: 'up', KeyJ: 'down' };
 addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && (e.target as Element).closest?.('[data-keys=page]')) return; // typed into the browser panel's page
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') { e.preventDefault(); paletteOpen.value = !paletteOpen.value; return; }
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyB') { e.preventDefault(); toggleSidebar(); return; }
   if (!e.altKey || e.getModifierState('AltGraph') || paletteOpen.value) return;
