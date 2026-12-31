@@ -10,10 +10,12 @@ function View({ host }) {
   const [drafts, setDrafts] = useStored(host, 'drafts', {}), [theirs, setTheirs] = useState(null);
   const [q, setQ] = useState(''), [hits, setHits] = useState(null), [side, setSide] = useState(false), [dir, setDir] = useState(''), [name, setName] = useState(null);
   const id = (note) => `${info?.folder}/${note}`, draft = doc && drafts[id(doc.note)], now = useRef({}), timer = useRef();
-  now.current = { doc, draft };
+  now.current = { doc, draft, folder: info?.folder };
   const fail = (e) => host.toast(e.message);
   const setDraft = (note, d) => setDrafts((all) => { const n = { ...all }; if (d) n[id(note)] = d; else delete n[id(note)]; return n; });
-  const overview = () => host.call('overview').then(setInfo, fail);
+  const show = (i) => { setInfo(i); setHits(null); setQ(''); setDoc(null); setTheirs(null); if (i.notes.length) load(i.notes.find((n) => n === 'Home.md') || i.notes[0]); };
+  // The agent, or another page, may have chosen another folder: then its notes are shown.
+  const overview = () => host.call('overview').then((i) => (now.current.folder && i.folder !== now.current.folder ? show(i) : setInfo(i)), fail);
   const load = (note) => host.call('read', { note }).then((d) => { setDoc(d); setOpen(d.note); setTheirs(null); }, (e) => { setDoc(null); fail(e); });
   useEffect(() => { overview(); load(open); return () => clearTimeout(timer.current); }, []);
   // The file moved on under an unsaved text: show both, whether it happened now or while the page was closed.
@@ -40,7 +42,7 @@ function View({ host }) {
   const create = (e) => { e.preventDefault(); const n = name.trim(); if (!n) return;
     host.call('write', { note: n, text: `# ${n.split('/').pop()}\n`, version: '' }).then((r) => { setName(null); setSide(false); setOpen(r.note); setTheirs(null); setDoc(r); overview();
       if (r.conflict) host.toast(`${r.note} already exists.`); else setDraft(r.note, { text: r.text, version: r.version }); }, fail); };
-  const choose = (e) => { e.preventDefault(); host.call('folder', { path: dir.trim() }).then((i) => { setInfo(i); setDir(''); setHits(null); setQ(''); setDoc(null); setTheirs(null); if (i.notes.length) load(i.notes.find((n) => n === 'Home.md') || i.notes[0]); }, fail); };
+  const choose = (e) => { e.preventDefault(); host.call('folder', { path: dir.trim() }).then((i) => { setDir(''); show(i); }, fail); };
   if (!info) return html`<div class="pad muted">Reading the folder…</div>`;
   const mark = (n) => drafts[id(n)] && html`<small class="vt-unsaved">not saved</small>`;
   return html`<div class=${'vault' + (side ? ' list' : '')}>
@@ -48,7 +50,7 @@ function View({ host }) {
       <input class="field" type="search" placeholder="Search notes" aria-label="Search notes" value=${q} onInput=${(e) => search(e.target.value)}/>
       ${!info.exists && html`<p class="vt-unsaved">The folder is not there any more.</p>`}
       <ul>${hits ? (hits.length ? hits.map((h) => html`<li key=${h.note}><button onClick=${() => go(h.note)}><b>${h.note.slice(0, -3)}</b><small>${h.text}</small></button></li>`) : html`<li class="muted">No match.</li>`)
-        : info.notes.map((n) => html`<li key=${n}><button class=${doc?.note === n ? 'on' : ''} onClick=${() => go(n)}>${n.slice(0, -3)}${mark(n)}</button></li>`)}</ul>
+        : info.notes.map((n) => html`<li key=${n}><button class=${doc?.note === n ? 'on' : ''} aria-current=${doc?.note === n} onClick=${() => go(n)}><span class="marked">${n.slice(0, -3)}</span>${mark(n)}</button></li>`)}</ul>
       ${name === null ? html`<button class="btn" onClick=${() => setName('')}><${Icon} name="plus"/> New note</button>`
         : html`<form onSubmit=${create}><input class="field" autofocus aria-label="Name of the new note" placeholder="Name" value=${name} onInput=${(e) => setName(e.target.value)} onKeyDown=${(e) => e.key === 'Escape' && setName(null)}/><button class="btn">Create</button></form>`}
       <details><summary class="muted">Folder</summary><small>${info.sample ? 'These are sample notes.' : info.folder}</small>

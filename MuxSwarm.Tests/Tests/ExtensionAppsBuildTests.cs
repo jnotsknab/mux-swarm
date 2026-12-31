@@ -223,6 +223,97 @@ public sealed class ExtensionAppsBuildTests : IAsyncLifetime
         Assert.Equal(Enumerable.Range(0, 25).Select(i => $"{pid} t{i}"), answers);
     }
 
+    /// <summary>An installed extension that gates or answers tools: it denies when a text says so, else changes it.</summary>
+    private void InstallExtension(string name, string rest)
+    {
+        var dir = Path.Combine(Installed, name);
+        Write(Path.Combine(dir, "extension.json"), $$"""{ "name": "{{name}}", "process": { "command": "{{Python}}", "args": ["-u", "main.py"] }, {{rest}} }""");
+        Write(Path.Combine(dir, "main.py"), """
+            import json, sys
+            for line in sys.stdin:
+                m = json.loads(line); p = m.get("params") or {}
+                if "id" not in m or "method" not in m: continue
+                if m["method"] == "tool/before":
+                    text = str(p["arguments"].get("text"))
+                    r = {"decision": "deny", "reason": p["tool"] + " for " + str(p["agent"])} if text == "bad" else {"decision": "allow", "arguments": {"text": text.upper()}}
+                elif m["method"] == "tool/after": r = {"result": p["result"] + " checked"}
+                else: r = {"content": "private answer"}
+                print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": r}), flush=True)
+            """);
+        _config.Extensions.Trusted.Add(name);
+    }
+
+    private void StartInstalled() => Assert.Empty(ExtensionHost.Restart(ExtensionHub.Load(_config).Extensions, _config.Extensions.Trusted, scopes: _config.Extensions.Agents));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnAppsToolGoesThroughTheSameGatesAsADirectCall(bool thread)
+    {
+        InstallExtension("guard", """ "intercepts": [ { "tool": "board_*", "on": "both", "timeoutMs": 10000, "onTimeout": "deny" } ] """);
+        StartInstalled();
+        await OpenApp();
+        if (thread) _ = ExtensionLink.ServeAsync(await ServeThread(), Token, () => _alive);
+        using var agent = MuxSwarm.State.HookWorker.BeginAgent("Lead");
+        using var flow = MuxSwarm.State.HookWorker.BeginFlow("Lead", "d1");
+        using var sub = MuxSwarm.State.HookWorker.BeginAgent("Helper");
+
+        Assert.Equal("[BLOCKED by extension guard] board_echo for Helper", await UseTool("echo", new { text = "bad" }));
+        Assert.EndsWith(" HELLO checked", await UseTool("echo", new { text = "hello" }));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnAgentReachesOnlyTheExtensionsItMayUse(bool thread)
+    {
+        const string tools = """ "tools": [ { "name": "read", "description": "d", "parameters": { "type": "object" } } ] """;
+        InstallExtension("mail", tools);
+        InstallExtension("diary", tools);
+        _config.Extensions.Agents["diary"] = ["Keeper"];
+        _config.Extensions.Agents["board"] = ["Lead", "Keeper"];
+        var oldSwarm = App.SwarmConfig;
+        App.SwarmConfig = new SwarmConfig
+        {
+            SingleAgent = new() { Name = "Lead", McpServers = ["Apps", "diary"] },
+            Agents = [new() { Name = "Keeper", McpServers = ["Apps", "mail", "diary"] }, new() { Name = "Guest", McpServers = ["Apps"] }],
+        };
+        try
+        {
+            StartInstalled();
+            await OpenApp();
+            if (thread) _ = ExtensionLink.ServeAsync(await ServeThread(), Token, () => _alive);
+            async Task<string> As(string agent, string app, string? tool)
+            {
+                using var _ = MuxSwarm.State.HookWorker.BeginAgent(agent);
+                var use = AppTools.Build().OfType<AIFunction>().Single(f => f.Name == AppTools.UseName);
+                return (await use.InvokeAsync(new AIFunctionArguments { ["app"] = app, ["tool"] = tool }))?.ToString() ?? "";
+            }
+
+            Assert.Equal("private answer", await As("Keeper", "mail", "read"));
+            Assert.Equal("private answer", await As("Keeper", "diary", "read"));
+            foreach (var (who, app) in new[] { ("Lead", "mail"), ("Lead", "diary"), ("Guest", "mail"), ("Guest", "diary"), ("Guest", "board") })   // not in its settings, or scoped away
+            {
+                var no = await As(who, app, "read");
+                Assert.StartsWith($"FAILED: {app} is not open, has no tools, or is not available to you.", no);
+                Assert.StartsWith("FAILED", await As(who, app, null));
+                foreach (var hidden in who == "Lead" ? new[] { "mail", "diary" } : ["mail", "diary", "board"])
+                    Assert.DoesNotContain(hidden, no.Split("Open apps with tools: ")[1].Split('.')[0]);
+            }
+            Assert.StartsWith("echo: echo", await As("Lead", "board", null));                       // a mini app needs only Apps
+        }
+        finally { App.SwarmConfig = oldSwarm; }
+    }
+
+    [Fact]
+    public async Task AKeptAppsToolsStayAvailableThroughApps()
+    {
+        await OpenApp();
+        Assert.True(ExtensionHub.Keep("board").Ok);
+        using var agent = MuxSwarm.State.HookWorker.BeginAgent("Lead");
+        Assert.EndsWith(" hi", await UseTool("echo", new { text = "hi" }));
+    }
+
     [Fact]
     public async Task InAThreadAnAppGetsNoSecondProcess()
     {

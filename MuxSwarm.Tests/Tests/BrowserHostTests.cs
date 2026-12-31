@@ -158,7 +158,7 @@ public class BrowserHostTests
     {
         Assert.Equal("auto", new ServeBrowserConfig().Engine);
         Assert.Null(BrowserHost.ResolveInstalled("managed"));
-        var first = BrowserIdentity.Installed().FirstOrDefault().Exe;    // unset = auto: first installed, else managed
+        var first = BrowserIdentity.Installed().FirstOrDefault(b => b.Engine != "edge").Exe;    // unset = auto: first installed but Edge, else managed
         Assert.Equal(first, BrowserHost.ResolveInstalled(null)?.Exe);
         Assert.Equal(first, BrowserHost.ResolveInstalled("")?.Exe);
         Assert.Equal("edge", System.Text.Json.JsonSerializer.Deserialize<ServeConfig>("{\"browser\":{\"engine\":\"edge\"}}")!.Browser.Engine);
@@ -182,8 +182,21 @@ public class BrowserHostTests
             else Assert.Contains("not installed", Assert.Throws<InvalidOperationException>(() => BrowserHost.ResolveInstalled(e)).Message);
         }
         var auto = BrowserHost.ResolveInstalled("auto");
-        Assert.Equal(installed.FirstOrDefault().Exe, auto?.Exe);   // first found, or managed when none
+        Assert.Equal(installed.FirstOrDefault(b => b.Engine != "edge").Exe, auto?.Exe);   // first found, or managed when none
         Assert.True(BrowserHost.CanRun("chrome"));                 // named: offered; a missing one errors on start
+    }
+
+    [Fact]
+    public void Auto_NeverPicksEdge_WhichSignsInByItself_ButItCanBeNamed()
+    {
+        (string, string, BrowserIdentity) Fake(string engine) => (engine, engine + ".exe", new BrowserIdentity(engine, "1.0.0.0", engine));
+
+        Assert.Null(BrowserHost.ResolveInstalled("auto", [Fake("edge")]));   // the managed browser, not Edge
+        Assert.Equal("brave", BrowserHost.ResolveInstalled(null, [Fake("edge"), Fake("brave")])?.Engine);
+        Assert.Equal("edge", BrowserHost.ResolveInstalled("edge", [Fake("chrome"), Fake("edge")])?.Engine);
+        Assert.Contains("signs in to the Windows account by itself", BrowserHost.SignInWarning("edge", windows: true));
+        Assert.Null(BrowserHost.SignInWarning("edge", windows: false));
+        Assert.Null(BrowserHost.SignInWarning("chrome", windows: true));
     }
 
     [Fact]

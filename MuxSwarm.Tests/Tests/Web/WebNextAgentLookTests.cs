@@ -139,12 +139,13 @@ public sealed class WebNextAgentLookTests(BrowserFixture browser) : IClassFixtur
             Assert.Contains("hides or covers", Text(no));
             Assert.Equal("gazette", await l.Root("root.dataset.theme"));
         }
-        (l.Css, l.Vars, l.Rev) = (":root { }", """{ "--bg": "#101020", "--text": "#8080a0", "--card": "#181830" }""", l.Rev + 1);
+        (l.Css, l.Vars, l.Rev) = (":root { }", """{ "--bg": "#101020", "--text": "#66668a", "--card": "#181830" }""", l.Rev + 1);
         l.Emit(new { type = "ui_apps_changed", name = "neon", rev = "r" + l.Rev, state = "on" });
         await l.Page.WaitForTimeoutAsync(500);
         var pale = await l.Ask(new { theme = "neon" });
         Assert.True(Ok(pale), Text(pale));
         Assert.Contains("hard to read", Text(pale));
+        Assert.Contains("--text on --card", Text(pale));                               // also what is not on screen now
     });
 
     [BrowserFact]

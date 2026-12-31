@@ -43,8 +43,8 @@ function behind(el: Element): number[] {
 export function textContrast(): number { const s = getComputedStyle(document.documentElement), v = (k: string) => rgba(s.getPropertyValue(k).trim()); return ratio(v('--text'), v('--bg')); }
 const READ: [string, string][] = [['.prose', 'replies'], ['[data-mux=msg-user]', 'your messages'], ['[data-mux=composer-input]', 'the message box'], ['.tool-row b', 'tool calls'], ['.tool-row .target', 'tool targets'],
   ['.dateline time', 'times'], ['.thr .name', 'thread names'], ['.thr .l2', 'thread lines'], ['.ses .name', 'session names'], ['.tab[aria-selected=true]', 'tab titles'], ['.btn.main', 'main buttons'], ['footer', 'the bottom line'], ['.prose code', 'code']];
-/** Text that is hard to read: below 4.5 to 1. */
-export function faint(): string[] {
+/** Text that is hard to read: below 4.5 to 1. `own`: also the colours of parts not on screen, for a look someone just made. */
+export function faint(own: boolean): string[] {
   const out: string[] = [];
   for (const [sel, name] of READ) {
     const el = [...document.querySelectorAll(sel)].find((e) => e.getClientRects().length > 0);
@@ -52,7 +52,7 @@ export function faint(): string[] {
     const under = behind(el), n = ratio(over(rgba(getComputedStyle(el).color), under), under);
     if (n < 4.5) out.push(`${name} ${n.toFixed(1)}`);
   }
-  // Parts that are not on screen now use the same colours.
+  if (!own) return out;
   const s = getComputedStyle(document.documentElement), v = (k: string) => rgba(s.getPropertyValue(k).trim() || '#000'), bg = v('--bg');
   for (const [a, b] of [['--text', '--bg'], ['--text', '--card'], ['--text', '--input'], ['--muted', '--card'], ['--accent', '--card'], ['--on-accent', '--accent'], ['--red', '--card'], ['--amber', '--card'], ['--green', '--card']]) {
     const under = over(v(b), bg), n = ratio(over(v(a), under), under), want = a === '--text' || a === '--muted' || a === '--on-accent' ? 4.5 : 3;

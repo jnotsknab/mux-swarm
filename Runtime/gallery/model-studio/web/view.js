@@ -57,7 +57,7 @@ function Control({ name, spec, value, flash, onSet, onReset }) {
     <label for=${'ms-' + name}>${label}${unit && html` <small>${unit}</small>`}</label>
     <input class="field ms-num" type="number" aria-label=${label + ' value'} min=${min} max=${max} step=${step} value=${text ?? value}
       onInput=${(e) => setText(e.target.value)} onBlur=${commit} onKeyDown=${(e) => e.key === 'Enter' && commit()}/>
-    <button class="ib" title=${`Reset ${label} to ${initial}`} aria-label=${'Reset ' + label} disabled=${value === initial} onClick=${() => onReset(name)}><${Icon} name="refresh" size=${13}/></button>
+    <button class="ib" title=${`Reset ${label} to ${initial}`} aria-label=${'Reset ' + label} disabled=${value === initial} onClick=${() => onReset(name)}><${Icon} name="undo" size=${13}/></button>
     <input id=${'ms-' + name} type="range" min=${min} max=${max} step=${step} value=${value} onInput=${(e) => onSet(name, +e.target.value)}/>
   </div>`;
 }

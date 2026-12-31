@@ -48,7 +48,7 @@ const before = stored<{ id: string; overrides: Record<string, string>; scheme: s
 /** What /api/themes says about a theme; with "api": 1 it is listed under its plain id here. */
 const entry = (id: string): any => listed.value[id] || listed.value['ext-' + id];
 /** The extension or mini app a theme comes from, when it was made for this page. */
-const ownerOf = (id: string) => (BUILT_IN.some(([b]) => b === id) ? undefined : exts.value.find((x) => x.state === 'on' && x.api === 1 && entry(id)?.source === 'extension:' + x.name));
+export const ownerOf = (id: string) => (BUILT_IN.some(([b]) => b === id) ? undefined : exts.value.find((x) => x.state === 'on' && x.api === 1 && entry(id)?.source === 'extension:' + x.name));
 const SAME = ['--text', '--muted', '--accent', '--green', '--amber', '--red', '--blue'];
 const rgb = (c: string): number[] | null => {
   const h = /^#([0-9a-f]{6})$/i.exec(c), f = /^rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:[ ,/]+([\d.]+))?/i.exec(c);

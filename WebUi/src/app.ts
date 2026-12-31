@@ -3,6 +3,7 @@ import { signal, effect } from 'mux';
 import { api } from './api.js';
 import { Session, onEvent } from './session.js';
 import { connection } from './connection.js';
+import { seat } from './ui/faces.js';
 
 export const stored = <T>(key: string, initial: T) => {
   let v = initial;
@@ -59,6 +60,7 @@ export async function refreshThreads() {
   const r = await api('/api/threads');
   if (!Array.isArray(r?.items)) return;
   maxThreads.value = r.max;
+  seat(r.items.map((t: any) => t.id));
   threads.value = r.items;
   r.items.forEach((t: any) => session(t.id));
   for (const [id, s] of map) if (id && !r.items.some((t: any) => t.id === id)) { s.close(); map.delete(id); mapVersion.value++; }

@@ -5,7 +5,7 @@ import { api } from '../api.js';
 import { notice, stored, toast, mapVersion, threads, session } from '../app.js';
 import { onEvent } from '../session.js';
 import { addSettings, defaults, pref, prefs, sections, writePrefs, type Row } from '../prefs.js';
-import { theme, overrides, scheme, motion, themes, fixedScheme, chooseTheme, themeSettled, loadThemes, problem, SCHEMES, MOTIONS } from './look.js';
+import { theme, overrides, scheme, motion, themes, fixedScheme, chooseTheme, themeSettled, loadThemes, ownerOf, problem, SCHEMES, MOTIONS } from './look.js';
 import { COLOUR_THEMES } from './themes.js';
 import { installed, fontError, type Font } from './apply.js';
 import { layoutHook, refreshExts } from './ext.js';
@@ -61,6 +61,9 @@ function current(all: boolean) {
   if (all) out.themes = themes.peek().map(([id, name]) => `${id}: ${name}${kind(id)}`);
   return out;
 }
+
+/** A theme of an app or extension, or colours of one's own: what the agent can correct. */
+const homemade = () => Object.keys(overrides.peek()).length > 0 || ownerOf(theme.peek()) !== undefined;
 
 // ---- changing
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -124,7 +127,7 @@ async function change(want: any, from: string): Promise<{ ok: boolean; message: 
   await pause(260);       // colours fade over
   if (textContrast() < 2) { back(); return { ok: false, message: 'nothing was changed: text and background would be almost the same colour' }; }
   if (set.scheme && fixedScheme.peek()) said.push(`this theme has one palette, so scheme changes nothing now`);
-  const hard = faint();
+  const hard = faint(homemade());
   if (hard.length) said.push(`hard to read (contrast, 4.5 is the aim): ${hard.join(', ')}. Correct it`);
   notice('The agent changed the look.', 'Undo', () => { undoAgent(); });
   return { ok: true, message: ['changed ' + Object.keys(set).join(', '), ...said].join('. '), look: current(false) };
@@ -146,7 +149,7 @@ export function startAgentLook() {
       queue = queue.then(async () => {
         try {
           if (e.changes) return void await answer(await change(e.changes, s.id));
-          const said = [problem.peek() && 'note: ' + problem.peek(), faint().length > 0 && 'hard to read: ' + faint().join(', ')].filter(Boolean).join('. ');
+          const said = [problem.peek() && 'note: ' + problem.peek(), faint(homemade()).length > 0 && 'hard to read: ' + faint(homemade()).join(', ')].filter(Boolean).join('. ');
           problem.value = '';
           await answer({ ok: true, message: said, look: current(true) });
         } catch (err: any) { await answer({ ok: false, message: String(err?.message || err) }); }

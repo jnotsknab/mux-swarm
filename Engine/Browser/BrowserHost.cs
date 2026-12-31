@@ -67,20 +67,33 @@ internal static class BrowserHost
     internal const string DefaultEngine = "auto";
 
     /// <summary>
-    /// The installed browser <paramref name="engine"/> selects (<c>auto</c> = first found), or null for
-    /// <c>managed</c> / <c>auto</c> with nothing installed. Throws when a named browser is not installed
+    /// The installed browser <paramref name="engine"/> selects (<c>auto</c> = first found that <see cref="AutoMayUse"/>),
+    /// or null for <c>managed</c> / <c>auto</c> with none. Throws when a named browser is not installed
     /// or the value is unknown.
     /// </summary>
-    internal static (string Engine, string Exe, BrowserIdentity Identity)? ResolveInstalled(string? engine)
+    internal static (string Engine, string Exe, BrowserIdentity Identity)? ResolveInstalled(string? engine,
+        IEnumerable<(string Engine, string Exe, BrowserIdentity Identity)>? installed = null)
     {
         var e = string.IsNullOrWhiteSpace(engine) ? DefaultEngine : engine.Trim().ToLowerInvariant();
         if (!Engines.Contains(e)) throw new ArgumentException($"serve.browser.engine '{engine}' is not one of: {string.Join(", ", Engines)}.");
         if (e == "managed") return null;
-        foreach (var b in BrowserIdentity.Installed())
-            if (e == "auto" || b.Engine == e) return b;
+        foreach (var b in installed ?? BrowserIdentity.Installed())
+            if (e == "auto" ? AutoMayUse(b.Engine) : b.Engine == e) return b;
         if (e == "auto") return null;
         throw new InvalidOperationException($"serve.browser.engine is '{e}' but that browser is not installed. Install it or use \"managed\".");
     }
+
+    /// <summary>
+    /// Whether <c>auto</c> may pick this browser. Not Edge: on Windows it signs a new profile in to the account of the
+    /// computer, with sync, and hands that account to websites. No start flag or preference stops all of that (policies
+    /// would, but they apply to the user's own Edge too), so it only runs when it is named.
+    /// </summary>
+    internal static bool AutoMayUse(string engine) => engine != "edge";
+
+    /// <summary>What to tell the user when the browser that starts signs in by itself, or null.</summary>
+    internal static string? SignInWarning(string engine, bool windows) => engine == "edge" && windows
+        ? "[browser] Edge signs in to the Windows account by itself, also in Mux's own profile, and websites can see that account. Set serve.browser.engine to \"auto\" or \"managed\" to avoid that."
+        : null;
 
     /// <summary>
     /// True when the browser can be offered on this host: a named installed browser (if it is missing,
@@ -89,7 +102,7 @@ internal static class BrowserHost
     internal static bool CanRun(string? engine)
     {
         var e = string.IsNullOrWhiteSpace(engine) ? DefaultEngine : engine.Trim().ToLowerInvariant();
-        return e is not ("managed" or "auto") || Platform() != null || (e == "auto" && BrowserIdentity.Installed().Any());
+        return e is not ("managed" or "auto") || Platform() != null || (e == "auto" && BrowserIdentity.Installed().Any(b => AutoMayUse(b.Engine)));
     }
 
     /// <summary>Root of the default browser profiles: <c>&lt;install&gt;/BrowserProfiles</c>, outside
@@ -137,6 +150,7 @@ internal static class BrowserHost
             var installed = ResolveInstalled(engine);
             if (installed is { } b)
             {
+                if (SignInWarning(b.Engine, OperatingSystem.IsWindows()) is { } warning) MuxConsole.WriteWarning(warning);
                 try { await LaunchAsync(b.Exe, b.Engine, ct); }
                 catch (Exception ex) when (ShouldFallBackToManaged(engine, ex, Platform()))
                 {

@@ -56,6 +56,7 @@ internal static partial class ExtensionHub
     {
         public HashSet<string> Opened { get; set; } = [];
         public HashSet<string> Approved { get; set; } = [];
+        public HashSet<string> Kept { get; set; } = [];       // moved to the extensions by the user, still used as apps
     }
 
     private static AppState ReadState()
@@ -186,8 +187,8 @@ internal static partial class ExtensionHub
             if (report is { Ok: false }) return new(false, report.Message, "on");
             row = Find(name)!;
             if (row.Errors.Count > 0) return new(false, string.Join("; ", row.Errors), row.State);
-            if (report is { Ok: true }) return new(true, "rendered" + Themes(manifest), "on", Rendered: true);
-            return new(true, manifest.Web?.Components is not { Count: > 0 } ? "opened" + Themes(manifest)
+            if (report is { Ok: true }) return new(true, "rendered" + Themes(manifest) + Tools(manifest), "on", Rendered: true);
+            return new(true, manifest.Web?.Components is not { Count: > 0 } ? "opened" + Themes(manifest) + Tools(manifest)
                 : Pages() == 0 ? "opened, not confirmed: no web page is connected"
                 : "opened, not confirmed: no page reported drawing it", "on");
         }
@@ -196,6 +197,13 @@ internal static partial class ExtensionHub
 
     private static string Themes(ExtensionManifest manifest) => manifest.Web?.Themes is { Count: > 0 } themes
         ? $". It brings a theme, which is not on yet: {AppTools.LookName} {{\"theme\":\"{themes[0].Id}\"}}" : manifest.Web?.Components is { Count: > 0 } ? "" : " (no web view)";
+
+    // An app that starts with samples or empty says in its tools how to change that; the agent sees them at once.
+    private static string Tools(ExtensionManifest manifest) => manifest.Tools is { Count: > 0 } tools
+        ? $". Its tools, for {AppTools.UseName}: " + string.Join(" ", tools.Select(t => $"{t.Name}: {t.Description}")) : "";
+
+    /// <summary>A mini app, or one the user kept: agents reach those through <c>Apps</c> alone.</summary>
+    internal static bool IsApp(string name, string dir) => IsAppDirectory(dir) || ReadState().Kept.Contains(name);
 
     /// <summary>An installed extension with a panel of its own: what a kept app is.</summary>
     internal static bool IsKeptApp(Info row) => row is { Kind: "extension", Api: not null } && (row.Components.Count > 0 || row.Commands.Count > 0);
@@ -249,7 +257,7 @@ internal static partial class ExtensionHub
             ExtensionGallery.Forget(name);
             if (!config.Extensions.Trusted.Contains(name)) config.Extensions.Trusted.Add(name);
             SaveConfig(config);
-            UpdateState(s => { s.Opened.Remove(name); s.Approved.Remove(name); });
+            UpdateState(s => { s.Opened.Remove(name); s.Approved.Remove(name); s.Kept.Add(name); });
         }
         Reload(name);
         return new(true, $"moved to {target}", "on");

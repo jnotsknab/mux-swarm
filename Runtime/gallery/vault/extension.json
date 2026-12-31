@@ -1,6 +1,6 @@
 {
  "name": "vault",
- "version": "1.0.0",
+ "version": "1.1.0",
  "description": "Shares a folder of Markdown notes: list, search, links, safe editing next to other programs.",
  "process": {
   "command": "python",
@@ -17,6 +17,21 @@
   }
  ],
  "tools": [
+  {
+   "name": "folder",
+   "description": "Show the user's own notes: choose the folder by its full path. Until then the app shows sample notes.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "path"
+    ]
+   }
+  },
   {
    "name": "list",
    "description": "List the notes.",

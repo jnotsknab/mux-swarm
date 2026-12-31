@@ -241,12 +241,12 @@ runtime **zero-auth-by-design** behind an nginx perimeter.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `configExposed` | `false` | When true, the native config-editor endpoints (`GET`/`PUT /api/config-files/{config\|swarm}`) are enabled, letting the web app read and edit `Config.json` / `Swarm.json` in the browser (Monaco). Server-side validates JSON before writing (a parse error returns 422, file untouched). Independent of `editable`. |
+| `configExposed` | `false` | Needs `auth.enabled`: without sign-in it has no effect. When true, the native config-editor endpoints (`GET`/`PUT /api/config-files/{config\|swarm}`) are enabled, letting the web app read and edit `Config.json` / `Swarm.json` in the browser (Monaco). Server-side validates JSON before writing (a parse error returns 422, file untouched). Independent of `editable`. |
 | `editable` | `false` | When true, IDE write endpoints (`POST /api/save`, `POST /api/fs`) are enabled for the **sandbox** root only. Sessions stay read-only. When false they return `403`. |
 | `fileEvents` | `true` | When true, files created, modified, renamed or deleted while a tool call runs (any tool: file tools, REPL, shell, MCP servers) are reported as `file_changed` events `{path, change, tool}` on the serve/stdio stream. They never reach the model. Watched: workspace, sandbox, `filesystem.allowedPaths` (skips `.git`, `bin`, `obj`, `node_modules`, `.venv`, temp files, `fileEventsIgnore` matches, and Mux's own state: `Telemetry`, `repl`, `delegations`, `Runtime/browser`, `Runtime/whisper`, `cliproxy`, `Backups`, the browser profiles, the vector store and the knowledge-graph file; max 50 per tool call; a background job does not use up a later call's budget). The watchers run while serving; a home folder or drive root is never watched, and a watcher error (e.g. the Linux inotify limit) is reported once. The web UI's Follow agent mode uses them. False disables the watchers and the event. |
 | `fileEventsIgnore` | `["*.log", "*.lock"]` | Glob patterns for changes that are never reported (so Follow skips them). No `/` = match the file name (`*.log`); with `/` = match the end of the path (`docs/generated/**`); `*` and `?` stay in one folder, `**` crosses folders; case-insensitive on Windows/macOS. Setting the key replaces the defaults, so `[]` follows logs too. Build/VCS folders, editor temp files and Mux's own state are always skipped. |
 | `browser.enabled` | `true` | Built-in browser in the preview panel (globe button): tabs, address bar, back/forward/reload, live view with mouse/keyboard input. Uses an installed Chromium browser by default (`engine`); otherwise a pinned Chrome for Testing build (~200 MB, SHA-256 checked) is downloaded from Google on first use into `Runtime/browser/<version>`; Mux does not ship it. Runs with a loopback-only DevTools port; the panel talks to it through `/api/browser` + `/api/browser/ws` (behind `serve.auth`). |
-| `browser.engine` | `"auto"` | Which browser runs. `auto` = the first installed Chrome, Edge, Brave or Chromium, falling back to managed (no download when one is installed; an installed browser measured ~40% less memory than the managed build). `managed` = the pinned Chrome for Testing build above, downloaded on first use. `chrome` / `edge` / `brave` / `chromium` = that installed browser; starting fails with a clear message if it is missing. Installed browsers run as a separate headless instance with their own profile (`BrowserProfiles/<engine>` in the install folder), never your everyday profile. Firefox and Safari are not supported (no DevTools screencast). |
+| `browser.engine` | `"auto"` | Which browser runs. `auto` = the first installed Chrome, Brave or Chromium (never Edge, which signs in to the Windows account by itself and shows it to websites, also in Mux's own profile), falling back to managed (no download when one is installed; an installed browser measured ~40% less memory than the managed build). `managed` = the pinned Chrome for Testing build above, downloaded on first use. `chrome` / `edge` / `brave` / `chromium` = that installed browser; starting fails with a clear message if it is missing. Installed browsers run as a separate headless instance with their own profile (`BrowserProfiles/<engine>` in the install folder), never your everyday profile. Firefox and Safari are not supported (no DevTools screencast). |
 | `browser.playwright` | `true` | The built-in `Playwright` MCP server attaches to this browser (`--cdp-endpoint`; launch-only flags such as `--browser`/`--executable-path`/`--user-data-dir`/`--headless` are dropped), so you can watch and take over the agent's tabs. Only while `browser.enabled`. To have the agent use a real installed browser, set `browser.engine` instead of pinning one in the Playwright entry. |
 | `browser.headless` | `true` | False also opens a real browser window (desktop sessions), still mirrored in the panel. |
 | *(identity)* | automatic | The browser presents the User-Agent and client hints of a Chromium browser installed on this machine (the one `browser.engine` runs, else the first found), else of the managed version, instead of `HeadlessChrome`. `GET /api/browser` reports the identity in use. |
@@ -1133,7 +1133,8 @@ Flags can be combined. Common stacks:
 /cost all       Per-model matrixed breakdown: system/tools/cached/input/output/reasoning, session + rolling, $
 /init           Analyze the workspace and scaffold a project context file (AGENTS.md)
 /review         AI review of the working-tree diff (read-only findings)
-!<command>      Run a shell command and inject its output into the conversation context
+!<command>      Run a shell command and inject its output into the conversation context (terminal only; refused
+                for everything that comes through --serve: page, threads, bridges, workflow steps started there)
 /tokens         Show the current token / context breakdown
 /context [n]    Show usage, or set the context window (/context <n|64k|max>)
 /prune [kind]   Deterministic local context trim, no model call (dupes | tools | stale; bare = all)
@@ -2173,12 +2174,23 @@ page's full authority, so it loads only for an extension in `extensions.trusted`
 - Layout: process requests `layout/get` and `layout/apply` `{ ops }` (also `POST /api/layout` and the `ui_layout` tool). Ops: `open`,
   `close`, `focus`, `float`, `max`, `move`, `swap`, `resize`, `dock`, `toggleDock`, `dockSize`, `workspace`, `send`, `arrange`, `apply`.
 
+**Selection in web UI themes and components.** The page marks what is selected with a rule broken by a lozenge under the words, never with a
+coloured bar at an edge. A component gets the same mark with class `marked` around the words and `aria-current="true"` on the row; a theme
+changes its colour with `--mark` (default `--accent`) and its weight with `--rule`. New themes and components should not add left bars.
+
+**Thread faces.** Every thread has a small figure made from its id that shows its state (`idle`, `working`, `waiting`, `unread`, `failed`, `done`).
+A component that replaces `sidebar.thread` gets the row as `t` (`t.id`, `t.name`, `t.state`, `t.now`, `t.agent`, `t.model`, `t.ctx`) and can draw it:
+`import { ThreadFace, FACE_WORDS } from 'mux'`, then `` html`<${ThreadFace} id=${t.id} state=${t.state} size=${26}/>` ``. It is an image named by the
+state word; `label=""` hides it from screen readers where the word is already there. The id `''` is the main conversation. CSS: `.face`, `--face`
+(size), `--ink` (figure), `--cut` (eyes and badge, the colour behind it).
+
 **Mini apps** are extensions in `<sandbox>/apps/<name>/`. A folder on disk does nothing until it is opened (`app_open` tool, or
 `POST /api/apps/<name>/open`). No approval is asked unless a sandbox backend or an intercepting extension is configured; then the user
 turns each new app on in the web UI. `POST /api/apps` creates one from a template (`blank`, `checklist`, `timer`), `.../keep` moves it
 to `Extensions/` and trusts it, `DELETE /api/apps/<name>` moves it to `apps/.trash`. Agents get `app_open`, `app_tool`, `ui_layout` and `ui_look` by
 listing `Apps` in `mcpServers`; the bundled skills `mux-guide` and `mini-apps` are their guide. `app_tool` uses a tool of any open app, also of one opened
-after the session began.
+after the session began. It is no way around other settings: `extensions.agents` and every `intercepts` rule apply as in a direct call of
+`<extension>_<tool>`, and an extension that is not a mini app needs its entry in the agent's `mcpServers` or `toolPatterns`.
 
 **Turning apps on.** New installs have extensions on, and `/setup` gives `Apps` to the default agent and to CodeAgent. An older setup has neither until
 the user types `/apps on` (or `/apps on <agent>`): it sets `extensions.enabled`, adds `"Apps"` to that agent's `mcpServers`, changes nothing else, and the
@@ -2233,7 +2245,7 @@ Extensions not listed apply to every agent; `/extensions` shows the scope.
 Mux and the process exchange newline-delimited JSON-RPC 2.0 over stdin/stdout:
 
 - First message: notification `initialize` with `{ protocolVersion: 1, muxVersion, name, dir, dataDir }`
-  (`dir` = the extension folder as the process sees it; `dataDir` = its writable folder: always for an extension with `web.api`, otherwise only when sandboxed).
+  (`folders` = where agents may work, for tools that take a path from an agent; empty when sandboxed; `dir` = the extension folder as the process sees it; `dataDir` = its writable folder: always for an extension with `web.api`, otherwise only when sandboxed).
 - Each subscribed event: notification `event` whose params are the hook payload (`event`, `timestamp`,
   plus `agent`, `tool`, `args`, `text`, `summary`, `goalId` as set). The event names and the fields each
   one carries are listed in the table under ## Event Hooks.

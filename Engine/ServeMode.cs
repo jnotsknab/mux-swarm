@@ -85,7 +85,7 @@ public static partial class ServeMode
         var originalOut = Console.Out;
         Console.SetOut(new BroadcastWriter(originalOut));
 
-        MuxConsole.InputOverride = new WsChannelReader(_inputChannel.Reader);
+        TakeInput();
         WirePanels();
         WireExtensionHub();
 
@@ -107,7 +107,7 @@ public static partial class ServeMode
         });
 
         UseAuthGate(app);
-        UseWebUi(app); // the new web UI (/?ui=next and /ui/*); see ServeMode.WebUi.cs
+        UseWebUi(app); // the web UI (/ and /ui/*); /?ui=classic goes on to the classic page; see ServeMode.WebUi.cs
 
         // Threads: list/start/stop + forwarding of ?thread= requests to the child (after the auth gate above).
         // A thread child never hosts threads itself.
@@ -274,8 +274,10 @@ public static partial class ServeMode
                         if (msg.Length == 0) continue;
                         if (SingleAgentOrchestrator.TurnRunning)
                         {
-                            SingleAgentOrchestrator.RouteTurnLine(msg);
+                            bool shell = SingleAgentOrchestrator.IsShellEscape(msg);
+                            if (!shell) SingleAgentOrchestrator.RouteTurnLine(msg);
                             BroadcastLine(JsonSerializer.Serialize(new { type = "user_input", text = msg, steer = true }));
+                            if (shell) MuxConsole.WriteError(MuxConsole.ShellRefused);
                             continue;
                         }
                     }
@@ -283,11 +285,10 @@ public static partial class ServeMode
                     // No hook event here: the orchestrator that consumes this line emits user_input
                     // (with the real agent) for goals, and command_executed for slash commands.
                     // An immediate extension command runs now, even mid-turn, instead of waiting in the queue.
+                    // Echoed first: the answer to a line (a refusal, for example) must never reach the clients before it.
+                    BroadcastLine(JsonSerializer.Serialize(new { type = "user_input", text = msg }));
                     if (!Extensions.ExtensionCommands.TryRunImmediate(msg))
                         await _inputChannel.Writer.WriteAsync(msg);
-
-                    BroadcastLine(JsonSerializer.Serialize(new { type = "user_input", text = msg }));
-
                 }
             }
         }
@@ -885,6 +886,9 @@ public static partial class ServeMode
 
     /// <summary>Test seam: a line as if a web client sent it.</summary>
     internal static void WebLineForTests(string line) => _inputChannel.Writer.TryWrite(line);
+
+    /// <summary>Make the web clients' lines the input of the program.</summary>
+    internal static void TakeInput() => MuxConsole.InputOverride = new WsChannelReader(_inputChannel.Reader);
 
     /// <summary>True while MuxConsole reads its input from the web channel (not a workflow's own reader).</summary>
     internal static bool OwnsInput => MuxConsole.InputOverride is WsChannelReader;

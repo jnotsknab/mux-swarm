@@ -24,6 +24,7 @@ _lock, _ids, _job, _waiting = threading.Lock(), itertools.count(1), [], {}
 _first = json.loads(sys.stdin.readline() or '{"method": "initialize"}')
 DATA = Path((_first.get("params") or {}).get("dataDir") or HERE / "data")
 DATA.mkdir(parents=True, exist_ok=True)
+FOLDERS = (_first.get("params") or {}).get("folders") or []    # where agents may work; the user may choose any folder
 
 
 # -- stopping a request -------------------------------------------------------------------------
@@ -378,14 +379,41 @@ heavy = Heavy()
 atexit.register(heavy.drop)
 
 
+class Unreadable(RuntimeError):
+    """A file is there but cannot be read. Never go on with a default then: saving that would replace what the user made."""
+
+
 def load(name, default):
+    """What was saved, or default when nothing was. Raises Unreadable, after a second of trying, instead of guessing."""
+    path, why = DATA / name, None
+    for _ in range(20):                                      # half-written, or held by a scanner: usually gone in a moment
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return default
+        except (OSError, ValueError) as e:
+            why = e
+            time.sleep(0.05)
+    raise Unreadable(f"{name} cannot be read, so nothing was changed. The file was left as it is: {path} ({why})")
+
+
+def setting(name, default):
+    """Like load, for small things the user can simply set again."""
     try:
-        return json.loads((DATA / name).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        return load(name, default)
+    except Unreadable as e:
+        print(e, file=sys.stderr, flush=True)
         return default
 
 
 def save(name, value):
+    path = DATA / name
+    try:
+        json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError):                            # not ours to throw away
+        path.replace(DATA / f"{name}.broken-{time.time_ns()}")
     tmp = DATA / (name + ".tmp")
     tmp.write_text(json.dumps(value, indent=1), encoding="utf-8")
     for attempt in range(20):                                # a scanner or another process can hold the file for a moment

@@ -124,21 +124,32 @@ for line in sys.stdin:
 ```js
 import { html, useEffect, useEvent, useState } from 'mux';
 
+const SPAN = 90;                                                   // seconds shown; the newest value is at the right edge
+
 function View({ host }) {
   const [load, setLoad] = useState([]), [cores, setCores] = useState(0);
   useEffect(() => { host.call('history').then((r) => { setLoad(r.history); setCores(r.cores); }, (e) => host.toast(e.message)); }, [host]);
-  useEvent(host, 'ext:machine/load', (e) => setLoad((l) => [...l, e.data].slice(-90)));
-  const now = load[load.length - 1] ?? 0, points = load.map((v, i) => `${(i * 100) / 89},${100 - v}`).join(' ');
-  return html`<div class="pad machine">
+  useEvent(host, 'ext:machine/load', (e) => setLoad((l) => [...l, e.data].slice(-SPAN)));
+  const now = load[load.length - 1] ?? 0, x = (i) => 100 - ((load.length - 1 - i) * 100) / (SPAN - 1), points = load.map((v, i) => `${x(i)},${100 - v}`).join(' ');
+  return html`<div class="machine">
     <p><b>${now}%</b> <span class="muted">processor, ${cores} cores</span></p>
-    <svg class="spark" viewBox="0 -2 100 104" preserveAspectRatio="none" role="img" aria-label=${`Processor load ${now} percent`}><polygon points=${`0,100 ${points} ${((load.length - 1) * 100) / 89},100`}/><polyline points=${points}/></svg>
-    <p class="muted">The last minute and a half</p></div>`;
+    <div class="machine-graph"><svg class="spark" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label=${`Processor load ${now} percent`}><polygon points=${`${x(0)},100 ${points} 100,100`}/><polyline points=${points}/></svg>
+      <small style="top:0">100%</small><small style="top:50%">50%</small></div>
+    <p class="muted machine-time"><span>90 seconds ago</span><span>now</span></p></div>`;
 }
 export default { component: View };
 ```
 `apps/machine/web/view.css`
 ```css
-@layer ext { .machine b { font-size: 34px; font-weight: 500; font-variant-numeric: tabular-nums; } .machine .spark { height: 130px; } }
+@layer ext {
+  .machine { height: 100%; max-height: 340px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+  .machine b { font-size: 34px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .machine-graph { flex: 1; min-height: 60px; position: relative; border-bottom: 1px solid var(--edge);
+    background: linear-gradient(var(--border) 1px, transparent 1px) 0 0 / 100% 50%; }
+  .machine-graph .spark { position: absolute; inset: 0; height: 100%; }
+  .machine-graph small { position: absolute; right: 2px; }
+  .machine-time { display: flex; justify-content: space-between; }
+}
 ```
 
 ## The user's files beside the chat, live

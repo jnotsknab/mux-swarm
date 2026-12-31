@@ -11,6 +11,19 @@ internal static class AppsInTerminal
     /// <summary>Runs <c>/tiles</c>; tests replace it.</summary>
     internal static Func<string[], string?> Tiles = MuxConsole.TuiTileCommand;
 
+    private static readonly string[] Own = ["chat", "conversation", "sessions", "log", "file"];
+
+    // An agent asks for it, so an app that is not running starts by the agent's rules: a new one waits for the user where a gate is set.
+    private static async Task<string?> StartAsync(string app, string side, CancellationToken ct)
+    {
+        if (ExtensionPanels.All().All(p => p.Extension != app))
+        {
+            var opened = await ExtensionGallery.OpenForAgentAsync(app, ct);
+            if (!opened.Ok || opened.State != "on") return opened.Message;
+        }
+        return await ShowAsync(app, side, ct);
+    }
+
     /// <summary>Put an app's terminal view next to the conversation. Returns why it cannot, else null.</summary>
     internal static async Task<string?> ShowAsync(string app, string side, CancellationToken ct)
     {
@@ -55,7 +68,7 @@ internal static class AppsInTerminal
             if (op is "open" or "move" && Str("target") is { } target) Tiles(["focus", target]);
             var why = op switch
             {
-                "open" or "move" when panel.Contains('/') => await ShowAsync(panel.Split('/')[0], side, ct),
+                "open" or "move" when !Own.Contains(panel.Split(' ')[0]) => await StartAsync(panel.Split('/')[0], side, ct),
                 "open" or "move" => Tiles(["open", panel, side]),
                 "close" or "focus" or "float" or "max" => Tiles([op, panel]),
                 "dock" => Tiles(["dock", panel, side]),

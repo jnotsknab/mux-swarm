@@ -130,7 +130,8 @@ addSettings('activity', 'Tool calls and status lines', 40, [
   { key: 'hideSubRoster', label: 'Hide sub-agent activity', words: 'roster delegation', def: false },
   { key: 'rosterCollapsed', label: 'Fold sub-agent activity', hint: 'New sub-agent blocks start folded.', words: 'roster', def: false, when: () => !pref('hideSubRoster') },
   { key: 'showTokens', label: 'Token count after a turn', def: true },
-  { key: 'showSavedBanner', label: '"Session saved" line', def: true },
+  { key: 'showSavedBanner', label: '"Session saved" line', hint: 'Where the conversation was saved, after a turn.', def: false },
+  { key: 'showReady', label: '"Ready" in the status bar', hint: 'Working, a waiting question and a lost connection always show.', words: 'footer green dot idle', def: false },
   { key: 'hideStatusUpdates', label: 'Hide status updates', hint: 'Background info and success lines. Errors and replies to your commands always show.', def: true },
   { key: 'hideTaskStatusPills', label: 'Hide task start and finish lines', def: false },
   { key: 'hideTaskCompletePills', label: 'Hide "agent completed" summaries', def: false },
@@ -235,7 +236,7 @@ export function Settings() {
       <button type="button" class="btn quiet" onClick=${resetAll}>Reset</button>
       <input ref=${file} type="file" hidden accept=".json,application/json" onChange=${(e: any) => { if (e.target.files[0]) void importFile(e.target.files[0]); e.target.value = ''; }}/></div>
     <div class="set-body">
-      <nav aria-label="Settings sections">${all.map((s) => html`<button key=${s.id} type="button" aria-current=${!words.length && s.id === at} onClick=${() => { setAt(s.id); setQ(''); }}>${s.title}</button>`)}</nav>
+      <nav aria-label="Settings sections">${all.map((s) => html`<button key=${s.id} type="button" aria-current=${!words.length && s.id === at} onClick=${() => { setAt(s.id); setQ(''); }}><span class="marked">${s.title}</span></button>`)}</nav>
       <div class="set-page scroll" ref=${box}>${hits.map((s) => html`<section key=${s.id} aria-label=${s.title}><h2>${s.title}</h2>${s.rows.filter((r) => !r.when || r.when()).map((r) => html`<${SettingRow} key=${r.key} row=${r}/>`)}</section>`)}
         ${!hits.length && html`<p class="muted">No setting matches "${q}".</p>`}</div></div></div>`;
 }
