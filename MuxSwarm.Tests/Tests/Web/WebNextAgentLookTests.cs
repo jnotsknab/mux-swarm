@@ -163,6 +163,21 @@ public sealed class WebNextAgentLookTests(BrowserFixture browser) : IClassFixtur
     });
 
     [BrowserFact]
+    public Task APanelTheAgentOpened_IsTakenBackFromTheBottomLine() => Run(async l =>
+    {
+        l.Emit(new { type = "agent_turn_start", agent = "A" });
+        l.Emit(new { type = "ext_layout", source = "agent", ops = new object[] { new { op = "dock", panel = "files", side = "right" } } });
+        await Expect(l.Page.Locator(".pane[data-panel=files]")).ToBeVisibleAsync();
+        await Expect(l.Page.Locator(".did")).ToHaveCountAsync(0);                       // not while it still works
+        l.Emit(new { type = "agent_turn_end", agent = "A" });
+        await l.Page.Locator(".did .link").ClickAsync();
+        await Expect(l.Page.Locator(".pane[data-panel=files]")).ToHaveCountAsync(0);
+        l.Emit(new { type = "agent_turn_start", agent = "A" });
+        l.Emit(new { type = "agent_turn_end", agent = "A" });
+        await Expect(l.Page.Locator(".did")).ToHaveCountAsync(0);                       // nothing changed, nothing said
+    });
+
+    [BrowserFact]
     public Task SafeMode_ShowsTheStandardLook_AndForgetsNothing() => Run(async l =>
     {
         await l.Ask(new { theme = "neon" });

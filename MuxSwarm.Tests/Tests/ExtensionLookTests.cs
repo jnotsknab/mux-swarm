@@ -3,7 +3,7 @@ using Microsoft.Extensions.AI;
 using MuxSwarm.Engine;
 using MuxSwarm.Engine.Extensions;
 
-namespace MuxSwarm.Tests;
+namespace MuxSwarm.Tests.Tests;
 
 /// <summary>The agent's look tool, themes from the apps folder, and the same tools at the terminal.</summary>
 [Collection("ConsoleState")]
