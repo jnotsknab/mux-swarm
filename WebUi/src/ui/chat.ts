@@ -91,7 +91,7 @@ const AgentMessage = register('message.agent', function StockAgent({ it, session
   const done = it.done.value, text: string = it.text.value;
   const body = html`<${Markdown} text=${text}/>`;
   return html`<div class=${'agent' + (done ? '' : ' streaming') + (it.undone ? ' undone' : '')} data-mux="msg-agent">
-    ${done && folds() && over(text.length) ? html`<${Clamp} lines=${previewLines()} fold=${!!fold} more="Show the whole reply">${body}<//>` : body}
+    <${Clamp} lines=${previewLines()} fold=${!!fold} off=${!(done && folds() && over(text.length))} more="Show the whole reply">${body}<//>
     ${done && text && html`<div class=${'meta' + (newest ? ' on' : '')}><span class="acts"><${CopyButton} text=${text} label="Copy reply" what="Reply copied."/>
       ${newest && inSession(session) && !session!.working.value && html`<button type="button" class="act" title="Retry: send your last message again" aria-label="Retry" onClick=${() => run(session!, '/retry')}><${Icon} name="refresh" size=${14}/></button>
         <button type="button" class="act" title="Undo this exchange" aria-label="Undo" onClick=${() => run(session!, '/undo')}><${Icon} name="undo" size=${14}/></button>`}</span></div>`}</div>`;
@@ -106,7 +106,7 @@ function TurnEnd({ it, latest }: { it: any; latest: boolean }) {
   const mode = opt('pathMode', 'full'), path: string = it.path;
   const shown = mode === 'compact' ? path.split(/[\\/]/).slice(-3).join('/') : mode === 'redacted' ? path.replace(/^([A-Za-z]:\\Users\\|\/(?:home|Users)\/)[^\\/]+/, '$1••••') : path;
   return html`<p class="turn-end">${[it.ms >= 1000 && 'Worked ' + secs(it.ms), tokens && amount(it.tokens) + ' tokens in context', tokens && it.cached > 0 && amount(it.cached) + ' cached'].filter(Boolean).join(' · ')}
-    ${banner && html`<span class="saved">Session saved <code title=${mode === 'full' ? path : undefined}>${shown}</code><${CopyButton} text=${path} label="Copy the session folder" what="Path copied."/></span>`}</p>`;
+    ${banner && html`<span class="saved">Session saved <code title=${mode === 'full' ? path : undefined}><bdi dir="ltr">${shown}</bdi></code><${CopyButton} text=${path} label="Copy the session folder" what="Path copied."/></span>`}</p>`;
 }
 function Compaction({ it }: { it: any }) {
   it.v.value;

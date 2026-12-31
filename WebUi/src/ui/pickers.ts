@@ -138,7 +138,7 @@ export function Pickers({ session }: { session: Session }) {
     ${single && html`<${Popover} class="pick p-agent" label="Agent" title="Which agent answers" button=${chip('Agent', s.agent || 'Agent')}>${(close: any) => html`<${AgentMenu} session=${session} close=${close}/>`}<//>`}
     <${Popover} class="pick p-model" label="Model" title=${s.model || 'Model'} boxClass="wide" button=${chip('Model', model)}>${(close: any) => html`<${ModelList} session=${session} close=${close}/>`}<//>
     ${effort && html`<${Popover} class="pick p-effort" label="Reasoning effort" title="How long the model thinks before it answers" button=${chip('Effort', effortName(effort))}>${(close: any) => html`<${EffortMenu} session=${session} close=${close}/>`}<//>`}
-    <${Popover} class="pick p-setup" label="Session, agent, model and effort" title="Mode, agent, model and effort" boxClass="wide" button=${html`<span>${[...extras, model, effort && effortName(effort)].filter(Boolean).join(' · ')}</span><${Icon} name="chevron" size=${12}/>`}>${(close: any) => {
+    <${Popover} class="pick p-setup" label="Session, agent, model and effort" title="Mode, agent, model and effort" boxClass="wide" button=${html`<span>${[model, effort && effortName(effort), ...extras].filter(Boolean).join(' · ')}</span><${Icon} name="chevron" size=${12}/>`}>${(close: any) => {
       const [id, , C] = tabs.find((t) => t[0] === tab) || tabs[0];
       return html`<div class="pseg" role="tablist">${tabs.map(([k, t]) => html`<button type="button" key=${k} role="tab" aria-selected=${k === id} onClick=${() => setTab(k)}>${t}</button>`)}</div><${C} key=${id} session=${session} close=${close}/>`;
     }}<//>

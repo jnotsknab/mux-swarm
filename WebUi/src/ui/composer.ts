@@ -162,7 +162,10 @@ function Actions({ session }: { session: Session }) {
     <${Menu} label="Actions" empty="No actions. Choose some in Settings." items=${[...list.map((cmd) => {
       const c = commands.value.find((x) => x.cmd === cmd), off = c?.scope === 'session' && !inside;
       return { value: cmd, label: ACTION_NAMES[cmd] || String(c?.desc || cmd).split(/\s[([]|[;.:,]\s/)[0], note: cmd, disabled: off, title: off ? 'Needs a running session' : c?.desc };
-    }), { value: ':clear', label: 'Clear the screen', note: 'Ctrl L' }]} onPick=${(v: string) => { close(); if (v === ':clear') session.clear(); else void run(session, v); }}/>`}<//>`;
+    }), { value: ':clear', label: 'Clear the screen', note: 'Ctrl L' }, { value: ':choose', label: 'Choose actions', hint: 'In Settings' }]} onPick=${(v: string) => {
+      close();
+      if (v === ':clear') session.clear(); else if (v === ':choose') dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'settings' })); else void run(session, v);
+    }}/>`}<//>`;
 }
 
 function StockComposer({ session }: { session: Session }) {
@@ -204,13 +207,13 @@ function StockComposer({ session }: { session: Session }) {
   };
   const empty = !v.trim() && !session.files.value.length;
   const offline = session.conn.value !== 'open';
-  return html`<div class=${'composer' + (small ? ' small' : '')} data-mux="composer">
+  return html`<div class=${'composer' + (small ? ' small' : '') + (working ? ' busy' : '')} data-mux="composer">
     ${small && html`<button type="button" class="cbar" aria-label="Open the message box" onClick=${() => setCollapsed(false, true)}><${Icon} name="chevron" size=${14}/><span>${working ? 'Working' : v.trim() ? v.split('\n')[0] : 'Message'}</span><kbd>/</kbd></button>
       ${working && html`<button type="button" class="btn stop" onClick=${() => session.stop()}><${Icon} name="stop" size=${14}/> Stop</button>`}`}
     ${list.length > 0 && html`<div class="suggest" role="listbox" aria-label="Suggestions">${list.map((c, i) => html`<button type="button" key=${c.key} role="option" tabindex="-1" aria-selected=${i === at} ref=${(n: any) => i === at && n?.scrollIntoView({ block: 'nearest' })} onMouseDown=${(e: any) => { e.preventDefault(); take(c); }} onClick=${() => take(c)}><b>${c.label}</b><span>${c.text}</span><small>${c.from}</small></button>`)}</div>`}
     ${session.files.value.length > 0 && html`<div class="files-strip">${session.files.value.map((f, i) => html`<span key=${f.path + i} title=${f.path}>${(f as any).thumb ? html`<img src=${(f as any).thumb} alt=""/>` : html`<${Icon} name="file" size=${14}/>`}${f.name}<button type="button" class="ib" aria-label=${'Remove ' + f.name} onClick=${() => { session.files.value = session.files.value.filter((_, j) => j !== i); }}><${Icon} name="x" size=${14}/></button></span>`)}</div>`}
     <div class="composer-body" inert=${small}>
-    <button type="button" class="fold-composer" title="Fold the message box away (Ctrl+Shift+Space)" aria-label="Fold the message box away" onClick=${() => setCollapsed(true)}><${Icon} name="down" size=${14}/></button>
+    <button type="button" class="fold-box" title="Fold the message box away (Ctrl+Shift+Space)" aria-label="Fold the message box away" onClick=${() => setCollapsed(true)}><${Icon} name="down" size=${14}/></button>
     <textarea ref=${el} data-autofocus data-mux="composer-input" rows="1" aria-label="Message" placeholder=${(working ? 'Steer while it works. Esc stops.' : 'Ask anything. / for commands, @ for files') + (ctrl ? ' Ctrl+Enter sends.' : '')} value=${v}
       onFocus=${() => { if (collapsed.peek()) setCollapsed(false); }}
       onBlur=${() => { if (list.length) setDismissed(v); }}

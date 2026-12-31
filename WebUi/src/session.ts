@@ -316,6 +316,8 @@ export class Session {
           this.calls.delete(ev.callId);
         }
         if (this.rows.has(ev.agent)) return this.update(ev.agent, 'running', 'working');
+        // A result told only as a summary has no call to sit under.
+        if (!c && ev.summary) this.note('task', 'info', String(ev.summary).slice(0, 200));
         this.status.value = 'Thinking';
         return;
       }

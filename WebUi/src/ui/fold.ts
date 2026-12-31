@@ -29,12 +29,13 @@ export function CopyButton({ text, label = 'Copy', what }: { text: string | (() 
 }
 
 /** A block that shows `lines` lines until opened. `fold` is whether it starts folded; `more` names what is hidden. */
-export function Clamp({ lines, fold, more = 'Show all', children }: { lines: number; fold: boolean; more?: string; children?: any }) {
+export function Clamp({ lines, fold, more = 'Show all', off, children }: { lines: number; fold: boolean; more?: string; off?: boolean; children?: any }) {
   const box = useRef<any>(null), [pick, set] = useState<boolean | null>(null), [limit, setLimit] = useState(0), moving = useRef(false);
   const open = pick ?? !fold;
   useLayoutEffect(() => {
     const el = box.current, inner = el.firstElementChild as HTMLElement;
     const measure = () => {
+      if (off) { setLimit(0); return; }
       const text = inner.querySelector('p, pre, span, li, td') || inner;
       const lh = parseFloat(getComputedStyle(text).lineHeight) || 20;
       // A heading at the top does not count as one of the lines: a preview of only a title says nothing.
@@ -47,7 +48,7 @@ export function Clamp({ lines, fold, more = 'Show all', children }: { lines: num
     const ro = new ResizeObserver(measure);
     ro.observe(inner);
     return () => ro.disconnect();
-  }, [lines]);
+  }, [lines, off]);
   const toggle = (e: any) => {
     const el = box.current, inner = el.firstElementChild, button = e.currentTarget;
     anchor(open ? button : el);
@@ -62,8 +63,8 @@ export function Clamp({ lines, fold, more = 'Show all', children }: { lines: num
   };
   const folded = limit > 0 && !open;
   useLayoutEffect(() => { if (!moving.current) box.current.style.maxHeight = folded ? limit + 'px' : ''; }, [folded, limit]);
-  return html`<div class="clamp" data-folded=${folded}><div class="clamp-box" ref=${box}><div class="clamp-in">${children}</div></div>
-    ${limit > 0 && html`<button type="button" class="clamp-more" aria-expanded=${open} onClick=${toggle}><${Icon} name="chevron" size=${12}/>${open ? 'Show less' : more}</button>`}</div>`;
+  return html`<div class="clip" data-folded=${folded}><div class="clip-box" ref=${box}><div class="clip-in">${children}</div></div>
+    ${limit > 0 && html`<button type="button" class="clip-more" aria-expanded=${open} onClick=${toggle}><${Icon} name="chevron" size=${12}/>${open ? 'Show less' : more}</button>`}</div>`;
 }
 
 export const folds = () => opt('collapseCardsByDefault', true);
