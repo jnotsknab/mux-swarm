@@ -135,6 +135,41 @@ public sealed class ConfigFileRoutesTests : IAsyncLifetime
         Assert.True(Directory.Exists(Path.Combine(_root, "apps", "board")));
     }
 
+    [Fact]
+    public async Task ACallWithATextTimeout_IsRefused_NotAnError()
+        => Assert.Equal(HttpStatusCode.BadRequest, (await Post("/api/ext/tool/call", """{"method":"x","timeoutMs":"5"}""")).StatusCode);
+
+    [Fact]
+    public void AMissingSectionWrittenAsNull_MeansTheDefaults()
+    {
+        File.WriteAllText(_path, """{ "serve": null, "extensions": null, "console": null }""");
+        var config = MuxSwarm.Setup.Setup.LoadConfig(_path);
+        Assert.False(config.Serve.Editable);
+        Assert.False(config.Extensions.Enabled);
+        Assert.NotNull(config.Console);
+    }
+
+    [Fact]
+    public async Task ReadingThroughALink_StaysInsideTheSandbox()
+    {
+        if (OperatingSystem.IsWindows()) return;   // a link needs special rights there
+        var sandbox = Path.Combine(_root, "sandbox");
+        var field = typeof(ServeMode).GetField("_sandboxRoot", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var before = field.GetValue(null);
+        Directory.CreateDirectory(sandbox);
+        File.WriteAllText(Path.Combine(sandbox, "note.txt"), "inside");
+        File.CreateSymbolicLink(Path.Combine(sandbox, "in.txt"), Path.Combine(sandbox, "note.txt"));
+        File.CreateSymbolicLink(Path.Combine(sandbox, "out.txt"), _path);
+        try
+        {
+            field.SetValue(null, sandbox);
+            Assert.Equal(HttpStatusCode.OK, (await _http.GetAsync("/api/read/sandbox/note.txt")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await _http.GetAsync("/api/read/sandbox/in.txt")).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync("/api/read/sandbox/out.txt")).StatusCode);
+        }
+        finally { field.SetValue(null, before); }
+    }
+
     // Writing over the file itself loses it when the disk is full. Someone reading it sees which of the two happened.
     [Fact]
     public void SavingTheWholeConfig_ReplacesTheFile_AndKeepsItsModeAndLink()

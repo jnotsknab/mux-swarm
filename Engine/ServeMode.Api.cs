@@ -487,7 +487,9 @@ public static partial class ServeMode
         }
 
         var filepath = SafeJoin(root, subpath);
-        if (filepath == null || !File.Exists(filepath))
+        // A link may lead only to where files may be read anyway, as for /api/file.
+        if (filepath == null || !File.Exists(filepath)
+            || !NativeTools.NativeToolSecurity.IsUnderAllowed(filepath, [root, .. App.Config.Filesystem?.AllowedPaths ?? []]))
         {
             await WriteJson(context, 404, new { error = "File not found" });
             return;

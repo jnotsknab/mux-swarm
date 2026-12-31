@@ -229,7 +229,10 @@ public static partial class ServeMode
             if (body.ValueKind == JsonValueKind.Object)
             {
                 if (body.TryGetProperty("params", out var p)) args = p;
-                if (body.TryGetProperty("timeoutMs", out var t) && t.TryGetInt32(out var ms)) timeout = ms;
+                if (body.TryGetProperty("timeoutMs", out var t))
+                {
+                    if (t.ValueKind != JsonValueKind.Number || !t.TryGetInt32(out timeout)) { await WriteJson(context, 400, new { error = "'timeoutMs' must be a whole number" }); return; }
+                }
             }
         }
         if (string.IsNullOrEmpty(method)) { await WriteJson(context, 400, new { error = "'method' is required" }); return; }
