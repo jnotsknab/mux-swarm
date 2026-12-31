@@ -16,6 +16,7 @@ namespace MuxSwarm.Engine;
 ///   GET /api/agents                  configured agents (name, model, role, provider)
 ///   GET /api/sessions                session list with metadata
 ///   GET /api/sessions/{id}           single session metadata + resumable flag
+///   GET /api/session-search?q=       saved sessions whose conversation holds every word, with a snippet
 ///   GET /api/config                  sanitized runtime config (secrets stripped)
 ///   GET /api/read/{type}/{**path}    file as text (size-capped, binary-guarded)
 ///   GET /api/skills                  loaded skill manifest (name, description)
@@ -85,6 +86,7 @@ public static partial class ServeMode
         app.MapDelete("/api/daemon/{id}", HandleTriggerDelete);
         app.MapPost("/api/daemon/{id}/fire", HandleTriggerFire);
         MapServeAccess(app);
+        MapSessionSearch(app, () => GetRoot("sessions"));
         app.MapPost("/api/workflows", HandleWorkflowStart);
         app.MapGet("/api/workflows/preflight", HandleWorkflowPreflight);
         app.MapGet("/api/status", HandleStatus);

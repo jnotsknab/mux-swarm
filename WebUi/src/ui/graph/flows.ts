@@ -264,6 +264,7 @@ function Jobs() {
   return html`${jobs.value.map((j) => html`<section key=${j.key} class=${'g-card g-job ' + j.state} data-job=${j.label}>
     <div class="row"><button class="g-head grow" aria-expanded=${open.has(j.key)} onClick=${() => flipJob(j.key)}><${Dot} s=${j.state === 'done' ? 'done' : j.state ? 'failed' : 'running'}/><b>${j.label}</b><small>${j.status}</small></button>
       <button class="ib" title="Remove this job" aria-label=${'Remove ' + j.label} onClick=${() => removeJob(j.key)}><${Icon} name="x" size=${14}/></button></div>
+    ${!open.has(j.key) && j.lines.some((l) => l.kind === 'md') && html`<div class="g-text g-answer"><${Markdown} text=${j.lines.filter((l) => l.kind === 'md').pop()!.text}/></div>`}
     ${open.has(j.key) && html`<div class="g-log scroll">${j.lines.map((l, i) => l.kind === 'md' ? html`<div key=${i} class="g-text"><${Markdown} text=${l.text}/></div>`
       : l.kind === 'tool' ? html`<details key=${i} class="g-call"><summary>${l.text} <small>${l.summary}</small></summary>${l.detail && html`<pre>${l.detail.slice(0, 20000)}</pre>`}</details>`
       : html`<p key=${i} class=${'g-sys ' + (l.cls || '')}>${l.text}</p>`)}</div>`}</section>`)}`;
@@ -272,7 +273,10 @@ function Jobs() {
 export function FlowsPanel() {
   const [composing, set] = useState(false), [stamp, again] = useState(0), v = view.value;
   useEffect(() => { void load(); }, []);
-  const tab = (k: 'saved' | 'triggers' | 'activity', label: string, badge = 0) => html`<button role="tab" aria-selected=${v === k} aria-pressed=${v === k} onClick=${() => { view.value = k; set(false); void load(); }}>${label}${badge > 0 && html`<span class="g-badge">${badge}</span>`}</button>`;
+  const tab = (k: 'saved' | 'triggers' | 'activity', label: string, badge = 0) => html`<button role="tab" aria-selected=${v === k} aria-pressed=${v === k} onClick=${() => {
+      // Activity opens on the side where something happened.
+      if (k === 'activity' && view.peek() !== k) { if (jobs.peek().length && !(data.value?.items || []).some((r: any) => !hidden.value.has(r.id))) sub.value = 'jobs'; else if (!jobs.peek().length) sub.value = 'runs'; }
+      view.value = k; set(false); void load(); }}>${label}${badge > 0 && html`<span class="g-badge">${badge}</span>`}</button>`;
   const active = jobs.value.filter((j) => !j.state).length || jobs.value.length;
   return html`<div class="g-panel"><div class="g-bar"><div class="seg" role="tablist">${tab('saved', 'Workflows')}${tab('triggers', 'Schedules')}${tab('activity', 'Activity', running.value)}</div><span class="grow"></span>
       ${v !== 'activity' && html`<button class="btn" aria-expanded=${composing} onClick=${() => set(!composing)}><${Icon} name="plus" size=${14}/> New</button>`}

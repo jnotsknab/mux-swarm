@@ -114,6 +114,7 @@ function grab(id: string) {
   });
 }
 addEventListener('mux:open-panel', (e: any) => openPanel(e.detail));
+addEventListener('mux:close-panel', (e: any) => closePanel(e.detail));
 
 /** Everything that can be opened: built-in panels and the extension panels of the current thread. */
 export function catalog(): Panel[] {

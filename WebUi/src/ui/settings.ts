@@ -214,6 +214,17 @@ export function Settings() {
   useEffect(() => { if (jump.value) { setAt(jump.value); setQ(''); jump.value = ''; } }, [jump.value]);
   useEffect(() => { if (box.current) box.current.scrollTop = 0; }, [at]);
   const file = useRef<any>(null);
+  // Esc leaves Settings, unless something is typed in a field or a menu or dialog is on top (they take it first).
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => {
+      const at = e.target as any;
+      if (e.key !== 'Escape' || e.defaultPrevented || (at?.matches?.('input, textarea') && at.value) || document.querySelector(':popover-open, dialog[open]')) return;
+      e.preventDefault(); e.stopPropagation();
+      dispatchEvent(new CustomEvent('mux:close-panel', { detail: 'settings' }));
+    };
+    addEventListener('keydown', esc, true);
+    return () => removeEventListener('keydown', esc, true);
+  }, []);
   return html`<div class="settings" data-mux="settings">
     <div class="set-head">
       <label class="set-search"><${Icon} name="search" size=${14}/><input type="search" aria-label="Search settings" placeholder="Search settings" value=${q}

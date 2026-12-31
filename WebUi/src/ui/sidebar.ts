@@ -106,7 +106,7 @@ async function fetchTitle(x: any) {
 }
 const togglePin = (name: string) => { pins.value = pins.peek().includes(name) ? pins.peek().filter((p) => p !== name) : [...pins.peek(), name]; };
 
-const SessionRow = register('sidebar.session', function StockSession({ x, group }: any) {
+const SessionRow = register('sidebar.session', function StockSession({ x, group, snippet }: any) {
   useEffect(() => { fetchTitle(x); }, [x.name, titles.value]);
   const on = viewing.value?.name === x.name, editing = renaming.value === 's:' + x.name, pinned = pins.value.includes(x.name), d = new Date(x.mtime), title = titleOf(x);
   const at = group === 'Today' || group === 'Yesterday' ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
@@ -116,7 +116,8 @@ const SessionRow = register('sidebar.session', function StockSession({ x, group 
     ${editing ? html`<${Rename} value=${title} label="Session name" done=${(v: string | null) => { renaming.value = null; if (v !== null) names.value = { ...names.peek(), [x.name]: v }; }}/>` : html`<span class="name" title=${title}>${title}</span>`}
     <time>${at}</time>
     <span class="acts"><button class=${pinned ? 'pinned' : ''} aria-label=${pinned ? 'Unpin' : 'Pin'} title=${pinned ? 'Unpin (P)' : 'Pin (P)'} onClick=${(e: any) => { e.stopPropagation(); togglePin(x.name); }}><${Icon} name="pin" size=${14}/></button>
-      <button aria-label="Actions" title="Actions" onClick=${(e: any) => openMenu(e, { saved: x.name })}>···</button></span></div>`;
+      <button aria-label="Actions" title="Actions" onClick=${(e: any) => openMenu(e, { saved: x.name })}>···</button></span>
+    ${snippet && html`<small class="snip">${snippet}</small>`}</div>`;
 });
 
 const Threads = register('sidebar.section:threads', function StockThreads() {
@@ -131,14 +132,24 @@ const Sessions = register('sidebar.section:sessions', function StockSessions() {
   // What is open above is not "previous": a conversation appears here once its thread moves on.
   mapVersion.value;
   const live = new Set(['', ...threads.value.map((t) => t.id)].map((id) => (session(id).info.value.session as string) || session(id).saved.value));
-  const hit = sessions.value.filter((x) => !live.has(x.name) && q.every((w) => (titleOf(x) + ' ' + x.name).toLowerCase().includes(w)));
+  // Titles answer at once; what was said is searched by serve, a moment after the typing stops.
+  const words = q.join(' '), [deep, setDeep] = useState<{ q: string; found: Record<string, string>; complete: boolean }>({ q: '', found: {}, complete: true });
+  useEffect(() => {
+    if (words.length < 2) return;
+    let live = true;
+    const t = setTimeout(() => api('/api/session-search?q=' + encodeURIComponent(words)).then((r) => { if (live) setDeep({ q: words, found: Object.fromEntries(r.items.map((i: any) => [i.name, i.snippet])), complete: r.complete }); }, () => {}), 250);
+    return () => { live = false; clearTimeout(t); };
+  }, [words]);
+  const text = deep.q === words && words.length >= 2 ? deep.found : {};
+  const hit = sessions.value.filter((x) => !live.has(x.name) && (x.name in text || q.every((w) => (titleOf(x) + ' ' + x.name).toLowerCase().includes(w))));
   const pinned = hit.filter((x) => pins.value.includes(x.name)), rest = hit.filter((x) => !pins.value.includes(x.name)), page = shown.value;
   const groups: [string, any[]][] = [];
   for (const x of rest.slice(0, page)) { const g = bucket(x.mtime); if (groups[groups.length - 1]?.[0] !== g) groups.push([g, []]); groups[groups.length - 1][1].push(x); }
   return html`<section class="prev" aria-label="Previous sessions"><h2>Previous sessions<small>${q.length ? `${hit.length} found` : hit.length}</small></h2>
     ${!hit.length && !q.length && html`<p class="empty">Nothing saved yet.</p>`}
-    ${pinned.length > 0 && html`<h3><${Icon} name="pin" size=${14}/> Pinned</h3>${pinned.map((x) => html`<${SessionRow} key=${x.name} x=${x} group="Pinned"/>`)}`}
-    ${groups.map(([g, list]) => html`<h3 key=${'h' + g}>${g}</h3>${list.map((x) => html`<${SessionRow} key=${x.name} x=${x} group=${g}/>`)}`)}
+    ${pinned.length > 0 && html`<h3><${Icon} name="pin" size=${14}/> Pinned</h3>${pinned.map((x) => html`<${SessionRow} key=${x.name} x=${x} group="Pinned" snippet=${text[x.name]}/>`)}`}
+    ${groups.map(([g, list]) => html`<h3 key=${'h' + g}>${g}</h3>${list.map((x) => html`<${SessionRow} key=${x.name} x=${x} group=${g} snippet=${text[x.name]}/>`)}`)}
+    ${q.length > 0 && deep.q === words && !deep.complete && html`<p class="empty">Older sessions were not all searched. Add a word to narrow it.</p>`}
     ${rest.length > page && html`<button class="btn quiet showmore" data-nav onClick=${() => { shown.value += 100; }}>Show ${Math.min(100, rest.length - page)} older</button>`}</section>`;
 });
 
