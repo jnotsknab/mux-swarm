@@ -164,6 +164,11 @@ internal sealed partial class TuiDriver
     /// <summary>Completions for the text after <c>/tiles </c> or <c>/apps </c>: the whole new text, and what it means.</summary>
     internal List<(string Text, string Detail)> TileCompletions(string line)
     {
+        lock (MuxConsole.ConsoleLock) return Complete(line);
+    }
+
+    private List<(string Text, string Detail)> Complete(string line)
+    {
         bool apps = line.StartsWith("/apps ", StringComparison.OrdinalIgnoreCase);
         string tail = line[(line.IndexOf(' ') + 1)..].TrimStart();
         int cut = tail.LastIndexOf(' ') + 1;

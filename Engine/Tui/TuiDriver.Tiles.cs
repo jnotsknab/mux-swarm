@@ -62,9 +62,12 @@ internal sealed partial class TuiDriver
     // A paste belongs to the file being edited, never to the prompt behind it.
     private bool PasteIntoTile(string text)
     {
-        if (!Editing) return false;
-        _edits[_editing!].Insert(text);
-        return true;
+        lock (MuxConsole.ConsoleLock)
+        {
+            if (!Editing) return false;
+            _edits[_editing!].Insert(text);
+            return true;
+        }
     }
 
     // Keys while a file is edited. False leaves the key to the prompt (the tile keeps the keyboard).
@@ -224,6 +227,14 @@ internal sealed partial class TuiDriver
     private void PollTiles()
     {
         if (_starting.Count > 0) AdoptStarted();   // also when no tile is left to wait for it
+        if (_tileSessionsNew is { } read)
+        {
+            // The chosen row stays on its session when a newer one appears above it.
+            string? chosen = _sessionSel < _tileSessions.Count ? _tileSessions[_sessionSel].Id : null;
+            _tilesChanged |= !read.SequenceEqual(_tileSessions) || !_tileSessionsRead;
+            (_tileSessions, _tileSessionsNew, _tileSessionsRead) = (read, null, true);
+            if (chosen is not null && read.FindIndex(x => x.Id == chosen) is >= 0 and var same) _sessionSel = same;
+        }
         if (_tilesChanged) { _tilesChanged = false; Repaint(); }
         if (!TilesActive || MouseClock() - _tileRefreshAt < 2000) return;
         _tileRefreshAt = MouseClock();
@@ -579,7 +590,7 @@ internal sealed partial class TuiDriver
             var lines = new List<string>();
             var threads = ServeThreads.List();
             foreach (var th in threads) lines.Add($" [{TuiComponents.Accent}]\u25cf[/] {Spectre.Console.Markup.Escape(th.Agent + "  " + th.Id)}  [{muted}]thread[/]");
-            if (_tileSessions.Count == 0) lines.Add($" [{muted}]no saved sessions[/]");
+            if (_tileSessions.Count == 0) lines.Add($" [{muted}]{(_tileSessionsRead ? "no saved sessions" : "reading the sessions \u2026")}[/]");
             _sessionSel = Math.Clamp(_sessionSel, 0, Math.Max(0, _tileSessions.Count - 1));
             int visible = Math.Max(1, height - lines.Count);
             int top = Math.Clamp(_sessionSel - visible + 1, 0, Math.Max(0, _tileSessions.Count - visible));
@@ -670,16 +681,25 @@ internal sealed partial class TuiDriver
         return rows;
     }
 
+    private bool _tileSessionsRead;
+    private volatile List<(string Id, string Label)>? _tileSessionsNew;   // read in the background; the idle tick takes it over
+    private int _tileSessionsLoading;
+
+    // Reading hundreds of saved sessions takes seconds, so never on the paint.
     private void LoadTileSessions()
     {
-        if (_tileSessionsAt != long.MinValue && MouseClock() - _tileSessionsAt < 5000) return;
+        if (_tileSessionsAt != long.MinValue && MouseClock() - _tileSessionsAt < 5000 || Interlocked.Exchange(ref _tileSessionsLoading, 1) != 0) return;
         _tileSessionsAt = MouseClock();
-        try
+        _ = Task.Run(() =>
         {
-            _tileSessions = CliCmdUtils.GetResumableSessions()
-                .Select(s => (s.Id, Label: Plain(s.Tag is { Length: > 0 } tag ? tag : s.Preview is { Length: > 0 } pv ? pv : s.Id))).ToList();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _tileSessions = new(); }
+            try
+            {
+                _tileSessionsNew = CliCmdUtils.GetResumableSessions()
+                    .Select(s => (s.Id, Label: Plain(s.Tag is { Length: > 0 } tag ? tag : s.Preview is { Length: > 0 } pv ? pv : s.Id))).ToList();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _tileSessionsNew = []; }
+            finally { Volatile.Write(ref _tileSessionsLoading, 0); }
+        });
     }
 
     // Text from a file or a saved session is shown as text: escape sequences and control characters are removed.
@@ -730,6 +750,12 @@ internal sealed partial class TuiDriver
     /// keys of the tile that has it. False when the key belongs to the prompt.
     /// </summary>
     internal bool HandleTileKey(ConsoleKeyInfo key)
+    {
+        // The prompt loop holds no lock, and the timer paints the same tiles.
+        lock (MuxConsole.ConsoleLock) return TileKey(key);
+    }
+
+    private bool TileKey(ConsoleKeyInfo key)
     {
         if (!_engineFrame) return false;
         foreach (var (action, command) in TileActions)

@@ -3113,7 +3113,7 @@ internal sealed partial class TuiDriver
     {
         if (ev.Kind != ConsoleInputPump.EventKind.Mouse) return;
         if (_mouse.Classify(ev.MouseButton, ev.MouseCol, ev.MouseRow, ev.MouseRelease) is { } mev)
-            _mouse.Dispatch(mev);
+            lock (MuxConsole.ConsoleLock) _mouse.Dispatch(mev);
     }
 
     // ---- main-frame mouse hit-testing (frame engine) -----------------------------------------

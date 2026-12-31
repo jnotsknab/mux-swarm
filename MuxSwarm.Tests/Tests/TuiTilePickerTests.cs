@@ -219,4 +219,21 @@ public class TuiTilePickerTests : IDisposable
         Assert.StartsWith("\u001b[38;2;255;0;0m", TuiMarkup.SliceCells(row, 1, 2));
         Assert.Equal("x  ", TuiMarkup.SliceCells("x\u001b[2J", 0, 3));
     }
+
+    [Fact]
+    public void ClosingEverything_InAnyOrder_GivesTheNormalScreenBack()
+    {
+        var r = new Random(5);
+        for (int round = 0; round < 6; round++)
+        {
+            _d.ForceRedraw();
+            var before = _screen.Snapshot();
+            foreach (var name in new[] { "vault", "kanban", "studio", "log", "sessions" }) Run(name);
+            Until(() => ExtensionPanels.All().Count == 3);
+            Run("float log"); Run("dock kanban bottom");
+            foreach (var name in new[] { "vault", "kanban", "studio", "log", "sessions" }.OrderBy(_ => r.Next())) Assert.Null(Run("close " + name));
+            Assert.False(_d.TilesActive);
+            Assert.Null(VtScreen.Difference(before, _screen, _screen.Height - 6));
+        }
+    }
 }

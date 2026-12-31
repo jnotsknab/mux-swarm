@@ -194,4 +194,39 @@ public sealed class TuiFileEditTests : IDisposable
         Assert.Equal("morning", runner.FindTrigger("MORNING")!.Id);
         Assert.Null(runner.FindTrigger("evening"));
     }
+
+    [Fact]
+    public void AFileAnotherProgramIsWriting_NeverEndsThePaint_AndIsReadLater()
+    {
+        var path = File_("busy.txt", "one\n");
+        var d = Driver();
+        Assert.Null(d.TileCommand(["edit", "busy.txt"]));
+        Screen(d);
+        using (var other = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.None))
+        {
+            other.Write("two\n"u8);
+            other.Flush();
+            Assert.Contains("still using it", Screen(d));
+            Assert.Contains("one", Screen(d));
+        }
+        Assert.Contains("two", Screen(d));
+    }
+
+    [Fact]
+    public async Task TypingWhileTheTimerPaints_IsSafe()
+    {
+        File_("race.txt", string.Join('\n', Enumerable.Range(0, 40)));
+        var d = Driver();
+        d.TileCommand(["edit", "race.txt"]);
+        Screen(d);
+        bool done = false;
+        var timer = Task.Run(() => { while (!Volatile.Read(ref done)) lock (MuxConsole.ConsoleLock) d.ComposeFrameRows(); });
+        for (int i = 0; i < 1500 && !timer.IsFaulted; i++)
+        {
+            Press(d, i % 3 == 0 ? ConsoleKey.Enter : ConsoleKey.Backspace, i % 3 == 0 ? '\r' : '\b');
+            Press(d, i % 2 == 0 ? ConsoleKey.UpArrow : ConsoleKey.End);
+        }
+        Volatile.Write(ref done, true);
+        await timer;
+    }
 }

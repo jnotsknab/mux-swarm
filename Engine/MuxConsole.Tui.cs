@@ -1059,7 +1059,13 @@ internal static void TuiForceRedraw() { if (ViaDriver) lock (ConsoleLock) { _dri
 
     /// <summary>Resize poll tick: detect a terminal size change and force a clean repaint. No-op
     /// outside the TUI. Called from the shared resize-poll timer.</summary>
-    internal static void TuiPollResize() { if (ViaDriver) lock (ConsoleLock) { _driver!.PollResize(); } }
+    internal static void TuiPollResize()
+    {
+        if (!ViaDriver) return;
+        // On a timer thread an exception would end the whole process; the next tick paints again.
+        try { lock (ConsoleLock) _driver!.PollResize(); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { LogOnly("error", "The screen could not be drawn: " + ex.Message); }
+    }
 
     /// <summary>True when the driver is active - used to route the thinking indicator.</summary>
     internal static bool TuiDriverActive => ViaDriver;
