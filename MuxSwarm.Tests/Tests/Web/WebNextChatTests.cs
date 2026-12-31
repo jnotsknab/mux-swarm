@@ -40,7 +40,8 @@ public sealed class WebNextChatTests(BrowserFixture browser) : IClassFixture<Bro
         var errors = new List<string>();
         page.PageError += (_, e) => errors.Add(e);
         var chat = new Chat(page, []);
-        await page.RouteWebSocketAsync(url => url.Contains("/ws"), socket =>
+        // The conversation's socket only: the page also opens one to see whether serve is there.
+        await page.RouteWebSocketAsync(url => url.Contains("replay=all"), socket =>
         {
             chat.Socket = socket;
             socket.OnMessage(frame => chat.Sent.Add(frame.Text ?? ""));
@@ -51,6 +52,10 @@ public sealed class WebNextChatTests(BrowserFixture browser) : IClassFixture<Bro
             Body = """{"mode":"agent","agent":"MuxAgent","model":"m","tokens":100,"tokenThreshold":1000,"tokenPct":10}""" }));
         await page.GotoAsync(serve.Url + "/?ui=next");
         await Expect(page.Locator("[data-mux=connection]")).ToHaveTextAsync("connected");
+        for (var i = 0; i < 100 && chat.Socket is null; i++) await page.WaitForTimeoutAsync(50);
+        await chat.Box.FillAsync("x");
+        await Expect(page.Locator(".composer .send")).ToBeEnabledAsync();
+        await chat.Box.FillAsync("");
         await body(chat);
         Assert.Empty(errors);
     }

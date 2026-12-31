@@ -256,7 +256,9 @@ function Transcript() {
     return () => { ro.disconnect(); b.removeEventListener('mux:hold', hold); b.removeEventListener('wheel', wheel); if (stick.current) scrolls.delete(session.id); else scrolls.set(session.id, last.current); };
   }, []);
   const scroll = () => {
-    const b = box.current, gap = b.scrollHeight - b.scrollTop - b.clientHeight;
+    const b = box.current;
+    if (!b) return; // a scroll event can arrive after the conversation was taken off the page
+    const gap = b.scrollHeight - b.scrollTop - b.clientHeight;
     if (b.scrollTop < last.current - 2 && gap > 2) stick.current = false; else if (gap < 48) stick.current = true;
     last.current = b.scrollTop;
     setAway(gap >= 48);

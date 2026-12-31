@@ -1,5 +1,6 @@
 /* Layers mirror Mux today: base for the shell, ext for extension CSS and themes. */
 @layer base, ext;
+@import url("pop.css"); /* the shared popover, menu and dialog */
 @property --f { syntax: "<length>"; inherits: false; initial-value: 0px; } @property --g { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @font-face { font-family: Newsreader; src: url(/fonts/newsreader-latin.woff2) format("woff2"); font-weight: 200 800; font-display: swap; }
 @font-face { font-family: Newsreader; src: url(/fonts/newsreader-italic-latin.woff2) format("woff2"); font-weight: 200 800; font-style: italic; font-display: swap; }
