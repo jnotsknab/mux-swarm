@@ -2,7 +2,7 @@
 // Tiles and floats belong to a workspace; docks (left, right, bottom) stay when the workspace changes.
 import { html, signal, useLayoutEffect, useRef, useState } from 'mux';
 import { Icon } from './icons.js';
-import { register, Part } from './parts.js';
+import { register, Part, Safe } from './parts.js';
 import { panels, type Panel } from './panels.js';
 import { SidebarPanel, collapsed, sidebarHooks } from './sidebar.js';
 import { DeclView } from './decl.js';
@@ -311,7 +311,7 @@ function StockShell() {
     ${chrome.map((c) => html`<${Frame} ...${c}/>`)}
     ${small && drawer.value && html`<div class="drawer-scrim" onClick=${() => { drawer.value = null; }}></div>`}
     ${order.current.map((id) => html`<section key=${id} class=${'pane' + (closing.value.has(id) ? ' leaving' : '') + (at[id]?.bare ? ' docked' : '') + (at[id]?.drawer ? ' drawer' : '')} data-panel=${id} data-mux="panel" tabindex="-1" aria-label=${titleOf(id).title}
-        style=${at[id] ? px(at[id]) + `z-index:${at[id].z};` + (at[id].bare ? `border-${at[id].side === 'right' ? 'left' : 'right'}:1px solid var(--edge);` : '') : 'display:none'}><${Body} id=${id} rail=${at[id]?.rail}/></section>`)}
+        style=${at[id] ? px(at[id]) + `z-index:${at[id].z};` + (at[id].bare ? `border-${at[id].side === 'right' ? 'left' : 'right'}:1px solid var(--edge);` : '') : 'display:none'}><${Safe} raw=${() => titleOf(id).title + ': this panel could not be drawn. Reload the page to try again.'}><${Body} id=${id} rail=${at[id]?.rail}/><//></section>`)}
     ${sashes.map((x) => html`<${Sash} key=${x.path.join('.') + ':' + x.i} s=${x}/>`)}
     ${dockSashes.map((x) => html`<${DockSash} key=${x.side} ...${x}/>`)}
     ${!small && w.floats.filter((f) => !w.max && at[f.panel]).map((f) => html`<div key=${'g' + f.panel} class="corner" style=${`left:${area.x + (f.x + f.w) * area.w - 16}px;top:${area.y + (f.y + f.h) * area.h - 16}px;z-index:${at[f.panel].z + 1}`}

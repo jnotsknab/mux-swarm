@@ -2,7 +2,7 @@
 import { html, signal, useEffect, useLayoutEffect, useRef, useState } from 'mux';
 import { Icon } from './icons.js';
 import { Markdown } from './md.js';
-import { register } from './parts.js';
+import { register, Safe } from './parts.js';
 import { Composer, submit, run } from './composer.js';
 import { opt, type Session, type Item, type SubRow } from '../session.js';
 import { Above } from './ext.js';
@@ -218,7 +218,9 @@ function View({ it, session, ctx }: { it: any; session?: Session; ctx?: { newest
   }
   return null;
 }
-const Row = ({ it, session, ctx }: any) => html`<div class=${'item' + (it.fresh ? ' fresh' : '')}><${View} it=${it} session=${session} ctx=${ctx}/></div>`;
+/** The words of an item, for the case that it cannot be drawn. */
+const words = (it: any) => () => String(it.text?.value ?? it.text ?? it.summary ?? it.ev?.prompt ?? it.tool ?? 'This part could not be drawn.');
+const Row = ({ it, session, ctx }: any) => html`<div class=${'item' + (it.fresh ? ' fresh' : '')}><${Safe} raw=${words(it)}><${View} it=${it} session=${session} ctx=${ctx}/><//></div>`;
 
 const STARTERS = [['What is in this workspace?', 'The agent reads the folder and tells you'],
   ['Write a small script, run it, and show me the output', 'Tool calls, a file, a result'], ['Summarize every file here in one table', 'Reading, then a formatted answer']];
@@ -241,7 +243,7 @@ function Past({ parts, asked }: { parts: any[]; asked: number }) {
     const fix = () => { box.scrollTop += h.el.getBoundingClientRect().top - h.y; if (++n < 6) requestAnimationFrame(fix); }; fix(); }, [shown]);
   const more = () => { const el = top.current.querySelector('.item'); held.current = { el, y: el.getBoundingClientRect().top }; setShown(shown + 200); };
   return html`<div ref=${top}>${from > 0 && html`<button type="button" class="btn quiet" onClick=${more}>Show ${Math.min(200, from)} earlier items</button>`}
-    ${arrange(parts.slice(from)).map((p: any) => html`<div class="item" key=${p.key}><${View} it=${p} ctx=${{ newest: 0, asked, ended: 0 }}/></div>`)}</div>`;
+    ${arrange(parts.slice(from)).map((p: any) => html`<div class="item" key=${p.key}><${Safe} raw=${words(p)}><${View} it=${p} ctx=${{ newest: 0, asked, ended: 0 }}/><//></div>`)}</div>`;
 }
 
 function Saved() {
