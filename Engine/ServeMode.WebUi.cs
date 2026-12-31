@@ -28,8 +28,8 @@ public static partial class ServeMode
             {
                 // Served from memory under the revision it was hashed with, so one page never mixes two builds.
                 var parts = (rest.Value ?? "").Split('/', 3);
-                build ??= LoadWebUi(root);
-                if (parts.Length == 3 && build is not null && parts[1] == build.Rev && build.Assets.TryGetValue(parts[2], out var bytes))
+                var current = build ??= LoadWebUi(root);   // one read: a page load may replace it meanwhile
+                if (parts.Length == 3 && current is not null && parts[1] == current.Rev && current.Assets.TryGetValue(parts[2], out var bytes))
                     await SendWebUi(context, 200, WebUiContentType(parts[2]), bytes, "public, max-age=31536000, immutable");
                 else
                     await SendWebUi(context, 404, "text/plain; charset=utf-8", "Not found"u8.ToArray(), "no-store");
@@ -88,7 +88,7 @@ public static partial class ServeMode
             files.Remove("index.html");
             return new WebUiBuild(rev, page, files);
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             return null;
         }
