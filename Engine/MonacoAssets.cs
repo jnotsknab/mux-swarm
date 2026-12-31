@@ -57,12 +57,14 @@ internal static class MonacoAssets
     /// <summary>
     /// Downloads the pinned monaco-editor npm tarball and extracts its minified
     /// <c>package/min/vs</c> tree into <paramref name="monacoDir"/>/vs. Extraction
-    /// is staged into a temp dir then atomically swapped so a partial download can
-    /// never leave a half-populated asset tree behind.
+    /// is staged next to the target (a directory cannot be moved across filesystems, and
+    /// the temp folder often is another one), then atomically swapped so a partial
+    /// download can never leave a half-populated asset tree behind.
     /// </summary>
-    private static async Task DownloadAndExtractAsync(string version, string monacoDir)
+    /// <param name="url">Test seam: where to download from (default: the npm registry).</param>
+    internal static async Task DownloadAndExtractAsync(string version, string monacoDir, string? url = null)
     {
-        var url = $"https://registry.npmjs.org/monaco-editor/-/monaco-editor-{version}.tgz";
+        url ??= $"https://registry.npmjs.org/monaco-editor/-/monaco-editor-{version}.tgz";
 
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("mux-swarm-monaco-fetch");
@@ -70,7 +72,7 @@ internal static class MonacoAssets
         await using var net = await http.GetStreamAsync(url);
         // Buffer to a temp file first so the gzip/tar reader gets a seekable, complete stream.
         var tmpTgz = Path.Combine(Path.GetTempPath(), $"monaco-{version}-{Guid.NewGuid():N}.tgz");
-        var stageDir = Path.Combine(Path.GetTempPath(), $"monaco-stage-{Guid.NewGuid():N}");
+        var stageDir = monacoDir + ".stage-" + Guid.NewGuid().ToString("N");
 
         try
         {

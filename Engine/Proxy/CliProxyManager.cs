@@ -112,19 +112,20 @@ internal static class CliProxyManager
 
     /// <summary>
     /// Downloads the artifact to a temp file, verifies its SHA256 against the pin, extracts into a staging
-    /// dir, locates the executable within (archive layout is not assumed), and atomically swaps the
+    /// dir next to the install dir (a directory cannot be moved across filesystems, and /tmp often is another
+    /// one), locates the executable within (archive layout is not assumed), and atomically swaps the
     /// provisioned files into <see cref="InstallDir"/>. A partial/failed download can never leave a
     /// half-populated install behind.
     /// </summary>
     private static Task DownloadVerifyExtractAsync(CliProxyAssets.Asset asset, CancellationToken ct)
         => DownloadVerifyExtractAsync(asset.Url, asset.Sha256, asset.IsZip, InstallDirFor(CliProxyAssets.Version), ct);
 
-    private static async Task DownloadVerifyExtractAsync(
+    internal static async Task DownloadVerifyExtractAsync(
         string url, string sha256, bool isZip, string installDir, CancellationToken ct)
     {
         string tmpArchive = Path.Combine(Path.GetTempPath(),
             $"cliproxy-{Guid.NewGuid():N}{(isZip ? ".zip" : ".tar.gz")}");
-        string stageDir = Path.Combine(Path.GetTempPath(), $"cliproxy-stage-{Guid.NewGuid():N}");
+        string stageDir = installDir + ".stage-" + Guid.NewGuid().ToString("N");
 
         try
         {
