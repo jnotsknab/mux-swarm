@@ -1,0 +1,79 @@
+{
+ "name": "model-studio",
+ "version": "1.0.0",
+ "description": "A twisted pot in 3D: sliders, source and an STL file for printing. The agent changes the same numbers.",
+ "process": {
+  "command": "python",
+  "args": [
+   "-u",
+   "main.py"
+  ]
+ },
+ "commands": [
+  {
+   "name": "pot",
+   "description": "Show the 3D studio's numbers and change its size"
+  }
+ ],
+ "tools": [
+  {
+   "name": "get",
+   "description": "Read the current model parameters and size in millimetres.",
+   "parameters": {
+    "type": "object",
+    "properties": {}
+   }
+  },
+  {
+   "name": "set",
+   "description": "Change model parameters (lengths in mm). Unnamed ones stay.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "width": {
+      "type": "number"
+     },
+     "depth": {
+      "type": "number"
+     },
+     "height": {
+      "type": "number"
+     },
+     "lobes": {
+      "type": "integer"
+     },
+     "ripple": {
+      "type": "number"
+     },
+     "twist": {
+      "type": "number"
+     },
+     "flare": {
+      "type": "number"
+     },
+     "wall": {
+      "type": "number"
+     },
+     "floor": {
+      "type": "number"
+     }
+    }
+   }
+  }
+ ],
+ "web": {
+  "api": 1,
+  "css": [
+   "view.css"
+  ],
+  "components": [
+   {
+    "id": "view",
+    "module": "view.js",
+    "slot": "panel",
+    "title": "3D studio",
+    "icon": "puzzle"
+   }
+  ]
+ }
+}

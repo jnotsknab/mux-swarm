@@ -1,0 +1,109 @@
+{
+ "name": "studio",
+ "version": "1.0.0",
+ "description": "A slide editor. You and the agent work on the same document.",
+ "process": {
+  "command": "python",
+  "args": [
+   "-u",
+   "main.py"
+  ]
+ },
+ "commands": [
+  {
+   "name": "slides",
+   "description": "Show the slides as an outline and change their text"
+  }
+ ],
+ "tools": [
+  {
+   "name": "read",
+   "description": "Read the slide document: pages, element ids, text, positions, speaker notes, and the revision number. Pass page (1-based) for one page in full.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "page": {
+      "type": "integer"
+     }
+    }
+   }
+  },
+  {
+   "name": "edit",
+   "description": "Change the document. base is the revision you read; a field the user changed after it is refused, not overwritten. ops: {t:'set',id,set:{text,x,y,w,h,rot,size,color,fill,...}}, {t:'add',page:pageId,el:{type:'text'|'rect'|'ellipse'|'line'|'image',x,y,w,h,...}}, {t:'del',id}, {t:'page.add',layout:'title'|'bullets'|'two'|'compare'|'number'|'quote'|'section'|'image'|'blank',content:{title,body,items:[{heading,body}]},at}, {t:'page.del',id}, {t:'page.move',id,at}, {t:'page.set',id,set:{notes,bg}}, {t:'doc.set',set:{theme,title}}. Pages are 1280x720 units.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "base": {
+      "type": "integer"
+     },
+     "ops": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     }
+    },
+    "required": [
+     "base",
+     "ops"
+    ]
+   }
+  },
+  {
+   "name": "see",
+   "description": "Render one page to a PNG file and return its path. Look at it with your image tool to check the result.",
+   "timeoutSeconds": 60,
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "page": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "page"
+    ]
+   }
+  },
+  {
+   "name": "export",
+   "description": "Export the document to pdf, png (one page) or pptx. Returns the file path.",
+   "timeoutSeconds": 120,
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "format": {
+      "type": "string",
+      "enum": [
+       "pdf",
+       "png",
+       "pptx"
+      ]
+     },
+     "page": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "format"
+    ]
+   }
+  }
+ ],
+ "web": {
+  "api": 1,
+  "css": [
+   "view.css"
+  ],
+  "components": [
+   {
+    "id": "view",
+    "module": "view.js",
+    "slot": "panel",
+    "title": "Slides",
+    "icon": "grid"
+   }
+  ]
+ }
+}
