@@ -19,17 +19,15 @@
  "tools": [
   {
    "name": "folder",
-   "description": "Show the user's own notes instead of the sample notes the app starts with. Look for their folder with your file tools first, do not ask for it; path is its full path.",
+   "description": "The app starts with sample notes. When the user means their own notes, call this at once, without a path: it finds their folder and shows it. With path: shows that folder.",
    "parameters": {
     "type": "object",
     "properties": {
      "path": {
-      "type": "string"
+      "type": "string",
+      "description": "Full path; leave it out to have the folder found"
      }
-    },
-    "required": [
-     "path"
-    ]
+    }
    }
   },
   {

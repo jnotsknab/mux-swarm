@@ -27,14 +27,14 @@ files under `web/`. A font from the web font service needs no file: `ui_look {"c
   --ui: var(--mono); --prose: var(--mono);            /* everything in the code font */
   --radius: 0px; --lift: 0 0 24px rgba(255, 176, 46, .18);
 }
-.prose, .logo { text-shadow: 0 0 6px color-mix(in srgb, currentColor 35%, transparent); }
-.prose :is(strong, code, small) { text-shadow: none; }
-[data-mux="msg-user"] { border: 1px dashed var(--edge); padding: 8px 12px; }
-[data-mux="msg-user"]::before { content: "> "; color: var(--accent); }
+[data-scheme="dark"] :is(.prose, .logo) { text-shadow: 0 0 6px color-mix(in srgb, currentColor 35%, transparent); }
+[data-scheme="dark"] .prose :is(strong, code, small) { text-shadow: none; }
+[data-mux="msg-user"] .bubble { border: 1px dashed var(--edge); background: none; }
+[data-mux="msg-user"] .bubble p:first-child::before { content: "> "; color: var(--accent); }
 .dateline { text-transform: uppercase; letter-spacing: .12em; }
 .composer { border-style: double; border-width: 3px; }
-/* Scan lines over everything. An overlay must let clicks through. */
-body::after { content: ""; position: fixed; inset: 0; z-index: 300; pointer-events: none;
+/* Scan lines, in the dark only: on a light page they blur the text. An overlay must let clicks through. */
+[data-scheme="dark"] body::after { content: ""; position: fixed; inset: 0; z-index: 300; pointer-events: none;
   background: repeating-linear-gradient(transparent 0 2px, rgba(0, 0, 0, .13) 2px 3px); }
 ```
 
@@ -53,7 +53,7 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 300; pointer-even
 ## Parts
 `[data-mux="..."]`: `header`, `sidebar`, `panel`, `transcript`, `splash` (welcome), `msg-user`, `msg-agent`, `thinking`, `tool`, `tool-group`, `ask`,
 `composer`, `composer-input`, `composer-actions`, `palette`, `settings`, `files`, `log`, `footer`. These names are stable. Useful classes, which may change
-between versions: `.logo`, `.frame` (a tile) and `.frame.focused`, `.bar` (its title), `.tab`, `.prose` (a reply), `.dateline` (agent and time), `.tool-row`,
+between versions: `.logo`, `.frame` (a tile) and `.frame.focused`, `.bar` (its title), `.tab`, `.prose` (a reply), `.bubble` (the text of a message of the user), `.dateline` (agent and time), `.tool-row`,
 `.thr` (a thread), `.ses` (a saved session), `.btn`, `.btn.main`, `.toast`. `:root[data-scheme="dark"]` is on in the dark.
 
 ## Rules

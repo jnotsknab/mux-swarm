@@ -2022,7 +2022,7 @@ with the bundled `mini-apps` skill (part `references/themes.md`, with a complete
 ```css
 /* web/paper.css: no @layer and no !important needed */
 :root { --prose: "Literata", Georgia, serif; --radius: 10px; }
-[data-mux="msg-user"] { background: var(--tint); border-radius: 14px; padding: 8px 14px; }
+[data-mux="msg-user"] .bubble { background: var(--tint); border-radius: 14px; }
 ```
 
 - `vars` take every token below by its own name. What is left out is derived: `--card`, `--input`, `--edge`, `--tint`, `--on-accent`; a `--muted`

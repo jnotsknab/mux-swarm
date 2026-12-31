@@ -128,7 +128,7 @@ async function change(want: any, from: string): Promise<{ ok: boolean; message: 
   if (textContrast() < 2) { back(); return { ok: false, message: 'nothing was changed: text and background would be almost the same colour' }; }
   if (set.scheme && fixedScheme.peek()) said.push(`this theme has one palette, so scheme changes nothing now`);
   const hard = faint(homemade());
-  if (hard.length) said.push(`hard to read (contrast, 4.5 is the aim): ${hard.join(', ')}. Correct it`);
+  if (hard.length) said.push(`hard to read (contrast, 4.5 is the aim): ${hard.join(', ')}. Correct it`); else if (homemade()) said.push('contrast checked: the text can be read');
   notice('The agent changed the look.', 'Undo', () => { undoAgent(); });
   return { ok: true, message: ['changed ' + Object.keys(set).join(', '), ...said].join('. '), look: current(false) };
 }

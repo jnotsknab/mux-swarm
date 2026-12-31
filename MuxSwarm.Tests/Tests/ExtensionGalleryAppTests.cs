@@ -107,6 +107,12 @@ public sealed class ExtensionGalleryAppTests : IDisposable
         Assert.Contains("sample notes", await Tool("list", new { }));
         Assert.StartsWith("Not changed", await Tool("folder", new { path = other }));
         Assert.StartsWith("Not changed", await Tool("folder", new { path = Path.Combine(mine, "..", "..", "private") }));
+        Assert.Contains(mine, await Tool("folder", new { }));                       // found without a path
+        var second = Directory.CreateDirectory(Path.Combine(_root, "box", "work", "journal")).FullName;
+        File.WriteAllText(Path.Combine(second, "monday.md"), "# Monday");
+        var several = await Tool("folder", new { });
+        Assert.StartsWith("Not changed", several);
+        Assert.Contains(second, several);
         Assert.Contains("1 notes", await Tool("folder", new { path = mine }));
         var list = await Tool("list", new { });
         Assert.Contains("trip.md", list);

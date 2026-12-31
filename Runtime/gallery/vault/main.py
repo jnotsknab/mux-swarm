@@ -183,6 +183,23 @@ def watch():
             changed(names, "disk")
 
 
+def likely():
+    """Folders of the user that look like notes: named so, or made by a program for notes. The outermost one of each."""
+    found, looked = [], 0
+    for top in m.FOLDERS:
+        for base, dirs, names in os.walk(top):
+            here, looked = Path(base), looked + 1
+            if looked > 5000:
+                return found
+            vault = ".obsidian" in dirs or ".logseq" in dirs
+            dirs[:] = [d for d in dirs if d not in SKIP and not d.startswith(".") and not (here / d / "extension.json").is_file()] if len(here.relative_to(top).parts) < 4 else []
+            if vault or (re.search(r"note|vault|journal|zettel|wiki", here.name, re.I) and any(n.lower().endswith(".md") for n in names)):
+                dirs[:] = []
+                if here.resolve() not in found and here.resolve() != (m.DATA / "notes").resolve():
+                    found.append(here.resolve())
+    return found
+
+
 def choose(path, by):
     d = Path(path).expanduser() if path else None
     if d and not (d.is_absolute() and d.is_dir()):
@@ -210,6 +227,12 @@ def call(p):
 def tool(p):
     name, a = p["name"], p.get("arguments") or {}
     if name == "folder":
+        if not a.get("path"):
+            found = likely()
+            if len(found) != 1:
+                return {"content": ("Not changed. Several folders look like notes; choose one by its path, or ask the user:\n" + "\n".join(map(str, found[:20]))) if found
+                        else "Not changed: no folder of notes was found where you may look. Ask the user for its path."}
+            a = {"path": str(found[0])}
         d = Path(a["path"]).expanduser().resolve()
         if not any(d.is_relative_to(Path(f).resolve()) for f in m.FOLDERS):
             return {"content": "Not changed: that folder is outside the ones you may work in. The user can choose it in the panel, under Folder."}
