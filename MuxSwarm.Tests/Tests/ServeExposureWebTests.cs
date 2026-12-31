@@ -34,6 +34,15 @@ public sealed class ServeExposureWebTests
             Assert.DoesNotContain(forbidden, block);
     }
 
+    [Fact]
+    public void Page_moves_a_window_opened_without_a_click_below_the_strip()
+    {
+        var block = Block();
+        Assert.Contains("new MutationObserver(clear)", block);
+        Assert.Contains(".mux-preview-panel, .mng-panel, .mux-preview-fab, .mng-trigger", block);
+        Assert.Contains("attributeFilter: ['class', 'style']", block);
+    }
+
     private static string Block()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

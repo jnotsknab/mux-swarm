@@ -2457,6 +2457,11 @@ confirmation, and it still starts.
 IPv4-mapped loopback): `0.0.0.0`, `::`, `*`, `+`, a LAN or tailnet address, or a host name (which listens on all
 interfaces). `--bind` counts the same as `serveAddress`.
 
+The warning is decided from the addresses the server really listens on once started. Kestrel endpoint settings
+(`Kestrel:Endpoints` in an `appsettings.json` in the folder Mux is started from, or `Kestrel__Endpoints__*`
+environment variables) replace both `serveAddress` and `--bind`, port included; if the warning names an address you
+did not configure, remove that setting.
+
 **Fix (either one, then restart):**
 
 ```json

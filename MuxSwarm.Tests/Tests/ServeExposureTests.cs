@@ -1,4 +1,4 @@
-using MuxSwarm.Engine;
+﻿using MuxSwarm.Engine;
 
 namespace MuxSwarm.Tests;
 
@@ -13,6 +13,9 @@ public sealed class ServeExposureTests : IDisposable
     private readonly TextWriter _prevError = Console.Error;
     private readonly StringWriter _out = new();
     private readonly StringWriter _err = new();
+    private readonly TextReader? _prevInput = MuxConsole.InputOverride;
+    private readonly Func<string?> _prevSurface = Engine.Extensions.ExtensionPanels.Surface;
+    private readonly Func<Microsoft.AspNetCore.Builder.WebApplication, ICollection<string>> _prevBound = ServeMode.BoundAddresses;
 
     public ServeExposureTests()
     {
@@ -31,51 +34,130 @@ public sealed class ServeExposureTests : IDisposable
         MuxConsole.StdioMode = _prevStdio;
         App.ServeBindOverride = _prevBind;
         App.Config = _prevConfig;
-        ServeMode.SetBoundAddressForTests(null);
+        MuxConsole.InputOverride = _prevInput;
+        Engine.Extensions.ExtensionPanels.Surface = _prevSurface;
+        ServeMode.BoundAddresses = _prevBound;
+        ServeMode.RecordBoundAddresses([]);
         ServeMode.SetAuthForTests(null);
     }
 
+    /// <summary>Record the URL Kestrel reports for a bind, without starting it.</summary>
+    private static void Bind(string host) => ServeMode.RecordBoundAddresses([$"http://{host}:7000"]);
+
     [Theory]
-    [InlineData("127.0.0.1", true)]
-    [InlineData("127.0.0.53", true)]
-    [InlineData("127.255.255.254", true)]
-    [InlineData("localhost", true)]
-    [InlineData("LocalHost", true)]
-    [InlineData("::1", true)]
-    [InlineData("[::1]", true)]
-    [InlineData("0:0:0:0:0:0:0:1", true)]
-    [InlineData("::ffff:127.0.0.1", true)]
-    [InlineData("[::ffff:127.0.0.1]", true)]
-    [InlineData("localhost;http://127.0.0.1", true)]
-    [InlineData("0.0.0.0", false)]
-    [InlineData("::", false)]
-    [InlineData("[::]", false)]
-    [InlineData("*", false)]
-    [InlineData("+", false)]
-    [InlineData("192.168.1.20", false)]
-    [InlineData("10.0.0.5", false)]
-    [InlineData("100.64.1.2", false)]
-    [InlineData("::ffff:192.168.1.20", false)]
-    [InlineData("fe80::1", false)]
-    [InlineData("2001:db8::7", false)]
-    [InlineData("devbox", false)]                      // a host name binds every interface
-    [InlineData("localhost.example.com", false)]
-    [InlineData("127.0.0.1.example.com", false)]
-    [InlineData("127.0.0.1;http://0.0.0.0", false)]    // UseUrls takes a list
-    [InlineData("127.0.0.1:8080", false)]              // Kestrel reads this as a host name
-    [InlineData(" 127.0.0.1", false)]
-    [InlineData("", false)]
-    public void Only_loopback_and_localhost_are_local(string address, bool local)
+    [InlineData("http://127.0.0.1:7000", true)]
+    [InlineData("http://127.0.0.53:7000", true)]
+    [InlineData("http://127.255.255.254:7000", true)]
+    [InlineData("http://localhost:7000", true)]
+    [InlineData("http://LocalHost:7000", true)]
+    [InlineData("http://[::1]:7000", true)]
+    [InlineData("https://127.0.0.1:7000", true)]
+    [InlineData("http://[::ffff:127.0.0.1]:7000", true)]
+    [InlineData("http://0.0.0.0:7000", false)]
+    [InlineData("http://[::]:7000", false)]             // also what *, + and host names bind as
+    [InlineData("http://192.168.1.20:7000", false)]
+    [InlineData("https://10.0.0.5:7000", false)]
+    [InlineData("http://100.64.1.2:7000", false)]
+    [InlineData("http://[::ffff:192.168.1.20]:7000", false)]
+    [InlineData("http://[fe80::1]:7000", false)]
+    [InlineData("http://[2001:db8::7]:7000", false)]
+    [InlineData("http://localhost.example.com:7000", false)]
+    [InlineData("http://127.0.0.1.example.com:7000", false)]
+    public void Only_loopback_and_localhost_are_local(string url, bool local)
     {
-        Assert.Equal(local, ServeMode.IsLoopbackBind(address));
-        ServeMode.SetBoundAddressForTests(address);
+        Assert.Equal(local, ServeMode.IsLoopbackUrl(url));
+        ServeMode.RecordBoundAddresses([url]);
         Assert.Equal(!local, ServeMode.Exposed);
+    }
+
+    [Fact]
+    public void A_unix_socket_is_local()
+    {
+        // Kestrel accepts this form only where unix socket paths are rooted with '/'.
+        if (!OperatingSystem.IsWindows()) Assert.True(ServeMode.IsLoopbackUrl("http://unix:/tmp/mux.sock"));
+    }
+
+    [Fact]
+    public void One_open_address_among_local_ones_is_exposed()
+    {
+        ServeMode.RecordBoundAddresses(["http://127.0.0.1:7000", "http://0.0.0.0:7400"]);
+        Assert.True(ServeMode.Exposed);
+        ServeMode.WarnIfExposed();
+        Assert.Contains("It listens on 0.0.0.0 port 7400,", _err.ToString());
+    }
+
+    // StartAsync binds loopback here; what the started server reports is injected, so nothing opens to the network.
+    [Fact]
+    public async Task Start_warns_about_the_address_the_server_bound()
+    {
+        ConfigureServe();
+        ServeMode.BoundAddresses = _ => ["http://0.0.0.0:7400"];
+        try
+        {
+            await ServeMode.StartAsync(0);
+            Assert.True(ServeMode.Exposed);
+            Assert.Contains("It listens on 0.0.0.0 port 7400,", _err.ToString());
+        }
+        finally { await ServeMode.StopForTestsAsync(); }
+    }
+
+    [Fact]
+    public async Task Start_reads_the_endpoint_a_Kestrel_setting_bound_instead()
+    {
+        const string key = "Kestrel__Endpoints__test__Url";
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        ConfigureServe();
+        ICollection<string> bound = [];
+        var read = ServeMode.BoundAddresses;
+        ServeMode.BoundAddresses = app => bound = read(app);
+        Environment.SetEnvironmentVariable(key, $"http://127.0.0.1:{port}");
+        try
+        {
+            await ServeMode.StartAsync(0);
+            Assert.Equal($"http://127.0.0.1:{port}", Assert.Single(bound));
+            Assert.False(ServeMode.Exposed);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(key, null);
+            await ServeMode.StopForTestsAsync();
+        }
+    }
+
+    [Fact]
+    public async Task A_failed_bind_gives_no_warning_and_no_address()
+    {
+        ConfigureServe();
+        ServeMode.BoundAddresses = _ => ["http://0.0.0.0:7400"];
+        var taken = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        taken.Start();
+        try
+        {
+            await ServeMode.StartAsync(((System.Net.IPEndPoint)taken.LocalEndpoint).Port);
+            Assert.False(ServeMode.Exposed);
+            Assert.DoesNotContain("Web UI available", _out.ToString());
+            Assert.DoesNotContain("WITHOUT A LOGIN", _err.ToString());
+        }
+        finally
+        {
+            taken.Stop();
+            await ServeMode.StopForTestsAsync();
+        }
+    }
+
+    private static void ConfigureServe()
+    {
+        App.Config.ServeAddress = "127.0.0.1";
+        App.Config.Serve.Editor.AutoFetch = false;
     }
 
     [Fact]
     public void Auth_on_means_not_exposed()
     {
-        ServeMode.SetBoundAddressForTests("0.0.0.0");
+        Bind("0.0.0.0");
         ServeMode.SetAuthForTests("secret");
         Assert.False(ServeMode.Exposed);
         ServeMode.SetAuthForTests(null);
@@ -87,9 +169,9 @@ public sealed class ServeExposureTests : IDisposable
     [InlineData("0.0.0.0", "secret")]
     public void No_output_when_not_exposed(string address, string? token)
     {
-        ServeMode.SetBoundAddressForTests(address);
+        Bind(address);
         ServeMode.SetAuthForTests(token);
-        ServeMode.WarnIfExposed(address, 7000);
+        ServeMode.WarnIfExposed();
         Assert.Equal("", _out.ToString() + _err);
     }
 
@@ -97,8 +179,8 @@ public sealed class ServeExposureTests : IDisposable
     public void Banner_goes_to_stderr_and_stdout_stays_ndjson()
     {
         App.Config.Console.SuppressActionWarnings = true;   // does not silence this one
-        ServeMode.SetBoundAddressForTests("0.0.0.0");
-        ServeMode.WarnIfExposed("0.0.0.0", 7000);
+        Bind("0.0.0.0");
+        ServeMode.WarnIfExposed();
 
         var banner = _err.ToString();
         Assert.Contains("OPEN TO THE NETWORK WITHOUT A LOGIN", banner);
@@ -121,5 +203,9 @@ public sealed class ServeExposureTests : IDisposable
         Assert.Contains("serve.auth is enabled but its token is empty", flag);
         Assert.Contains("--bind 127.0.0.1 (--bind overrides serveAddress)", flag);
         Assert.DoesNotContain("\"serveAddress\":", flag);
+
+        var kestrel = ServeMode.ExposureWarning("[::]", 6000, false, fromBindFlag: true, fromKestrelConfig: true);
+        Assert.Contains("remove the Kestrel endpoint setting that overrides serveAddress", kestrel);
+        Assert.DoesNotContain("--bind 127.0.0.1", kestrel);
     }
 }

@@ -17380,14 +17380,14 @@ body.mux-xp-docked .input-area { --composer-right-inset: var(--mux-xp-dock); }
 </style>
 <script>
 (function(){
-  var root = document.documentElement, bar = null;
+  var root = document.documentElement, bar = null, watch = null;
   function fit(){ if (bar) root.style.setProperty('--mux-exposed-h', bar.offsetHeight + 'px'); }
   // Floating windows and buttons keep a saved position: one dragged or restored under the strip is moved below it.
   function clear(){
     if (!bar) return;
     document.querySelectorAll('.mux-preview-panel.open, .mng-panel.open, .mux-preview-fab, .mng-trigger').forEach(function(el){
       var r = el.getBoundingClientRect(), h = bar.offsetHeight;
-      if (r.height && r.top < h) el.style.top = h + 'px';
+      if (r.height && r.top < h && el.style.top !== h + 'px') el.style.top = h + 'px';
     });
   }
   ['pointerup', 'click', 'resize'].forEach(function(t){ window.addEventListener(t, function(){ setTimeout(clear, 0); }, true); });
@@ -17399,6 +17399,11 @@ body.mux-xp-docked .input-area { --composer-right-inset: var(--mux-xp-dock); }
     bar.textContent = 'NO LOGIN: anyone who can reach this page can run commands on this computer. Fix: turn on serve.auth or bind to 127.0.0.1.';
     document.body.prepend(bar);
     fit(); root.classList.add('mux-exposed-on'); clear();
+    // A window opened from its saved position without a click (code, a shortcut) is moved too.
+    watch = watch || new MutationObserver(clear);
+    document.querySelectorAll('.mux-preview-panel, .mng-panel, .mux-preview-fab, .mng-trigger').forEach(function(el){
+      watch.observe(el, { attributes: true, attributeFilter: ['class', 'style'] });
+    });
     if (window.ResizeObserver) new ResizeObserver(fit).observe(bar);
   }
   // A failed request keeps the current state; the re-check covers a server restarted under an open page.
