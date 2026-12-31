@@ -50,6 +50,8 @@ public sealed class WebNextChatTests(BrowserFixture browser) : IClassFixture<Bro
         });
         await page.RouteAsync("**/api/status*", route => route.FulfillAsync(new() { ContentType = "application/json",
             Body = """{"mode":"agent","agent":"MuxAgent","model":"m","tokens":100,"tokenThreshold":1000,"tokenPct":10}""" }));
+        await page.RouteAsync("**/api/commands*", route => route.FulfillAsync(new() { ContentType = "application/json",
+            Body = """{"items":[{"cmd":"/compact","desc":"Compact","scope":"session","inSessionSafe":true}]}""" }));
         await page.GotoAsync(serve.Url + "/?ui=next");
         await Expect(page.Locator("[data-mux=connection]")).ToHaveTextAsync("connected");
         for (var i = 0; i < 100 && chat.Socket is null; i++) await page.WaitForTimeoutAsync(50);
@@ -96,7 +98,9 @@ public sealed class WebNextChatTests(BrowserFixture browser) : IClassFixture<Bro
         await c.Page.Keyboard.PressAsync("Escape");
         await Expect(c.Page.Locator(".pop:popover-open")).ToHaveCountAsync(0);
         await c.Box.FillAsync("/");
+        await Expect(c.Page.Locator(".suggest [role=option]")).ToHaveCountAsync(1);
         await c.Box.PressAsync("Escape");
+        await Expect(c.Page.Locator(".suggest")).ToHaveCountAsync(0);
         Assert.Empty(c.Sent);
         await c.Box.FillAsync("go left");
         await c.Box.PressAsync("Enter");
