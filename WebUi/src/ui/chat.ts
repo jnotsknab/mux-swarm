@@ -10,7 +10,7 @@ import { Clamp, CopyButton, anchor, folds, over, previewLines } from './fold.js'
 import { Group, Single, ToolCard, secs } from './tools.js';
 import { cur, send, resume, threads, maxThreads, sessions, health } from '../app.js';
 import { setPref } from '../prefs.js';
-import { Sent, pathText } from './files/chips.js';
+import { Thumbs, Sent, pathText } from './files/chips.js';
 
 /** The saved session being read (from the sidebar), or null. */
 export const viewing = signal<{ name: string; title: string; parts: any[] | null } | null>(null);
@@ -95,6 +95,7 @@ const AgentMessage = register('message.agent', function StockAgent({ it, session
   const body = html`<${Markdown} text=${text} chips=${done && opt('fileChips', true)}/>`;
   return html`<div class=${'agent' + (done ? '' : ' streaming') + (it.undone ? ' undone' : '')} data-mux="msg-agent">
     <${Clamp} lines=${previewLines()} fold=${!!fold} off=${!(done && folds() && over(text.length))} more=${`Show the whole reply (${text.split('\n').length} lines)`}>${body}<//>
+    ${done && opt('fileChips', true) && html`<${Thumbs} text=${text}/>`}
     ${done && text && html`<div class=${'meta' + (newest ? ' on' : '')}><span class="acts"><${CopyButton} text=${text} label="Copy reply" what="Reply copied."/>
       ${newest && inSession(session) && !session!.working.value && html`<button type="button" class="act" title="Retry: send your last message again" aria-label="Retry" onClick=${() => run(session!, '/retry')}><${Icon} name="refresh" size=${14}/></button>
         <button type="button" class="act" title="Undo this exchange" aria-label="Undo" onClick=${() => run(session!, '/undo')}><${Icon} name="undo" size=${14}/></button>`}</span></div>`}</div>`;

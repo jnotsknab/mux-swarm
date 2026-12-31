@@ -638,9 +638,8 @@ span.g-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-
 .composer .mbar { gap: 4px; }
 .files-strip img { width: 26px; height: 26px; object-fit: cover; border-radius: 2px; }
 .composer-body { display: block; }
-.composer-body textarea { padding-right: 30px !important; }
-.fold-box { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 24px; height: 20px; color: var(--muted); border-radius: var(--radius); opacity: .55; }
-.fold-box:hover, .fold-box:focus-visible { opacity: 1; background: var(--tint); }
+.fold-box { position: absolute; top: -11px; right: 14px; display: grid; place-items: center; width: 34px; height: 18px; color: var(--muted); background: var(--input); border: 1px solid var(--edge); border-radius: var(--radius); }
+.fold-box:hover, .fold-box:focus-visible { opacity: 1; color: var(--text); border-color: var(--accent); }
 .composer.small { padding: 0; display: flex; align-items: center; gap: 6px; } .composer.small .composer-body, .composer.small .files-strip, .composer.small .suggest { display: none; }
 .cbar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px; color: var(--muted); } .cbar .icon { transform: rotate(-90deg); } .cbar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer.small .btn.stop { margin-right: 4px; }
