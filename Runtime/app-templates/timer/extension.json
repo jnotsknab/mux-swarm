@@ -1,0 +1,17 @@
+{
+  "name": "__NAME__",
+  "version": "0.1.0",
+  "description": "A focus timer that keeps counting through reloads.",
+  "web": {
+    "api": 1,
+    "components": [
+      {
+        "id": "view",
+        "module": "view.js",
+        "slot": "panel",
+        "title": "__TITLE__",
+        "icon": "play"
+      }
+    ]
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "__NAME__",
+  "version": "0.1.0",
+  "description": "A shared checklist: one process, a browser view and a terminal view.",
+  "process": {
+    "command": "python",
+    "args": [
+      "-u",
+      "main.py"
+    ]
+  },
+  "web": {
+    "api": 1,
+    "components": [
+      {
+        "id": "view",
+        "module": "view.js",
+        "slot": "panel",
+        "title": "__TITLE__",
+        "icon": "check"
+      }
+    ]
+  }
+}

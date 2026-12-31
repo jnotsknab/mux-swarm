@@ -2097,6 +2097,38 @@ msg-user | msg-agent | prose | tool | event | thinking | composer | composer-inp
 splash | splash-title | splash-tip | splash-cta | sidebar | titlebar-slot"`. The root element carries
 `data-mux-theme="<id>"`, `data-mux-scheme="light|dark"` and, inside a desktop shell, `data-mux-host`.
 
+### Web UI components and mini apps
+
+The `web` block also takes `api` (must be `1`) and `components`: ES modules the web UI loads into a slot. A component runs with the
+page's full authority, so it loads only for an extension in `extensions.trusted` or an opened mini app.
+
+```jsonc
+"web": { "api": 1, "components": [ {
+  "id": "queue",            // a-z, 0-9, '-'
+  "module": "queue.js",     // .js / .mjs under the assets folder; export default { component }
+  "slot": "panel",          // panel | header.actions | composer.actions | composer.above | tool.card
+  "title": "Jobs", "icon": "list",
+  "match": ["edit_file"],    // tool.card only; a trailing * is a prefix
+  "replaces": "composer"     // optional: replace or wrap a built-in part
+} ] }
+```
+
+- Files are served at `/ext/<name>/@<rev>/<path>` (web app file types, fonts, images, audio, video, 3D and data files; range requests).
+  `rev` is random, changes with the files, and is listed by `GET /api/ext` behind `serve.auth`.
+- Live reload: a change under the assets folder gives a new `rev` and a `ui_apps_changed` event on `/ws`; a change outside it also
+  restarts the process. A broken edit keeps the last good version. Errors go to `errors.log` in the extension folder.
+- Page to process: `POST /api/ext/<name>/call` `{ method, params }`, or WebSocket `/api/ext/<name>/ws` for high rates and binary
+  frames (`[uint32 LE header length][header JSON][bytes]`, max 8 MB). The process receives `app/call`.
+- Process to pages: request or notification `app/emit` `{ event, data?, base64? }`; pages receive `ext_event`.
+- Layout: process requests `layout/get` and `layout/apply` `{ ops }` (also `POST /api/layout` and the `ui_layout` tool). Ops: `open`,
+  `close`, `focus`, `float`, `max`, `move`, `swap`, `resize`, `dock`, `toggleDock`, `dockSize`, `workspace`, `send`, `arrange`, `apply`.
+
+**Mini apps** are extensions in `<sandbox>/apps/<name>/`. A folder on disk does nothing until it is opened (`app_open` tool, or
+`POST /api/apps/<name>/open`). No approval is asked unless a sandbox backend or an intercepting extension is configured; then the user
+turns each new app on in the web UI. `POST /api/apps` creates one from a template (`blank`, `checklist`, `timer`), `.../keep` moves it
+to `Extensions/` and trusts it, `DELETE /api/apps/<name>` moves it to `apps/.trash`. Agents get `app_open` and `ui_layout` by listing
+`Apps` in `mcpServers`; the bundled `mini-apps` skill is their guide.
+
 ### Extension processes
 
 An extension can run a long-lived process in any language. Processes run with your user
@@ -2202,6 +2234,9 @@ or a JSON-RPC `error`). Requests are answered while a command, tool or event is 
 | `ui/close` | `{ id }` | `{ closed }`: closes panel `id` |
 | `prompt/submit` | `{ text }` | `{ queued: true }`: sent to the agent as the next user turn |
 | `command/run` | `{ line }` | `{ queued: true }`: runs a slash command as if typed |
+| `app/emit` | `{ event, data?, base64? }` | `{}`: pushes an event to every open web page (also valid as a notification) |
+| `layout/get` | none | `{ layout, panels }`: what the web UI last saved |
+| `layout/apply` | `{ ops }` | `{}`: opens, moves or arranges web UI panels |
 | `status/set` | `{ key, text? }` | `{ changed }`: keyed status text in the footer (chip `<name>.<key>`; empty text removes it). Same as the `footer/set` notification, with an answer |
 
 - `surface` is `tui`, `classic`, `web` (`--serve`), `stdio` or `acp`. `mode` is the running mode
