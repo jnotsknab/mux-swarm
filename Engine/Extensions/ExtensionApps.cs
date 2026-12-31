@@ -21,6 +21,10 @@ internal static partial class ExtensionHub
     // Kept outside the sandbox, so writing files alone never turns an app on.
     private static string StatePath => StateOverride ?? Path.Combine(ExtensionRegistry.DefaultDirectory, "apps.state.json");
 
+    /// <summary>Where an app or an extension with a web view keeps its files. Outside its own folder: saving never reloads
+    /// it, and the files are still there after Keep, Delete or an update.</summary>
+    internal static string DataDirectory(string name) => Path.Combine(KeepOverride ?? ExtensionRegistry.DefaultDirectory, ".data", name);
+
     private static readonly string TemplatesDirectory = Path.Combine(PlatformContext.BaseDirectory, "Runtime", "app-templates");
 
     private static StringComparison PathComparison => PlatformContext.IsWindows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;

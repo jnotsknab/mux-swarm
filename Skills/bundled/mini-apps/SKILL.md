@@ -40,7 +40,8 @@ export default { component: View };
 - `mux` exports: html, Fragment, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useReducer, signal, computed, effect,
   useSignal, useComputed, useStored(host, key, initial), useEvent(host, type, fn), Icon, Markdown.
 - `html` is htm syntax: `<${Child} prop=${x}/>`, `onClick=${fn}`, `class=`, lists with `key=${id}`. Values are inserted as text, so they are safe.
-- `host`: `state.get/set`, `toast(text)`, `call(method, params)` (to main.py), `send(line)` (as if typed in the chat), `open(panel)`,
+- `host`: `state.get/set` (browser storage, about 5 MB for the whole page; `set` returns false when it did not fit), `toast(text)`,
+  `call(method, params, { timeoutMs })` (to main.py, 30 s unless you say more), `connect(fn)` (pictures and high rates), `dataUrl(path)`, `send(line)` (as if typed in the chat), `open(panel)`,
   `compose(text)`, `layout.read()` / `layout.apply(ops)`.
 - Slots: `panel`, `tool.card` (with `"match": ["tool_name"]`; props tool, args, result, Stock), `composer.actions`, `composer.above`, `header.actions`.
 - Icons: chat layout puzzle code gauge book list plus x check max float search sun send stop chevron file edit play pause terminal refresh trash
@@ -63,4 +64,9 @@ JSON-RPC lines on stdin and stdout, flush after every line. Requests with an `id
 - For a terminal view, send `ui/open` `{id:"view", title, view}` after `initialize`, then `ui/update` `{id, view}`. Elements: box (dir row|col,
   gap, children), text (text, color, bold), button (key, label, hotkey), input (key, placeholder), list (key, items [{value,label,detail}]),
   markdown, code, progress (value 0-1, label). Actions arrive as `ui/event` `{key, type: press|submit|select, value}`.
-- Do not write files the app watches into its own folder; put data under `data/` or in `state.json` (both do not trigger a reload).
+- Keep what the user makes in `dataDir`, given in `initialize`: it does not reload the app and outlives Keep and updates. Write a new
+  file and rename it over the old one. Documents, photos and anything large belong there, not in `state.set`.
+- One owner: the process holds the document, the page sends small changes and shows a change as saved only after the reply. Never send
+  the whole document back from the page: the agent or a second page may have changed it.
+- `tools` in extension.json plus the request `tool/call` `{name, arguments}`, answered with `{"content": "text"}`, let the agent use the app
+  (it calls them through `app_tool`).

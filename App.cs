@@ -1335,6 +1335,10 @@ internal class App
                     Engine.Tui.TileCommand.Run(userInput);
                     break;
 
+                case var apps when Engine.Extensions.AppsCommand.Matches(apps):
+                    await Engine.Extensions.AppsCommand.RunAsync(userInput);
+                    break;
+
                 case var ins when Engine.Insight.InsightCommand.Matches(ins):
                     Engine.Insight.InsightCommand.Run(userInput);
                     break;

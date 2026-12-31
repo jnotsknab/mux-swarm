@@ -49,7 +49,7 @@ public static class NativeToolRegistry
             return ShellServer;
         if (string.Equals(toolName, Lsp.LspTool.Name, StringComparison.OrdinalIgnoreCase))
             return LspServer;
-        if (toolName is Extensions.AppTools.OpenName or Extensions.AppTools.LayoutName)
+        if (toolName is Extensions.AppTools.OpenName or Extensions.AppTools.UseName or Extensions.AppTools.LayoutName)
             return Extensions.AppTools.Server;
         return null;
     }

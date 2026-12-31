@@ -38,12 +38,12 @@ public static partial class ServeMode
     internal static void WireExtensionHub()
     {
         if (Interlocked.Exchange(ref _hubWired, 1) != 0) return;
-        ExtensionBus.Emitted += e => EmitTransient(new
+        ExtensionBus.Emitted += e => { if (!e.SocketOnly) EmitTransient(new
         {
             type = "ext_event", extension = e.Extension, @event = e.Name,
             data = e.Data.ValueKind == JsonValueKind.Undefined ? (JsonElement?)null : e.Data,
             base64 = e.Bytes is null ? null : Convert.ToBase64String(e.Bytes),
-        });
+        }); };
         ExtensionHub.StartWatching();
     }
 
@@ -69,6 +69,11 @@ public static partial class ServeMode
         app.MapGet("/api/ext/{name}/files", HandleAppFiles);
         app.MapGet("/api/ext/{name}/file", HandleAppFile);
         app.MapPut("/api/ext/{name}/file", HandleAppFile);
+
+        app.MapGet("/ext/{name}/@{rev}/~data/{**path}", HandleAppData);
+        if (ServeThreads.IsChild) app.Map("/api/ext-link", ExtensionLink.HandleAsync);
+        app.MapGet("/api/gallery", (HttpContext c) => WriteJson(c, 200, ExtensionGallery.List()));
+        app.MapPost("/api/gallery/{name}/open", async (HttpContext c, string name) => await WriteResult(c, await ExtensionGallery.OpenAsync(name, c.RequestAborted)));
 
         app.MapGet("/api/apps", (HttpContext c) => WriteJson(c, 200, ExtensionHub.List().Where(e => e.Kind == "app")));
         app.MapPost("/api/apps", async (HttpContext c) =>
@@ -143,6 +148,23 @@ public static partial class ServeMode
         await TypedResults.PhysicalFile(path, type, lastModified: file.LastWriteTimeUtc,
             entityTag: new EntityTagHeaderValue($"\"{file.LastWriteTimeUtc.Ticks:x}-{file.Length:x}\""),
             enableRangeProcessing: true).ExecuteAsync(context);
+    }
+
+    // GET /ext/{name}/@{rev}/~data/{path}: a file the app keeps in its data folder (a rendered picture, a PDF). Behind the
+    // same unguessable address as its scripts; anything a browser could run gets a sandbox, so it never acts as the page.
+    internal static async Task HandleAppData(HttpContext context)
+    {
+        string Route(string key) => context.Request.RouteValues[key]?.ToString() ?? "";
+        string name = Route("name"), rel = Route("path");
+        var path = Route("rev") == ExtensionHub.Rev(name) && ExtensionHub.Trusted(App.Config).Contains(name)
+            && ExtensionRegistry.Loaded.Extensions.Any(e => e.Name == name) && !rel.Split('/').Any(s => s.StartsWith('.'))
+            ? ExtensionWeb.ResolveInside(ExtensionHub.DataDirectory(name), rel) : null;
+        if (path is null || !WebComponents.ContentTypes.TryGetValue(Path.GetExtension(path), out var type)) { context.Response.StatusCode = 404; return; }
+        var headers = context.Response.Headers;
+        headers.XContentTypeOptions = "nosniff";
+        headers.CacheControl = "no-cache";
+        if (type is not "application/pdf") headers.ContentSecurityPolicy = "sandbox";
+        await TypedResults.PhysicalFile(path, type, lastModified: File.GetLastWriteTimeUtc(path), enableRangeProcessing: true).ExecuteAsync(context);
     }
 
     private static ExtensionProcess? AppProcess(string name) =>

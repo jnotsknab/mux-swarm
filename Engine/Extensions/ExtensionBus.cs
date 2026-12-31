@@ -9,11 +9,11 @@ internal static class ExtensionBus
     internal const int MaxBinaryBytes = 8 * 1024 * 1024;
 
     /// <summary>One pushed event. <c>Bytes</c> is null for JSON-only events.</summary>
-    internal sealed record Event(string Extension, string Name, JsonElement Data, byte[]? Bytes);
+    internal sealed record Event(string Extension, string Name, JsonElement Data, byte[]? Bytes, bool SocketOnly = false);
 
     internal static event Action<Event>? Emitted;
 
-    /// <summary>Publish <c>{ event, data?, base64? }</c>. Returns why it was refused, else null.</summary>
+    /// <summary>Publish <c>{ event, data?, base64?, socket? }</c>; <c>socket: true</c> (pictures, high rates) reaches only the extension's own sockets. Returns why it was refused, else null.</summary>
     internal static string? Emit(string extension, JsonElement p)
     {
         if (p.ValueKind != JsonValueKind.Object || !p.TryGetProperty("event", out var n) || n.ValueKind != JsonValueKind.String
@@ -26,7 +26,8 @@ internal static class ExtensionBus
             if (b.GetString()!.Length > MaxBinaryBytes / 3 * 4 + 4) return "params.base64 is larger than 8 MB";
             if (!b.TryGetBytesFromBase64(out bytes)) return "params.base64 is not base64";
         }
-        Emitted?.Invoke(new Event(extension, name, data, bytes));
+        Emitted?.Invoke(new Event(extension, name, data, bytes,
+            p.TryGetProperty("socket", out var s) && s.ValueKind == JsonValueKind.True));
         return null;
     }
 }

@@ -11,7 +11,7 @@ namespace MuxSwarm.Engine.Extensions;
 internal static class ExtensionHostApi
 {
     /// <summary>Methods a process may call (documented under <c>### Extension host API</c> in DOCS.md).</summary>
-    internal static readonly string[] Methods = ["session/info", "ui/toast", "ui/log", "ui/open", "ui/update", "ui/close", "prompt/submit", "command/run", "status/set", "app/emit", "layout/get", "layout/apply"];
+    internal static readonly string[] Methods = ["session/info", "ui/toast", "ui/log", "ui/open", "ui/update", "ui/close", "prompt/submit", "command/run", "status/set", "app/emit", "layout/get", "layout/apply", "frame/open", "frame/close"];
 
     /// <summary>Longest text accepted by <c>prompt/submit</c>.</summary>
     internal const int MaxPromptChars = 64_000;
@@ -98,6 +98,18 @@ internal static class ExtensionHostApi
                 }
                 case "app/emit":
                     return ExtensionBus.Emit(ext, p) is { } emitError ? Reply.Fail(emitError, -32602) : new(new { });
+                case "frame/open":
+                {
+                    if (Str("upstream") is not { Length: > 0 } upstream) return Fail("upstream");
+                    if (!ServeMode.IsServing) return Reply.Fail("only a web page can show a frame (start with --serve)");
+                    var headers = p.TryGetProperty("headers", out var hs) && hs.ValueKind == JsonValueKind.Object
+                        ? hs.EnumerateObject().Where(h => h.Value.ValueKind == JsonValueKind.String).ToDictionary(h => h.Name, h => h.Value.GetString()!) : [];
+                    var (port, ticket) = FrameProxy.OpenAsync(ext, upstream, headers, App.ServeBindAddress, App.ServePort).GetAwaiter().GetResult();
+                    return new(new { port, ticket });
+                }
+                case "frame/close":
+                    FrameProxy.CloseAsync(ext).GetAwaiter().GetResult();
+                    return new(new { });
                 case "layout/get":
                     return new(ExtensionLayout.Read());
                 case "layout/apply":

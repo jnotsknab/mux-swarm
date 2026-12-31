@@ -308,6 +308,7 @@ internal static class ServeThreads
                 return (null, "The thread did not become ready in time.", 504);
             thread = thread with { FootprintBytes = WorkingSet(process) };
             _threads[thread.Id] = thread;
+            _ = Extensions.ExtensionLink.ServeAsync(port, token, () => _threads.ContainsKey(id) && !process.HasExited);
             registered = true;
             return (thread, null, 201);
         }
@@ -485,7 +486,7 @@ internal static class ServeThreads
         return $"{scheme}://127.0.0.1:{t.Port}{request.Path}{(query.Length > 0 ? "?" + query : "")}";
     }
 
-    private static readonly HashSet<string> HopHeaders = new(StringComparer.OrdinalIgnoreCase)
+    internal static readonly HashSet<string> HopHeaders = new(StringComparer.OrdinalIgnoreCase)
     {
         "Host", "Authorization", "Connection", "Keep-Alive", "Transfer-Encoding", "Upgrade", "Proxy-Connection", "TE", "Trailer",
     };
@@ -541,7 +542,7 @@ internal static class ServeThreads
     }
 
     /// <summary>Copy messages from <paramref name="from"/> to <paramref name="to"/> until either side closes.</summary>
-    private static async Task PumpAsync(WebSocket from, WebSocket to, CancellationToken ct)
+    internal static async Task PumpAsync(WebSocket from, WebSocket to, CancellationToken ct)
     {
         var buf = new byte[16 * 1024];
         try
@@ -556,7 +557,7 @@ internal static class ServeThreads
         catch (Exception ex) when (ex is WebSocketException or OperationCanceledException) { }
     }
 
-    private static async Task CloseQuietly(WebSocket ws)
+    internal static async Task CloseQuietly(WebSocket ws)
     {
         try
         {

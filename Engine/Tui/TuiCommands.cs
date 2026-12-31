@@ -194,6 +194,7 @@ internal static class TuiCommands
         new("/status",       "View full system status", Scope.ReplOnly),
         new("/help",         "Full command reference", Scope.ReplOnly),
         new("/shortcuts",    "Show keyboard shortcuts (/keys)", Scope.ReplOnly),
+        new("/apps",         "Ready-made and mini apps: list, open <name>, close <name>", Scope.Both),
         new("/tiles",        "Tiles and sidebars: open, close, move, resize, float, arrange, workspaces (/tiles help)", Scope.Both),
         new("/keybinds",     "Edit keyboard shortcuts in a panel (saves Configs/Keybinds.json)", Scope.ReplOnly),
         new("/keybinds reload", "Re-read a hand-edited Configs/Keybinds.json and show problems", Scope.ReplOnly),

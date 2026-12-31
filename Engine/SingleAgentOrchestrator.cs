@@ -3329,6 +3329,10 @@ public static class SingleAgentOrchestrator
                 {
                     Tui.TileCommand.Run(metaCmd);
                 }
+                else if (Extensions.AppsCommand.Matches(metaCmd))
+                {
+                    await Extensions.AppsCommand.RunAsync(metaCmd, cancellationToken);
+                }
                 else if (Puppet.PuppetCommand.Matches(metaCmd))
                 {
                     // Computer use (/puppet, /puppet live, /puppet off|status): app-wide toggles; the lead gets the desktop tools while on.

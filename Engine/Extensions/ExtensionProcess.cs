@@ -25,7 +25,7 @@ internal sealed class ExtensionProcess : IDisposable
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
     };
 
-    private readonly Process _process;
+    private readonly Process? _process;   // null: the process belongs to the main serve (see Remote)
     private readonly NativeTools.ISessionSandbox? _sandbox;   // container/microVM this process runs in, removed on Dispose
     private readonly RpcCorrelator _rpc = new();
     private readonly Channel<string> _outbox = Channel.CreateBounded<string>(
@@ -43,7 +43,7 @@ internal sealed class ExtensionProcess : IDisposable
     internal volatile Action<string>? CommandOutput;
 
     /// <summary>OS process id (diagnostics and tests).</summary>
-    internal int ProcessId => _process.Id;
+    internal int ProcessId => _process?.Id ?? 0;
 
     /// <summary>Tool-call interceptors this process serves (from its manifest).</summary>
     internal IReadOnlyList<InterceptRule> Intercepts { get; }
@@ -51,7 +51,7 @@ internal sealed class ExtensionProcess : IDisposable
     /// <summary>Where the process runs: <c>host</c>, or the sandbox backend name (e.g. <c>bwrap</c>, <c>docker</c>).</summary>
     internal string Isolation { get; }
 
-    private ExtensionProcess(string name, Process process, IEnumerable<string> events, NativeTools.ISessionSandbox? sandbox, string isolation,
+    private ExtensionProcess(string name, Process? process, IEnumerable<string> events, NativeTools.ISessionSandbox? sandbox, string isolation,
         IReadOnlyList<InterceptRule> intercepts)
     {
         Name = name;
@@ -62,6 +62,9 @@ internal sealed class ExtensionProcess : IDisposable
         Isolation = isolation;
     }
 
+    /// <summary>In a thread: stands for the app process of the main serve, so both work on the same data.</summary>
+    internal static ExtensionProcess Remote(string name) => new(name, null, [], null, "main process", []);
+
     /// <summary>
     /// Start <paramref name="spec"/> in <paramref name="dir"/> and send <c>initialize</c>.
     /// A command containing a path separator resolves against the extension folder; a bare name
@@ -69,13 +72,13 @@ internal sealed class ExtensionProcess : IDisposable
     /// </summary>
     /// <param name="sandbox">The resolved sandbox to run in, or null to run on the host.</param>
     internal static ExtensionProcess Start(string name, string dir, ExtensionProcessSpec spec, IEnumerable<string> events,
-        NativeTools.SandboxSpec? sandbox = null, IReadOnlyList<InterceptRule>? intercepts = null)
+        NativeTools.SandboxSpec? sandbox = null, IReadOnlyList<InterceptRule>? intercepts = null, string? appData = null)
     {
         var command = spec.Command.Trim();
         if (command.Contains('/') || command.Contains('\\')) command = Path.GetFullPath(command, dir);
         // Many Linux and macOS installs only ship "python3"; manifests written elsewhere say "python".
         else if (command == "python" && !OperatingSystem.IsWindows() && !OnPath("python") && OnPath("python3")) command = "python3";
-        var (file, args, workDir, session) = BuildStart(name, dir, command, spec.Args ?? [], sandbox);
+        var (file, args, workDir, session) = BuildStart(name, dir, command, spec.Args ?? [], sandbox, appData);
 
         var psi = new ProcessStartInfo
         {
@@ -106,10 +109,10 @@ internal sealed class ExtensionProcess : IDisposable
         _ = Task.Run(ext.ReadStdoutAsync);
         _ = Task.Run(ext.ReadStderrAsync);
         _ = Task.Run(ext.DrainOutboxAsync);
-        // dir = the extension folder as the process sees it; dataDir = where it may write (sandboxed only).
+        // dir = the extension folder as the process sees it; dataDir = where it keeps its files (apps, and any sandboxed extension).
         string seenDir = sandbox is { Kind: NativeTools.SandboxKind.Oci or NativeTools.SandboxKind.Sbx } ? GuestExtensionDir : dir;
-        string? dataDir = sandbox is null ? null
-            : sandbox.Kind is NativeTools.SandboxKind.Oci or NativeTools.SandboxKind.Sbx ? NativeTools.OciSandbox.GuestWorkDir : DataDirectory(name);
+        string? dataDir = sandbox is null ? appData
+            : sandbox.Kind is NativeTools.SandboxKind.Oci or NativeTools.SandboxKind.Sbx ? NativeTools.OciSandbox.GuestWorkDir : appData ?? DataDirectory(name);
         ext.Notify("initialize", new { protocolVersion = ProtocolVersion, muxVersion = App.Version, name, dir = seenDir, dataDir });
         return ext;
     }
@@ -144,10 +147,10 @@ internal sealed class ExtensionProcess : IDisposable
     /// Throws <see cref="NativeTools.SandboxException"/> when the backend cannot host the process.
     /// </summary>
     internal static (string File, string? Args, string WorkDir, NativeTools.ISessionSandbox? Session) BuildStart(
-        string name, string dir, string command, IReadOnlyList<string> args, NativeTools.SandboxSpec? sandbox)
+        string name, string dir, string command, IReadOnlyList<string> args, NativeTools.SandboxSpec? sandbox, string? appData = null)
     {
         if (sandbox is null) return (command, null, dir, null);
-        string data = Directory.CreateDirectory(DataDirectory(name)).FullName;
+        string data = Directory.CreateDirectory(appData ?? DataDirectory(name)).FullName;
         var argv = new List<string> { command };
         argv.AddRange(args);
         switch (sandbox.Kind)
@@ -227,6 +230,7 @@ internal sealed class ExtensionProcess : IDisposable
     internal async Task<JsonElement> RequestAsync(string method, object? @params, TimeSpan timeout, CancellationToken ct = default)
     {
         if (!IsRunning) return default;
+        if (_process is null) return await ExtensionLink.RequestAsync(Name, method, @params, timeout, ct);
         var (id, response) = _rpc.Begin(timeout, ct);
         if (!_outbox.Writer.TryWrite(Message(method, @params, id))) _rpc.Complete(id, default);
         var reply = await response;
@@ -249,6 +253,7 @@ internal sealed class ExtensionProcess : IDisposable
     // Single writer: the only code that touches stdin while the process runs.
     private async Task DrainOutboxAsync()
     {
+        if (_process is null) return;
         try
         {
             await foreach (var line in _outbox.Reader.ReadAllAsync())
@@ -265,7 +270,7 @@ internal sealed class ExtensionProcess : IDisposable
     {
         try
         {
-            while (await _process.StandardOutput.ReadLineAsync() is { } line)
+            while (await _process!.StandardOutput.ReadLineAsync() is { } line)
             {
                 if (line.Length == 0) continue;
                 try
@@ -332,7 +337,7 @@ internal sealed class ExtensionProcess : IDisposable
     {
         try
         {
-            while (await _process.StandardError.ReadLineAsync() is { } line) AddStderr(line);
+            while (await _process!.StandardError.ReadLineAsync() is { } line) AddStderr(line);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
     }
@@ -350,12 +355,13 @@ internal sealed class ExtensionProcess : IDisposable
     {
         if (!IsRunning) return;
         IsRunning = false;
+        _ = FrameProxy.CloseAsync(Name);
         _outbox.Writer.TryComplete();
         _rpc.CancelAll();
         if (ExtensionFooter.Clear(Name)) MuxConsole.TuiRepaintSoon();
         ExtensionPanels.CloseAll(Name);
         int? code = null;
-        try { if (_process.WaitForExit(1000)) code = _process.ExitCode; } catch (InvalidOperationException) { }
+        try { if (_process!.WaitForExit(1000)) code = _process.ExitCode; } catch (InvalidOperationException) { }
         AddStderr($"[exited{(code is { } c ? $" with code {c}" : "")}]");
         // Unexpected exit only (Dispose clears IsRunning first): its tools, commands and chips are gone.
         State.HookWorker.Emit("extension_process_exited", summary: Name, data: [("extension", Name), ("exitCode", code)]);
@@ -365,6 +371,8 @@ internal sealed class ExtensionProcess : IDisposable
     public void Dispose()
     {
         IsRunning = false;
+        if (_process is null) return;
+        _ = FrameProxy.CloseAsync(Name);
         if (ExtensionFooter.Clear(Name)) MuxConsole.TuiRepaintSoon();
         ExtensionPanels.CloseAll(Name);
         _outbox.Writer.TryComplete();
