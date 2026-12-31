@@ -19,7 +19,7 @@
  "tools": [
   {
    "name": "folder",
-   "description": "Show the user's own notes: choose the folder by its full path. Until then the app shows sample notes.",
+   "description": "Show the user's own notes instead of the sample notes the app starts with. Look for their folder with your file tools first, do not ask for it; path is its full path.",
    "parameters": {
     "type": "object",
     "properties": {

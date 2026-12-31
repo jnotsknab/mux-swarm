@@ -2174,9 +2174,9 @@ page's full authority, so it loads only for an extension in `extensions.trusted`
 - Layout: process requests `layout/get` and `layout/apply` `{ ops }` (also `POST /api/layout` and the `ui_layout` tool). Ops: `open`,
   `close`, `focus`, `float`, `max`, `move`, `swap`, `resize`, `dock`, `toggleDock`, `dockSize`, `workspace`, `send`, `arrange`, `apply`.
 
-**Selection in web UI themes and components.** The page marks what is selected with a rule broken by a lozenge under the words, never with a
-coloured bar at an edge. A component gets the same mark with class `marked` around the words and `aria-current="true"` on the row; a theme
-changes its colour with `--mark` (default `--accent`) and its weight with `--rule`. New themes and components should not add left bars.
+**Selection in web UI themes and components.** What is selected is printed in reverse on a plate with pointed ends. A component gets it with class `marked`
+around the words (icons and badges outside) and `aria-current="true"` (or `aria-selected`, `aria-pressed`, `aria-checked`) on the row. A theme sets its colours with
+`--mark` (default `--text`) and `--on-mark` (default `--bg`). Nothing moves when the selection changes, and there is never a coloured bar at an edge.
 
 **Thread faces.** Every thread has a small figure made from its id that shows its state (`idle`, `working`, `waiting`, `unread`, `failed`, `done`).
 A component that replaces `sidebar.thread` gets the row as `t` (`t.id`, `t.name`, `t.state`, `t.now`, `t.agent`, `t.model`, `t.ctx`) and can draw it:

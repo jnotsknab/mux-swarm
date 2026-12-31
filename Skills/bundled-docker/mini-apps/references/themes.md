@@ -45,7 +45,7 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 300; pointer-even
 | `--text --muted --accent --on-accent` | text, quiet text, accent, text on the accent |
 | `--border --edge --tint` | thin lines, stronger lines, hover and selection |
 | `--green --amber --red --blue` | done, waiting, failed, information |
-| `--mark` | the mark under selected words (standard: the accent) |
+| `--mark --on-mark` | the plate behind selected words and the words on it (standard: `--text` and `--bg`) |
 | `--ui --prose --serif --mono` | fonts: interface, replies, serif, code |
 | `--ui-size --small --prose-size --code` | sizes; the user's own font size wins over them |
 | `--radius --lift --t1 --t2 --t3 --out` | corners, shadow of floating parts, speeds, easing |
