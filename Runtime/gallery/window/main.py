@@ -115,6 +115,7 @@ def view():
         m.text(state["error"], "error") if state["error"] else m.text("Its window is shown in the web UI." + (f" {s['bytes'] // 1024} KB a picture." if s else ""), "muted"),
         m.box(*([m.button("prepare", "Preparing..." if state["preparing"] else "Prepare (build the image)", "b")]
                 if where["canPrepare"] else []),
+              *([] if where["found"] else [m.button("check", "Check again", "c")]),
               m.button("start", "Start", "s"), m.button("stop", "Stop", "x"), m.button("look", "Save a picture", "p"), row=True),
         {"type": "input", "key": "type", "placeholder": "type into the program"},
         {"type": "input", "key": "ssh", "placeholder": "run it on another computer: ssh host (- for this one)"},
@@ -358,6 +359,10 @@ def ui_event(p):
             start()
         elif k == "prepare":
             prepare()
+        elif k == "check":
+            state["error"] = ""
+            check()
+            publish()
         elif k == "stop":
             stop()
         elif k == "look":
