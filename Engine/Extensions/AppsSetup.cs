@@ -13,7 +13,7 @@ internal static class AppsSetup
     /// file stays. Returns the changed text and the agent's name; the text is null when it already had them.</summary>
     internal static (string? Text, string? Agent) Grant(string swarmJson, string? agent = null)
     {
-        if (JsonNode.Parse(swarmJson) is not JsonObject swarm) return (null, null);
+        if (JsonNode.Parse(swarmJson, new JsonNodeOptions { PropertyNameCaseInsensitive = true }) is not JsonObject swarm) return (null, null);
         var single = swarm["singleAgent"] as JsonObject;
         var target = agent is null ? single
             : (swarm["agents"] as JsonArray ?? []).OfType<JsonObject>().Prepend(single)
@@ -34,16 +34,14 @@ internal static class AppsSetup
             if (name is null) { MuxConsole.WriteWarning(agent is null ? "Swarm.json has no default agent." : $"No agent is named {agent}."); return; }
             if (text is not null)
             {
-                var beside = PlatformContext.SwarmPath + ".tmp";
-                File.WriteAllText(beside, text);
-                File.Move(beside, PlatformContext.SwarmPath, overwrite: true);
+                ConfigFile.Write(PlatformContext.SwarmPath, text);
                 App.SwarmConfig = Setup.Setup.LoadSwarm();
             }
             bool was = App.Config.Extensions.Enabled;
             if (!was)
             {
                 App.Config.Extensions.Enabled = true;
-                ExtensionHub.SaveConfig(App.Config);
+                ExtensionHub.SaveConfig(root => root.Section("extensions")["enabled"] = true);
                 App.LoadExtensions(announce: false);
             }
             MuxConsole.WriteSuccess(was && text is null ? $"Apps are already on for {name}."
