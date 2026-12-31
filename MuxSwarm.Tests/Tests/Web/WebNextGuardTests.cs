@@ -178,4 +178,84 @@ public sealed class WebNextGuardTests(BrowserFixture browser) : IClassFixture<Br
         await Expect(ui.Box).ToHaveValueAsync("first\nsecond");
         Assert.Empty(ui.Sent);
     });
+
+    private static async Task Sources(Ui ui, Dictionary<string, string> files, List<string> puts, Func<int> delay)
+    {
+        object App(string name) => new { name, kind = "app", state = "on", rev = "1", errors = Array.Empty<string>(), components = Array.Empty<object>(), css = Array.Empty<string>(),
+            themes = Array.Empty<object>(), commands = Array.Empty<object>(), tools = Array.Empty<string>(), process = false, reports = new { }, log = Array.Empty<string>() };
+        await ui.Json("**/api/ext", () => JsonSerializer.Serialize(new { enabled = true, templates = Array.Empty<string>(), extensions = new[] { App("one"), App("two") } }));
+        await ui.Json("**/api/gallery", () => "[]");
+        await ui.Json("**/api/ext/*/files", () => """["view.js"]""");
+        await ui.Page.RouteAsync("**/api/ext/*/file?*", async route =>
+        {
+            var name = new Uri(route.Request.Url).AbsolutePath.Split('/')[3];
+            if (route.Request.Method == "PUT")
+            {
+                files[name] = route.Request.PostData ?? "";
+                puts.Add(name + ":" + files[name]);
+                await route.FulfillAsync(new() { ContentType = "application/json", Body = """{"ok":true}""" });
+                return;
+            }
+            var text = files[name];
+            if (delay() > 0) await Task.Delay(delay());
+            await route.FulfillAsync(new() { ContentType = "text/plain", Body = text });
+        });
+    }
+
+    private static async Task EditSource(Ui ui, string app)
+    {
+        await ui.Panel("extensions");
+        await ui.Page.Locator(".ext-list button", new() { HasText = app }).ClickAsync();
+        await ui.Page.Locator(".ext-main").GetByRole(AriaRole.Button, new() { Name = "Source" }).ClickAsync();
+        await Expect(ui.Page.Locator(".source b")).ToHaveTextAsync("apps/" + app);
+    }
+
+    [BrowserFact]
+    public async Task Source_IsNotSavedBeforeItIsLoaded()
+    {
+        var files = new Dictionary<string, string> { ["one"] = "original", ["two"] = "other" };
+        var puts = new List<string>();
+        await Run(async ui =>
+        {
+            await EditSource(ui, "one");
+            var text = ui.Page.Locator(".source textarea");
+            await text.PressAsync("Control+s");
+            await Expect(text).ToHaveValueAsync("original");
+            Assert.Empty(puts);
+        }, ui => Sources(ui, files, puts, () => 1200));
+    }
+
+    [BrowserFact]
+    public async Task Source_KeepsUnsavedText_AndDoesNotOverwriteANewerFile()
+    {
+        var files = new Dictionary<string, string> { ["one"] = "original", ["two"] = "other" };
+        var puts = new List<string>();
+        await Run(async ui =>
+        {
+            var text = ui.Page.Locator(".source textarea");
+            await EditSource(ui, "one");
+            await Expect(text).ToHaveValueAsync("original");
+            await text.FillAsync("mine");
+            await EditSource(ui, "two");
+            await Expect(text).ToHaveValueAsync("other");
+            await EditSource(ui, "one");
+            await Expect(text).ToHaveValueAsync("mine");
+
+            files["one"] = "from the agent";
+            await text.PressAsync("Control+s");
+            var conflict = ui.Page.Locator(".source [role=alert]");
+            await Expect(conflict).ToContainTextAsync("changed on disk");
+            Assert.Empty(puts);
+            await conflict.GetByRole(AriaRole.Button, new() { Name = "Overwrite" }).ClickAsync();
+            await Expect(conflict).ToHaveCountAsync(0);
+            Assert.Equal(["one:mine"], puts);
+
+            await text.FillAsync("mine two");
+            await text.PressAsync("Control+s");
+            await Expect(ui.Page.Locator(".source")).ToContainTextAsync("Saved.");
+            await ui.Page.GetByRole(AriaRole.Button, new() { Name = "Undo last save" }).ClickAsync();
+            await Expect(text).ToHaveValueAsync("mine");
+            Assert.Equal(["one:mine", "one:mine two", "one:mine"], puts);
+        }, ui => Sources(ui, files, puts, () => 0));
+    }
 }
