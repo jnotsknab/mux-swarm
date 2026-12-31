@@ -10,8 +10,13 @@ export const rejected = signal(false);
 const KEY = 'mux.auth.token';
 let dropped = false;
 
-function token(): string {
+export function token(): string {
   try { return sessionStorage.getItem(KEY) ?? ''; } catch { return ''; }
+}
+
+export function expired(): void {
+  rejected.value = token() !== '';
+  connection.value = 'signin';
 }
 
 export function signIn(value: string): void {
@@ -46,6 +51,7 @@ export async function connect(): Promise<void> {
   } catch {
     return retry();
   }
+  // This socket only says whether serve is there; each thread opens its own for events (session.ts).
   const url = new URL('/ws?replay=0', location.href);
   url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   if (held) url.searchParams.set('token', held);

@@ -221,12 +221,15 @@ public static partial class ServeMode
 
         var ws = await context.WebSockets.AcceptWebSocketAsync();
         var id = Guid.NewGuid().ToString("N")[..8];
-        _clients[id] = ws;
+        var full = context.Request.Query["replay"] == "all";
+        if (!full) _clients[id] = ws;
 
         try
         {
+            if (full)
+                JoinWithHistory(id, ws);
             // Replay buffer (skipped with ?replay=0: bridges that reconnect must not resend old output)
-            if (WantsReplay(context.Request.Query))
+            else if (WantsReplay(context.Request.Query))
             foreach (var line in _replayBuffer.ToArray())
             {
                 if (ws.State != WebSocketState.Open) break;
@@ -260,6 +263,19 @@ public static partial class ServeMode
 
                     if (string.IsNullOrEmpty(msg))
                         continue;
+
+                    // Steer the running turn (new web UI). With nothing running it is an ordinary prompt.
+                    if (msg.StartsWith(SteerPrefix, StringComparison.Ordinal))
+                    {
+                        msg = msg[SteerPrefix.Length..].Trim();
+                        if (msg.Length == 0) continue;
+                        if (SingleAgentOrchestrator.TurnRunning)
+                        {
+                            SingleAgentOrchestrator.RouteTurnLine(msg);
+                            BroadcastLine(JsonSerializer.Serialize(new { type = "user_input", text = msg, steer = true }));
+                            continue;
+                        }
+                    }
 
                     // No hook event here: the orchestrator that consumes this line emits user_input
                     // (with the real agent) for goals, and command_executed for slash commands.
@@ -915,7 +931,11 @@ public static partial class ServeMode
         if (string.IsNullOrEmpty(line)) return;
 
         BufferLine(line);
+        lock (_history) { _history.Add(line); SendToClients(line); }
+    }
 
+    private static void SendToClients(string line)
+    {
         var bytes = Encoding.UTF8.GetBytes(line + "\n");
         var stale = new List<string>();
 
@@ -943,6 +963,26 @@ public static partial class ServeMode
 
         foreach (var id in stale)
             _clients.TryRemove(id, out _);
+    }
+
+    private const string SteerPrefix = "__STEER__ ";
+
+    /// <summary>The conversation as events, kept whole for <c>/ws?replay=all</c> (streamed text joined).</summary>
+    private static readonly ServeHistory _history = new();
+
+    /// <summary>
+    /// <c>/ws?replay=all</c>: send <c>replay_start</c>, everything kept and <c>replay_end</c> as one message, then
+    /// join the live stream. Both happen under the history lock, so no event is lost or sent twice.
+    /// </summary>
+    private static void JoinWithHistory(string id, WebSocket ws)
+    {
+        lock (_history)
+        {
+            var bytes = Encoding.UTF8.GetBytes("{\"type\":\"replay_start\"}\n" + _history.Snapshot() + "{\"type\":\"replay_end\"}\n");
+            _ = ws.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None)
+                .ContinueWith(t => { if (t.IsFaulted) _clients.TryRemove(id, out _); });
+            _clients[id] = ws;
+        }
     }
 
     private static string? ResolveWwwroot()

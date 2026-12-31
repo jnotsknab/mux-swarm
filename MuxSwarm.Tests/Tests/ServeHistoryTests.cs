@@ -1,0 +1,36 @@
+using MuxSwarm.Engine;
+
+namespace MuxSwarm.Tests;
+
+public class ServeHistoryTests
+{
+    [Fact]
+    public void StreamedChunks_AreJoined_AndStatusEventsDropped()
+    {
+        var history = new ServeHistory();
+        history.Add("{\"type\":\"stream\",\"text\":\"Hel\",\"agent\":\"A\"}");
+        history.Add("{\"type\":\"thinking_update\",\"status\":\"x\"}");
+        history.Add("{\"type\":\"stream\",\"text\":\"lo\",\"agent\":\"A\"}");
+        history.Add("{\"type\":\"stream\",\"text\":\"why\",\"agent\":\"A\",\"reasoning\":true}");
+        history.Add("{\"type\":\"prompt\"}");
+
+        var lines = history.Snapshot().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+
+        Assert.Equal(3, lines.Length);
+        Assert.Contains("\"Hello\"", lines[0]);
+        Assert.Contains("\"reasoning\":true", lines[1]);
+        Assert.Contains("prompt", lines[2]);
+    }
+
+    [Fact]
+    public void PastTheLimit_TheOldestEventsGo()
+    {
+        var history = new ServeHistory(60);
+        for (var i = 0; i < 10; i++) history.Add($"{{\"type\":\"info\",\"message\":\"m{i}\"}}");
+
+        var kept = history.Snapshot();
+
+        Assert.DoesNotContain("m0", kept);
+        Assert.Contains("m9", kept);
+    }
+}
