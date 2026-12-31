@@ -25,10 +25,8 @@ export function startLayout(): Layout {
   return s;
 }
 const saved = stored<any>('layout', null);
-/** A layout without any panel shows nothing at all: not one to start with, or to take from an extension. */
-const holds = (s: Layout) => s.ws.some((w) => panelsOf(w).length > 0) || SIDES.some((side) => s.docks[side].tabs.length > 0);
 function restore(): Layout {
-  try { const s = read(saved.peek()); if (s && holds(s)) return s; } catch { /* a broken saved layout: start fresh */ }
+  try { const s = read(saved.peek()); if (s && s.ws.every((w) => w.root === null || leaves(w.root).length >= 0)) return s; } catch { /* a broken saved layout: start fresh */ }
   return startLayout();
 }
 export const lay = signal<Layout>(location.search.includes('safe=1') ? startLayout() : restore());
@@ -165,14 +163,13 @@ const DO: Record<string, (s: Layout, o: any) => Layout> = {
   },
   dock: (s, o) => ops.dock(s, o.panel, o.side), toggleDock: (s, o) => ops.toggleDock(s, o.side, o.open), dockSize: (s, o) => ops.dockSize(s, o.side, o.size),
   workspace: (s, o) => ops.workspace(s, o.n), send: (s, o) => ops.send(s, o.panel, o.n), arrange: (s, o) => ops.arrange(s, o.preset),
-  apply: (s, o) => { const n = o.layout ? read(o.layout) : ops.apply(s, o.space); return n && holds(n) ? n : s; },
+  apply: (s, o) => (o.layout ? read(o.layout) || s : ops.apply(s, o.space)),
 };
-const NAMED = ['open', 'close', 'focus', 'max', 'float', 'move', 'dock', 'send'];
 layoutHook.read = () => lay.peek();
 layoutHook.apply = (list) => {
   let s = lay.peek();
   // One bad operation must not lose the others or leave a broken layout behind.
-  for (const o of list) try { if (NAMED.includes(o.op) && (typeof o.panel !== 'string' || !o.panel)) throw new Error("'panel' is missing"); s = read(DO[o.op]?.(s, o)) || s; } catch (e) { console.warn('layout', o, e); }
+  for (const o of list) try { const n = DO[o.op]?.(s, o); if (n && read(n)) s = n; } catch (e) { console.warn('layout', o, e); }
   lay.value = s;
 };
 let saving: any;

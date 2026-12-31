@@ -31,43 +31,12 @@ export function empty(): Layout {
   return { v: 1, next: 1, cur: 0, ws: [0, 1, 2, 3].map(() => ({ root: null, floats: [], max: null, focus: null })),
     docks: { left: newDock('left'), right: newDock('right'), bottom: newDock('bottom') } };
 }
-const num = (v: any, or: number): number => (Number.isFinite(v) ? v : or);
-/** A layout from anywhere (saved, an extension, the agent): null when it is none, else with every part usable. What
- *  cannot be used is left out or gets its default; a panel named twice stays where it is found first. */
+/** A saved layout from anywhere: null when it is not usable, with missing docks filled in. */
 export function read(value: any): Layout | null {
   if (!value || value.v !== 1 || !Array.isArray(value.ws) || value.ws.length !== 4) return null;
-  const s = empty(), seen = new Set<string>(), ids = new Set<string>();
-  const fresh = (p: any) => typeof p === 'string' && p !== '' && !seen.has(p) && !!seen.add(p);
-  const tabsOf = (v: any): string[] => (Array.isArray(v) ? v.filter(fresh) : []);
-  s.next = Math.max(1, Math.floor(num(value.next, 1)));
-  const node = (n: any): any => {
-    if (!n || typeof n !== 'object') return null;
-    if (!Array.isArray(n.kids)) {
-      const tabs = tabsOf(n.tabs);
-      let id = n.id;
-      while (typeof id !== 'string' || !id || ids.has(id)) id = 'n' + s.next++;
-      ids.add(id);
-      return { id, tabs, active: n.active };
-    }
-    const sized = Array.isArray(n.sizes) && n.sizes.length === n.kids.length && n.sizes.every((x: any) => num(x, 0) > 0);
-    return { split: n.split === 'col' ? 'col' : 'row', sizes: sized ? n.sizes : n.kids.map(() => 1), kids: n.kids.map(node) };
-  };
-  s.ws = value.ws.map((w: any) => {
-    const root = tidy(node(w?.root));
-    const floats = (Array.isArray(w?.floats) ? w.floats : []).filter((f: any) => fresh(f?.panel))
-      .map((f: any) => ({ panel: f.panel, x: num(f.x, 0.2), y: num(f.y, 0.16), w: num(f.w, 0.5), h: num(f.h, 0.6) }));
-    const s: Workspace = { root, floats, max: null, focus: typeof w?.focus === 'string' ? w.focus : null };
-    if (panelsOf(s).includes(w?.max)) s.max = w.max;
-    return s;
-  });
-  // A new tile must not get the id of one that is there.
-  for (const id of ids) if (/^n\d+$/.test(id)) s.next = Math.max(s.next, +id.slice(1) + 1);
-  s.cur = [0, 1, 2, 3].includes(value.cur) ? value.cur : 0;
-  for (const side of SIDES) {
-    const d = value.docks?.[side], tabs = tabsOf(d?.tabs);
-    s.docks[side] = { tabs, active: tabs.includes(d?.active) ? d.active : tabs[tabs.length - 1] || null,
-      size: Math.max(DOCK_MIN, Math.min(DOCK_MAX, num(d?.size, dockSize[side]))), open: !!d?.open && tabs.length > 0 };
-  }
+  const s = clone(value);
+  s.docks = s.docks || {};
+  SIDES.forEach((side) => { s.docks[side] = { ...newDock(side), ...(s.docks[side] || {}) }; });
   return s;
 }
 export const dockOf = (s: Layout, panel: string): Side | null => SIDES.find((side) => s.docks[side].tabs.includes(panel)) || null;

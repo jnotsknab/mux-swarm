@@ -32,12 +32,6 @@ export function ConfigEditor() {
     setBusy(true);
     const content = d.text;
     try {
-      // The model menu, commands and other pages write this file too: their changes must not go unseen.
-      const disk = await api('/api/config-files/' + which);
-      if (disk.content !== d.saved && !await ask({ title: 'Overwrite the newer file?', text: 'The file was changed since it was opened here, by a setting, a command or by hand. Saving replaces those changes with your text. To see them, keep your text somewhere and press Reload.', ok: 'Overwrite', danger: true })) {
-        setNote('Not saved: the file on disk is newer.'); setBusy(false);
-        return;
-      }
       const r = await api('/api/config-files/' + which, { method: 'PUT', json: { content } });
       d.saved = content; setNote(r.note || 'Saved.'); toast(FILES.find((f) => f[0] === which)![1] + ' saved.');
     } catch (e: any) { setNote('Not saved: ' + e.message); }

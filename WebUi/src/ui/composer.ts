@@ -83,17 +83,11 @@ export async function run(session: Session, text: string): Promise<boolean> {
 let sending = false;
 export async function submit(session: Session): Promise<boolean> {
   if (sending) return false;
-  const typed = session.draft.peek(), text = typed.trim();
+  const text = session.draft.peek().trim();
   const files = session.files.peek();
   if (!text && !files.length) return false;
   const command = text.startsWith('/') && !text.includes('\n') && !files.length;
-  // What was typed or attached while the message was on its way belongs to the next one.
-  const done = () => {
-    remember(text);
-    const now = session.draft.peek();
-    if (now.startsWith(typed)) session.draft.value = now.slice(typed.length);
-    session.files.value = session.files.peek().filter((f) => !files.includes(f));
-  };
+  const done = () => { remember(text); session.draft.value = ''; session.files.value = []; };
   if (command && local(session, text)) { done(); return true; }
   const full = [...files.map((f) => `[file: ${f.path}]`), text].join('\n').trim();
   sending = true;
@@ -251,7 +245,7 @@ function StockComposer({ session }: { session: Session }) {
 export const Composer = register('composer', StockComposer);
 
 // ---- keys that work anywhere on the page. A key someone is typing into a field is never taken.
-export const typing = (t: any) => !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+const typing = (t: any) => !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 addEventListener('keydown', (e) => {
   const t = e.target as any;
   // Keys typed into the browser panel's page belong to that page.

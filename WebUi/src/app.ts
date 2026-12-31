@@ -49,14 +49,6 @@ export function send(line: string, s: Session = cur()): boolean {
   return false;
 }
 
-/** Answer a question once: until serve confirms it, a second click must not become the answer to the next question. */
-export function answer(s: Session, it: any, ...lines: string[]): boolean {
-  if (it.sent.peek() || it.answer.peek() != null || !send(lines[0], s)) return false;
-  it.sent.value = true;
-  lines.slice(1).forEach((l) => send(l, s));
-  return true;
-}
-
 export async function refreshThreads() {
   const r = await api('/api/threads');
   if (!Array.isArray(r?.items)) return;
