@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.15.6-alpha]
+
+### Fixed
+- **First-time setup on Linux.** The subscription-login proxy and the web editor files are now unpacked next to their
+  install folder, so setup no longer fails with "Invalid cross-device link" when `/tmp` is on another filesystem. (#298, #299)
+- **Long web prompts.** A prompt over 8 KB sent from the web UI arrived as several separate messages, and a character on
+  the boundary could be corrupted. It now arrives as one message. (#300)
+
 ## [v0.15.5-alpha]
 
 ### Fixed
