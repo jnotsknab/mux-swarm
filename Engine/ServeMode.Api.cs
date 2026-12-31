@@ -103,6 +103,7 @@ public static partial class ServeMode
         app.MapPost("/api/update", HandleUpdateApply);
         app.MapPost("/api/voice/transcribe", Voice.VoiceTranscribeEndpoint.Handle);
         app.Map("/api/speech/live", Speech.SpeechLiveRelay.Handle);
+        MapSpeechVoice(app);
     }
 
     // Inbound webhook: POST /api/hook/{id} -> fires the matching daemon "webhook" trigger's goal
