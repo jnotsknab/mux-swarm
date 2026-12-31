@@ -107,7 +107,7 @@ public sealed class ExtensionToolTests : IDisposable
         AddExtension("my-ext", Manifest, Script);
         var result = ExtensionRegistry.Load(new ExtensionsConfig { Enabled = true, Dirs = [_root] });
         ExtensionHost.Restart(result.Extensions, new HashSet<string>());
-        Assert.Equal(3, Assert.Single(result.Extensions).Tools.Count);
+        Assert.Equal(4, Assert.Single(result.Extensions).Tools.Count);
         Assert.Empty(NativeToolRegistry.BuildPool(new AppConfig()).OfType<ExtensionTool>());
     }
 
