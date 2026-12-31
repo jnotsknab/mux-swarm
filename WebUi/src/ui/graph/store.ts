@@ -2,11 +2,12 @@
 // layouts saved there open here.
 import { signal } from 'mux';
 import { token } from '../../connection.js';
+import { peerToken } from './peers.js';
 
 export interface Node { id: string; label: string; url: string; scheme: 'ws' | 'wss' | null; kind: string; x: number; y: number }
 export interface Edge { id: string; from: string; to: string; kind: string }
 export interface Graph { nodes: Node[]; edges: Edge[]; mainId: string | null; activeId: string | null; view: { x: number; y: number; k: number } }
-export type Status = 'unknown' | 'checking' | 'online' | 'offline';
+export type Status = 'unknown' | 'checking' | 'online' | 'offline' | 'needs sign-in';
 
 const KEY = 'mux.nodeGraph.v1';
 export const NODE_W = 170, NODE_H = 58;
@@ -62,35 +63,45 @@ export function peersOf(id: string): Node[] {
 }
 
 export const wsScheme = (n: Node) => n.scheme || (location.protocol === 'https:' ? 'wss' : 'ws');
-/** The peer's socket. The access token is this serve's own, so it is never sent anywhere else. */
+/** The peer's socket. This serve's token goes to this serve only; another runtime gets the token typed for it. */
 export function wsUrl(n: Node, query = ''): string | null {
   if (!n.url) return null;
-  const q = new URLSearchParams(query), held = token();
-  if (held && n.url === location.host) q.set('token', held);
+  const q = new URLSearchParams(query), held = n.url === location.host ? token() : peerToken(n.url);
+  if (held) q.set('token', held);
   const tail = q.toString();
   return `${wsScheme(n)}://${n.url}/ws${tail ? '?' + tail : ''}`;
 }
 export const httpUrl = (n: Node) => (n.url ? `${wsScheme(n) === 'wss' ? 'https' : 'http'}://${n.url}/` : null);
 
 const probing = new Set<string>();
-export function probe(n: Node) {
+export function probe(n: Node): Promise<Status> {
   const url = wsUrl(n, 'replay=0');
-  if (!url || probing.has(n.id)) return;
+  if (!url || probing.has(n.id)) return Promise.resolve(statuses.peek()[n.id] || 'unknown');
   probing.add(n.id);
   const set = (s: Status) => { statuses.value = { ...statuses.peek(), [n.id]: s }; };
-  set('checking');
-  let ws: WebSocket | null = null, done = false;
-  const finish = (s: Status) => {
-    if (done) return;
-    done = true; probing.delete(n.id); clearTimeout(timer); set(s);
-    try { ws?.close(); } catch { /* already closed */ }
-  };
-  const timer = setTimeout(() => finish('offline'), 4000);
-  try {
-    ws = new WebSocket(url);
-    ws.onopen = () => finish('online');
-    ws.onerror = ws.onclose = () => finish('offline');
-  } catch { finish('offline'); }
+  // A repeat test keeps what was found last until it knows more.
+  if (!statuses.peek()[n.id] || statuses.peek()[n.id] === 'unknown') set('checking');
+  return new Promise((resolve) => {
+    let ws: WebSocket | null = null, done = false;
+    const finish = (s: Status) => {
+      if (done) return;
+      done = true; probing.delete(n.id); clearTimeout(timer); set(s); resolve(s);
+      try { ws?.close(); } catch { /* already closed */ }
+    };
+    // A browser does not say why a socket was refused. A runtime that answers over HTTP is there and wants a sign-in.
+    let refused = false;
+    const why = () => {
+      if (done || refused) return;
+      refused = true;
+      fetch(httpUrl(n)! + 'api/health', { mode: 'no-cors', credentials: 'omit', cache: 'no-store' }).then(() => finish('needs sign-in'), () => finish('offline'));
+    };
+    const timer = setTimeout(() => finish('offline'), 4000);
+    try {
+      ws = new WebSocket(url);
+      ws.onopen = () => finish('online');
+      ws.onerror = ws.onclose = why;
+    } catch { finish('offline'); }
+  });
 }
 export const probeAll = () => graph.peek().nodes.forEach(probe);
 

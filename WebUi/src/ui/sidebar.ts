@@ -6,6 +6,7 @@ import { viewing } from './chat.js';
 import { api } from '../api.js';
 import { loadHistory, type Session } from '../session.js';
 import { threads, maxThreads, current, sessions, agents, session, mapVersion, open, newThread, closeThread, renameThread, resume, send, pins, names, stored, toast } from '../app.js';
+import { saveSession, shareDialog } from './export.js';
 
 export const collapsed = stored('collapsed', false);
 export const sidebarHooks: { close: () => void; toggle: () => void; foot: (what: string) => void } = { close: () => {}, toggle: () => {}, foot: () => {} };
@@ -155,17 +156,20 @@ export function RowMenu() {
   const t = m.thread !== undefined ? rows().find((r) => r.id === m.thread) : null;
   const x = m.saved ? sessions.value.find((s) => s.name === m.saved) : null;
   if (!t && !x) return null;
-  return html`<div class="rowmenu" role="menu" ref=${el} onKeyDown=${(e: any) => { if (e.key === 'Escape') { e.stopPropagation(); menu.value = null; } }} style=${`left:${Math.max(8, m.x - 200)}px;top:${Math.max(8, Math.min(m.y, innerHeight - 250))}px`}>
+  return html`<div class="rowmenu" role="menu" ref=${el} onKeyDown=${(e: any) => { if (e.key === 'Escape') { e.stopPropagation(); menu.value = null; } }} style=${`left:${Math.max(8, m.x - 200)}px;top:${Math.max(8, Math.min(m.y, innerHeight - 320))}px`}>
     ${t && html`<p><b>${t.name}</b>${[t.agent, t.model].filter(Boolean).join(' · ')} ${t.ctx ? ` · context ${t.ctx}%` : ''}</p>
       ${t.id && html`<button role="menuitem" onClick=${run(() => { renaming.value = 't:' + t.id; })}>Rename<kbd>F2</kbd></button>`}
       <button role="menuitem" disabled=${t.state !== 'working' && t.state !== 'waiting'} onClick=${run(() => t.s.stop())}>Stop the current turn<kbd>Esc</kbd></button>
+      <button role="menuitem" onClick=${run(() => shareDialog(t.s))}>Save as Markdown or HTML…</button>
       ${t.id && html`<button role="menuitem" class="danger" onClick=${run(() => closeThread(t.id))}>Close, keep the session</button>`}`}
     ${x && html`<p><b>${titleOf(x)}</b>${x.turnCount} messages</p>
       <button role="menuitem" onClick=${run(() => { viewing.value = null; resume(x.name); sidebarHooks.close(); })}>Resume here</button>
       <button role="menuitem" disabled=${threads.value.length >= maxThreads.value} onClick=${run(() => { viewing.value = null; resume(x.name, true); sidebarHooks.close(); })}>Resume in a new thread</button>
       <button role="menuitem" onClick=${run(() => togglePin(x.name))}>${pins.value.includes(x.name) ? 'Unpin' : 'Pin'}<kbd>P</kbd></button>
       <button role="menuitem" onClick=${run(() => { renaming.value = 's:' + x.name; })}>Rename<kbd>F2</kbd></button>
-      <button role="menuitem" onClick=${run(async () => { try { const j = await api(`/api/download/sessions/${encodeURIComponent(x.name)}/agent_session.json`); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([typeof j === 'string' ? j : JSON.stringify(j)], { type: 'application/json' })); a.download = x.name + '.json'; a.click(); } catch (e: any) { toast(e.message); } })}>Download</button>`}</div>`;
+      <button role="menuitem" onClick=${run(() => { void saveSession('md', x.name, titleOf(x)); })}>Save as Markdown</button>
+      <button role="menuitem" onClick=${run(() => { void saveSession('html', x.name, titleOf(x)); })}>Save as HTML</button>
+      <button role="menuitem" onClick=${run(async () => { try { const j = await api(`/api/download/sessions/${encodeURIComponent(x.name)}/agent_session.json`); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([typeof j === 'string' ? j : JSON.stringify(j)], { type: 'application/json' })); a.download = x.name + '.json'; a.click(); } catch (e: any) { toast(e.message); } })}>Download raw (JSON)</button>`}</div>`;
 }
 
 function NewThread({ rail }: { rail?: boolean }) {

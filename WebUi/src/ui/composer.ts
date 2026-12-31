@@ -5,6 +5,8 @@ import { register } from './parts.js';
 import { Slot } from './ext.js';
 import { Popover, Menu, ask, overlayOpen } from './pop.js';
 import { Pickers, ContextGauge, atMenu, leave, sure } from './pickers.js';
+import { remote, remoteSocket } from './graph/remote.js';
+import { shareDialog } from './export.js';
 import { copy } from './fold.js';
 import { api } from '../api.js';
 import { prefs } from '../prefs.js';
@@ -50,6 +52,7 @@ function local(session: Session, text: string): boolean {
     return true;
   }
   if (cmd === '/clear-screen' || cmd === '/cls' || cmd === '/clear-ui') { session.clear(); return true; }
+  if (cmd === '/share') { shareDialog(session); return true; }
   if (cmd === '/clear') { toast('/clear is not available here. Ctrl+L clears the screen, /wipe clears the context.'); return true; }
   return false;
 }
@@ -91,8 +94,10 @@ export async function submit(session: Session): Promise<boolean> {
   try {
     if (session.working.peek()) { const ok = send('__STEER__ ' + full, session); if (ok) done(); return ok; }
     if (command) { if (!await prepare(session, text)) return false; }
-    else if (await atMenu(session)) send('/agent', session);
+    // Another runtime cannot be asked over HTTP; its replayed history says whether a session is open there.
+    else if (remoteSocket(session.id) ? !session.mode.peek() : await atMenu(session)) send('/agent', session);
     const ok = send(full, session);
+    if (!ok && remoteSocket(session.id)) toast(`Not sent: ${remote.peek()!.label} is not connected. Sign in to it under Graph, or go back to this server.`);
     if (ok) done();
     return ok;
   } finally { sending = false; }

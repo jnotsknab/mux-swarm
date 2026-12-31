@@ -206,6 +206,7 @@ export class Session {
     this.cur.done.value = true; this.cur = null;
   }
   private reset() {
+    if (remoteSocket(this.id)) this.mode.value = '';   // another runtime: only its own history says it
     this.list = []; this.cur = null; this.calls = new Map(); this.dirty = true; this.historyFor = [];
     this.lines = []; this.logged = true; this.reply = false; this.turnAt = 0; this.roster = null; this.rows = new Map(); this.quiet.clear();
     this.ask.value = null; this.working.value = false; this.status.value = ''; this.title.value = ''; this.compacting.value = false;
@@ -227,6 +228,11 @@ export class Session {
   }
 
   private reduce(ev: any) {
+    // The engine got a message while no session was open: say so, whatever the status settings hide.
+    if (ev.origin !== 'daemon' && /^This is the main menu/.test(String(ev.message || ev.text || ''))) {
+      this.working.value = false;
+      return this.note('important', 'warning', 'Not delivered to an agent: no session was open. Send /agent, then the message again.');
+    }
     // Daemon runs happen beside the conversation: they never appear in it and never mark it busy.
     if (ev.origin === 'daemon') {
       const text = plain(ev.message || (ev.tool ? 'Tool ' + ev.tool : ev.type === 'agent_turn_start' ? 'Run started' : ''));

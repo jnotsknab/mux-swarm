@@ -3,6 +3,7 @@ import { html, useEffect, useState } from 'mux';
 import { ask } from './pop.js';
 import { api } from '../api.js';
 import { config, toast } from '../app.js';
+import { Access } from './access.js';
 
 const FILES: [string, string][] = [['config', 'Config.json'], ['swarm', 'Swarm.json']];
 /** Unsaved text per file, so leaving the panel or changing file loses nothing. */
@@ -24,8 +25,7 @@ export function ConfigEditor() {
     } catch (e: any) { setNote(e.message); }
   };
   useEffect(() => { setNote(''); if (exposed) void load(true); }, [which, exposed]);
-  if (!exposed) return html`<p class="set-hint">Editing the configuration files from the browser is off. To turn it on, add
-    <code>"configExposed": true</code> under <code>serve</code> in Config.json on the computer that runs Mux, then restart serve.</p>`;
+  if (!exposed) return html`<div class="cfg"><p class="set-hint">Editing the configuration files from the browser is off.</p><${Access} kind="configExposed"/></div>`;
   const dirty = !!d && d.text !== d.saved, bad = d ? problem(d.text) : '';
   const save = async () => {
     if (!d || !dirty || bad || busy) return;

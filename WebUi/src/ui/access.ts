@@ -1,0 +1,30 @@
+// Where the user meets a limit of serve: a button that lifts it, with what that allows. Serve decides whether the
+// page may do so (signed in, or reachable from this computer only).
+import { html, useState } from 'mux';
+import { api } from '../api.js';
+import { config, toast } from '../app.js';
+
+const KINDS = {
+  editable: { on: 'Turn on editing', off: 'Turn off editing', allows: 'Lets anyone who can open this page create and change files in the sandbox folder.' },
+  configExposed: { on: 'Turn on config editing', off: 'Turn off config editing', allows: 'Lets anyone who can open this page read and change Config.json and Swarm.json, keys written in them included, and trust extensions, which runs their code.' },
+};
+
+export function Access({ kind, off, onDone }: { kind: keyof typeof KINDS; off?: boolean; onDone?: () => void }) {
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const serve = config.value.serve || {}, k = KINDS[kind], on = !!serve[kind];
+  if (on && !off) return null;
+  if (!serve.accessFromPage) return html`<p class="set-hint access">This server is reachable from other devices without sign-in, so the page may not change this. Turn on sign-in
+    (<code>serve.auth</code>) or set <code>"serveAddress": "127.0.0.1"</code>, or set <code>"${kind}": true</code> under <code>serve</code> in Config.json on the computer that runs Mux, then restart serve.</p>`;
+  const set = async (value: boolean) => {
+    setBusy(true); setError('');
+    try {
+      await api('/api/serve-access', { json: { [kind]: value } });
+      config.value = await api('/api/config');
+      toast(value ? 'Turned on.' : 'Turned off.');
+      onDone?.();
+    } catch (e: any) { setError(e.message); }
+    setBusy(false);
+  };
+  return html`<div class="access row wrap" data-access=${kind}><button type="button" class=${'btn' + (on ? '' : ' main')} disabled=${busy} onClick=${() => set(!on)}>${on ? k.off : k.on}</button>
+    <span class="set-hint">${k.allows}</span>${error && html`<p class="set-hint" role="alert">${error}</p>`}</div>`;
+}

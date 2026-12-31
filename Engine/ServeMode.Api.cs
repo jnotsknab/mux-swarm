@@ -30,6 +30,7 @@ namespace MuxSwarm.Engine;
 ///   POST /api/daemon/{id}/toggle     enable/disable a single trigger
 ///   POST /api/daemon/trigger         create a cron/watch/status trigger (persisted)
 ///   DELETE /api/daemon/{id}          remove a trigger (persisted)
+///   POST /api/serve-access           turn serve.editable / serve.configExposed on or off (signed in, or loopback only)
 ///   POST /api/workflows              { name, goal, mode } -> launch a workflow run
 ///   GET  /api/workflows/preflight    dynamic-mode readiness (python + SDK)
 ///   GET /api/status                  authoritative session mode / in-session flag / active agent + model
@@ -83,6 +84,7 @@ public static partial class ServeMode
         app.MapPost("/api/daemon/trigger", HandleTriggerCreate);
         app.MapDelete("/api/daemon/{id}", HandleTriggerDelete);
         app.MapPost("/api/daemon/{id}/fire", HandleTriggerFire);
+        MapServeAccess(app);
         app.MapPost("/api/workflows", HandleWorkflowStart);
         app.MapGet("/api/workflows/preflight", HandleWorkflowPreflight);
         app.MapGet("/api/status", HandleStatus);
@@ -456,6 +458,7 @@ public static partial class ServeMode
             editable = cfg.Serve?.Editable == true,
             configExposed = cfg.Serve?.ConfigExposed == true,
             authRequired = cfg.Serve?.Auth?.Enabled == true,
+            accessFromPage = AccessChangeAllowed,
         };
 
         await WriteJson(context, 200, new { modes, flags, compactor, serve });

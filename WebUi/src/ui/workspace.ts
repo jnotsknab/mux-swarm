@@ -60,9 +60,30 @@ function areas(s: Layout) {
 const frames = () => rects(ws().root, areas(lay.value).area, GAP).frames;
 export function act(name: string, ...args: any[]) { lay.value = ops[name](lay.value, ...args); }
 
+/** Smaller than this an app or a panel is not usable. */
+const USABLE = { w: 360, h: 280 };
+/** Where a newly opened panel goes: beside the focused tile; when that half would be too small, a split of the
+ *  largest other tile, and when no tile has room, a tab in the largest one. The conversation is not squeezed. */
+function roomFor(s: Layout, id: string): Layout {
+  const f = frames().find((x) => x.leaf.tabs.includes(s.ws[s.cur].focus));
+  const beside = ops.open(s, id, f && f.w < f.h * 1.25 ? 'bottom' : 'right');
+  if (isPhone() || !box.value.w || dockOf(beside, id) || panelsOf(s.ws[s.cur]).includes(id) || beside.cur !== s.cur) return beside;
+  const fits = (next: Layout) => {
+    const t = rects(next.ws[next.cur].root, areas(next).area, GAP).frames.find((x) => x.leaf.tabs.includes(id));
+    return !t || (t.w >= USABLE.w && t.h >= USABLE.h);
+  };
+  if (fits(beside)) return beside;
+  const all = frames().sort((a, b) => b.w * b.h - a.w * a.h), others = all.filter((x) => !x.leaf.tabs.includes('chat'));
+  const into = others[0] || all[0];
+  if (!into) return beside;
+  if (others.length) {
+    const split = ops.move(beside, id, into.leaf.id, into.w >= into.h ? 'right' : 'bottom');
+    if (fits(split)) return split;
+  }
+  return ops.move(beside, id, into.leaf.id, 'center');
+}
 export function openPanel(id: string) {
-  const f = frames().find((x) => x.leaf.tabs.includes(ws().focus));
-  act('open', id, f && f.w < f.h * 1.25 ? 'bottom' : 'right');
+  lay.value = roomFor(lay.value, id);
   const side = dockOf(lay.value, id);
   if (side) { if (id === 'sessions') collapsed.value = false; if (isPhone()) drawer.value = side; }
   else drawer.value = null;

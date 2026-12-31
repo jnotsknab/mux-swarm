@@ -68,7 +68,7 @@ public static partial class ServeMode
             scripts += $" 'sha256-{Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(m.Groups[1].Value)))}'";
         return $"default-src 'self'; script-src {scripts} 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; " +
                "font-src 'self' https://fonts.gstatic.com; " +
-               "media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' blob: data: ws: wss: ipc: http://ipc.localhost; " +
+               "media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' blob: data: http: https: ws: wss: ipc: http://ipc.localhost; " +
                "frame-src 'self' blob: http: https:; object-src 'none'; base-uri 'none'";
     }
 

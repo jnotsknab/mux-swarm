@@ -3,6 +3,7 @@ import { html, useEffect, useRef, useState } from 'mux';
 import { ask } from '../pop.js';
 import { Icon } from '../icons.js';
 import { toast } from '../../app.js';
+import { Access } from '../access.js';
 import { lay, ws, act, isPhone } from '../workspace.js';
 import { panelsOf, dockOf, leaves } from '../../core/layout.js';
 import * as docs from './docs.js';
@@ -114,6 +115,7 @@ export function WorkspacePanel() {
       ${d!.compare != null && html`<button class="btn quiet" onClick=${() => docs.set(d!, { compare: null })}>Close compare</button>`}
       ${d!.dirty && html`<button class="btn quiet" onClick=${async () => { if (await ask({ title: 'Throw away the changes?', text: 'The file goes back to what is saved.', ok: 'Throw away', danger: true })) void docs.revert(d!); }}>Revert</button>`}
       ${d!.editable && html`<button class="btn main" disabled=${!d!.dirty || d!.saving} title="Save (Ctrl+S)" onClick=${() => void docs.save(d!)}>Save</button>`}</div>`}
+    ${textual && d!.why === 'Read-only: serve.editable is off' && html`<div class="ws-access"><${Access} kind="editable" onDone=${() => void docs.load(d!)}/></div>`}
     ${d && html`<${Conflict} d=${d}/>`}
     <div class="ws-body" key=${d?.id || 'none'}>${d ? html`<${Body} d=${d}/>` : html`<div class="blank"><p>Open a file from the Files panel or a file chip, or type a web address above.</p><div class="row"><button class="btn" onClick=${() => dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'files' }))}>Browse files</button></div></div>`}</div></div>`;
 }

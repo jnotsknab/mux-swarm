@@ -56,6 +56,8 @@ public static partial class ServeMode
 
     /// <summary>Resolved auth token (literal or env-var expanded). Empty when auth disabled.</summary>
     private static string _authToken = "";
+    private static bool _isThreadChild;
+    private static bool _loopbackOnly;
     /// <summary>True when serve-layer auth is active (enabled AND a non-empty token resolved).</summary>
     private static bool _authEnabled;
 
@@ -632,7 +634,9 @@ public static partial class ServeMode
     /// <summary>Record what the server listens on (empty: not listening).</summary>
     internal static void RecordBoundAddresses(IEnumerable<string> urls)
     {
-        var open = urls.FirstOrDefault(url => !IsLoopbackUrl(url));
+        var bound = urls.ToList();
+        _loopbackOnly = bound.Count > 0 && bound.All(IsLoopbackUrl);   // unknown until the server has started
+        var open = bound.FirstOrDefault(url => !IsLoopbackUrl(url));
         _openAddress = open is null ? null : BindingAddress.Parse(open);
     }
 
@@ -710,6 +714,7 @@ public static partial class ServeMode
         // A thread child authenticates with its own one-shot token from the parent, never the shared one.
         if (ServeThreads.TakeChildToken() is { } childToken)
         {
+            _isThreadChild = true;
             _authToken = childToken;
             _authEnabled = true;
             return;
