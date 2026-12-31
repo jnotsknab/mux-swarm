@@ -483,6 +483,17 @@ public sealed class ExtensionAppsBuildTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Unauthorized, (await Send(_http, $"http://127.0.0.1:{port}/", ("Cookie", $"mux_frame_{port}={cookie.Split('=')[1]}"))).StatusCode);
     }
 
+    [Fact]
+    public async Task FramesOpenedAtTheSameTimeLeaveNoPortOpen()
+    {
+        var (program, _) = await StartProgram();
+        var opened = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Run(() =>
+            FrameProxy.OpenAsync("board", $"http://127.0.0.1:{program}", new Dictionary<string, string>(), "127.0.0.1", 0))));
+        await FrameProxy.CloseAsync("board");
+        foreach (var (port, _) in opened)
+            await Assert.ThrowsAsync<HttpRequestException>(() => _http.GetAsync($"http://127.0.0.1:{port}/"));
+    }
+
     [Theory]
     [InlineData("http://192.168.1.5:80")]
     [InlineData("http://localhost:80")]
