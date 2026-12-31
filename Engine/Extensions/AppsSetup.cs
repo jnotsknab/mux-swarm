@@ -42,7 +42,6 @@ internal static class AppsSetup
             {
                 ExtensionHub.SaveConfig(root => root.Section("extensions")["enabled"] = true);
                 App.Config.Extensions.Enabled = true;
-                ExtensionHub.SaveConfig(root => root.Section("extensions")["enabled"] = true);
                 App.LoadExtensions(announce: false);
             }
             MuxConsole.WriteSuccess(was && text is null ? $"Apps are already on for {name}."
