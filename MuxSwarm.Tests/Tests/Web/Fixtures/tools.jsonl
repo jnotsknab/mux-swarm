@@ -1,0 +1,14 @@
+{"type":"user_input","text":"Run three tools"}
+{"type":"agent_turn_start","agent":"Tester"}
+{"type":"tool_call","agent":"Tester","tool":"Filesystem_read_text_file","callId":"call_a","args":"{\"path\": \"alpha.txt\"}"}
+{"type":"tool_call","agent":"Tester","tool":"Filesystem_list_directory","callId":"call_b","args":"{\"path\": \"bravo-dir\"}"}
+{"type":"tool_call","agent":"Tester","tool":"Shell_execute_command","callId":"call_c","args":"{\"command\": \"charlie --run\"}"}
+{"type":"tool_result","agent":"Tester","tool":"Shell_execute_command","result":"output-of-charlie","callId":"call_c"}
+{"type":"tool_result","agent":"Tester","tool":"Filesystem_read_text_file","result":"output-of-alpha","callId":"call_a"}
+{"type":"tool_result","agent":"Tester","tool":"Filesystem_list_directory","result":"output-of-bravo","callId":"call_b","isError":true}
+{"type":"tool_call","agent":"Tester","tool":"Filesystem_read_text_file","callId":"call_d","args":"{\"path\": \"delta.txt\"}"}
+{"type":"tool_result","agent":"Tester","tool":"Filesystem_read_text_file","result":"output-of-delta","callId":"call_d"}
+{"type":"stream","text":"All tools returned."}
+{"type":"stream_end"}
+{"type":"agent_turn_end","tokens":1500}
+{"type":"prompt","message":">"}

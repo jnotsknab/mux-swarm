@@ -1,0 +1,4 @@
+{"type":"stream_end"}
+{"type":"warning","message":"Turn cancelled by user"}
+{"type":"agent_turn_end","tokens":1500}
+{"type":"prompt","message":">"}

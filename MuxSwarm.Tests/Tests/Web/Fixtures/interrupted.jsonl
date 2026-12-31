@@ -1,0 +1,8 @@
+{"type":"user_input","text":"write a long essay"}
+{"type":"agent_turn_start","agent":"Tester"}
+{"type":"thinking_start","agent":"Tester"}
+{"type":"thinking_update","agent":"Tester","status":"[calling: Filesystem_read_text_file]"}
+{"type":"thinking_end","agent":"Tester"}
+{"type":"stream","text":"Thinking about the essay.","reasoning":true}
+{"type":"tool_call","agent":"Tester","tool":"Shell_execute_command","callId":"call_i","args":"{\"command\": \"sleep 60\"}"}
+{"type":"stream","text":"Once upon a time "}

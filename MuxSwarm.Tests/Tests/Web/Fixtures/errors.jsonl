@@ -1,0 +1,7 @@
+{"type":"user_input","text":"break something"}
+{"type":"agent_turn_start","agent":"Tester"}
+{"type":"tool_call","agent":"Tester","tool":"Shell_execute_command","callId":"call_e","args":"{\"command\": \"false\"}"}
+{"type":"tool_result","agent":"Tester","tool":"Shell_execute_command","result":"exit status 1: broken","callId":"call_e","isError":true}
+{"type":"error","message":"Model request failed: upstream returned HTTP 500"}
+{"type":"agent_turn_end","tokens":1500}
+{"type":"prompt","message":">"}

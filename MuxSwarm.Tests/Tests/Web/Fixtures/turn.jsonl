@@ -1,0 +1,14 @@
+{"type":"user_input","text":"Summarise the readme"}
+{"type":"agent_turn_start","agent":"Tester"}
+{"type":"thinking_start","agent":"Tester"}
+{"type":"thinking_update","agent":"Tester","status":"[calling: Filesystem_read_text_file]"}
+{"type":"thinking_end","agent":"Tester"}
+{"type":"stream","text":"The user wants a summary. ","reasoning":true}
+{"type":"stream","text":"I will read the file first.","reasoning":true}
+{"type":"tool_call","agent":"Tester","tool":"Filesystem_read_text_file","callId":"call_1","args":"{\"path\": \"docs/README.md\"}"}
+{"type":"tool_result","agent":"Tester","tool":"Filesystem_read_text_file","result":"# Sample\nfirst file line","callId":"call_1"}
+{"type":"stream","text":"The readme describes "}
+{"type":"stream","text":"a **sample** project:\n\n- one\n- two\n\n```js\nconsole.log(1);\n```\n"}
+{"type":"stream_end"}
+{"type":"agent_turn_end","tokens":1500}
+{"type":"prompt","message":">"}
