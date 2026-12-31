@@ -365,6 +365,7 @@ internal sealed class ExtensionProcess : IDisposable
         AddStderr($"[exited{(code is { } c ? $" with code {c}" : "")}]");
         // Unexpected exit only (Dispose clears IsRunning first): its tools, commands and chips are gone.
         State.HookWorker.Emit("extension_process_exited", summary: Name, data: [("extension", Name), ("exitCode", code)]);
+        ExtensionHub.Changed(Name);   // open pages show that it stopped and offer to start it again
     }
 
     /// <summary>Close stdin, give the process a moment to exit on its own, then kill it.</summary>

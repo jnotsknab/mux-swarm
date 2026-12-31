@@ -1,0 +1,19 @@
+@layer ext {
+.vault { display: flex; height: 100%; min-height: 0; container-type: inline-size; position: relative; }
+.vt-side { width: 210px; flex: none; border-right: 1px solid var(--border); padding: 8px; display: flex; flex-direction: column; gap: 8px; overflow: auto; }
+.vt-side ul button { width: 100%; padding: 4px 6px 4px 10px; border-radius: var(--radius); display: block; min-height: 28px; }
+.vt-side ul { flex: none; } .vt-side ul button:hover, .vt-side ul button.on { background: var(--tint); } .vt-side ul button.on { font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); } .vt-side > .btn { justify-content: center; } .vt-side li small { display: block; }
+.vt-side details small { overflow-wrap: anywhere; } .vt-side form { display: flex; gap: 4px; margin-top: 6px; } .vt-side form input { min-width: 0; flex: 1; }
+.vt-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.vt-bar { padding: 6px 16px; border-bottom: 1px solid var(--border); }
+.vt-read { flex: 1; overflow: auto; padding: 10px 16px; }
+.vt-edit { flex: 1; border: 0; resize: none; padding: 10px 16px; background: var(--input); color: var(--text); font: var(--code)/1.6 var(--mono); }
+.vt-conflict { display: flex; flex-direction: column; gap: 6px; flex: none; border: 1px solid var(--amber); margin: 8px; padding: 8px; border-radius: var(--radius); }
+.vt-conflict pre { max-height: min(190px, 22vh); overflow: auto; font: var(--code) var(--mono); background: var(--card); padding: 6px; margin: 0; white-space: pre-wrap; flex: 0 1 auto; min-height: 60px; }
+.vt-conflict > * { flex-shrink: 0; }
+.vt-back { margin-top: 18px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; border-top: 1px solid var(--border); padding-top: 8px; }
+.vt-mine { padding: 0 16px; } .vt-edit:focus-visible { outline-offset: -2px; }
+.vt-unsaved { color: var(--amber); font-size: var(--small); } .vault .vt-read.scroll, .vault .vt-side.scroll { height: auto; }
+.vt-toggle { display: none; }
+@container (max-width: 520px) { .vt-bar b { flex: 1 0 100%; order: -1; } .vt-bar .vt-toggle { margin-right: auto; } .vault.list .vt-bar b { flex-basis: 0; } .vt-side { display: none; } .vt-toggle { display: inline-flex; gap: 4px; } .vault.list .vt-side { display: flex; position: absolute; inset: 42px 0 0 0; width: auto; background: var(--bg); z-index: 2; } }
+}

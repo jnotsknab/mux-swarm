@@ -10,7 +10,9 @@ import { exts, extInfo, openPanel, post, tell, compose, type Ext } from './ext.j
 const STATE: Record<string, string> = { on: 'On', disabled: 'Off', untrusted: 'Not trusted', closed: 'Not opened', waiting: 'Waits for you', error: 'Error' };
 const TEMPLATE: Record<string, string> = { blank: 'Blank', checklist: 'Checklist (browser and terminal)', timer: 'Focus timer' };
 const chosen = signal(''), editing = signal<{ name: string; path?: string } | null>(null);
-const failing = (x: Ext) => x.state === 'error' || Object.values(x.reports).some((r) => !r.ok) || (x.state === 'on' && x.errors.length > 0);
+/** It should run a process, and does not: it crashed or could not start. */
+const stopped = (x: Ext) => x.state === 'on' && x.process && !x.pid;
+const failing = (x: Ext) => x.state === 'error' || stopped(x) || Object.values(x.reports).some((r) => !r.ok) || (x.state === 'on' && x.errors.length > 0);
 export function edit(name: string, path?: string) { editing.value = { name, path }; openPanel('source'); }
 
 // ---- the apps that ship with Mux: only files until one is opened
@@ -55,6 +57,7 @@ function Detail({ x }: { x: Ext }) {
       ${app && on && html`<button class="btn main" onClick=${async () => { if (await tell(post(`/api/apps/${n}/keep`))) toast(`Kept. ${n} is now an extension.`); }}><${Icon} name="bookmark" size=${14}/> Keep</button>`}
       ${x.state === 'untrusted' && html`<button class="btn main" onClick=${() => enable(true, true)}>Trust and turn on</button>`}
       ${x.state === 'disabled' && html`<button class="btn main" onClick=${() => enable(true)}>Turn on</button>`}
+      ${stopped(x) && html`<button class="btn main" onClick=${() => tell(post(`/api/ext/${n}/reload`))}><${Icon} name="refresh" size=${14}/> Start again</button>`}
       <button class="btn" onClick=${() => edit(n)}><${Icon} name="edit" size=${14}/> Source</button>
       ${on && html`<button class="btn" onClick=${() => (app ? tell(post(`/api/apps/${n}/close`)) : enable(false))}>${app ? 'Close' : 'Turn off'}</button>`}
       ${app && html`<button class="btn quiet" onClick=${async () => { if (confirm(`Delete ${n}? Its folder moves to apps/.trash.`) && await tell(api(`/api/apps/${n}`, { method: 'DELETE' }))) toast(`${n} moved to apps/.trash.`); }}><${Icon} name="trash" size=${14}/> Delete</button>`}</div>
@@ -73,7 +76,7 @@ export function Extensions() {
   }
   const group = (kind: string, title: string, none: string) => {
     const l = list.filter((e) => e.kind === kind);
-    return html`<h3>${title}</h3>${l.length ? html`<ul class="ext-list">${l.map((e) => html`<li key=${e.name}><button aria-current=${e === x} onClick=${(ev: any) => { chosen.value = e.name; const main = ev.currentTarget.closest('.ext').querySelector('.ext-main'); if (main.offsetLeft < 40) requestAnimationFrame(() => main.scrollIntoView({ block: 'start', behavior: 'smooth' })); }}><span class=${'mark ' + (failing(e) ? 'bad' : e.state === 'on' ? 'ok' : e.state === 'waiting' ? 'wait' : '')}></span><b>${e.name}</b><small>${STATE[e.state] || e.state}</small></button></li>`)}</ul>` : html`<p class="muted">${none}</p>`}`;
+    return html`<h3>${title}</h3>${l.length ? html`<ul class="ext-list">${l.map((e) => html`<li key=${e.name}><button aria-current=${e === x} onClick=${(ev: any) => { chosen.value = e.name; const main = ev.currentTarget.closest('.ext').querySelector('.ext-main'); if (main.offsetLeft < 40) requestAnimationFrame(() => main.scrollIntoView({ block: 'start', behavior: 'smooth' })); }}><span class=${'mark ' + (failing(e) ? 'bad' : e.state === 'on' ? 'ok' : e.state === 'waiting' ? 'wait' : '')}></span><b>${e.name}</b><small>${stopped(e) ? 'Stopped' : STATE[e.state] || e.state}</small></button></li>`)}</ul>` : html`<p class="muted">${none}</p>`}`;
   };
   return html`<div class="ext scroll"><div class="ext-side">${group('extension', 'Extensions', 'None installed.')}${group('app', 'Mini apps', 'None open yet.')}<${Gallery}/><${NewApp}/></div>
     ${x ? html`<${Detail} key=${x.name} x=${x}/>` : html`<div class="ext-main"><h2>Nothing here yet</h2><p>Ask the agent for the view you are missing. It writes a mini app and opens it as a panel.</p><p class="muted">An extension can also replace these parts: ${partNames().join(', ')}.</p></div>`}</div>`;

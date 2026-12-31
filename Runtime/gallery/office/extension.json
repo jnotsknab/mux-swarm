@@ -1,0 +1,119 @@
+{
+ "name": "office",
+ "version": "1.0.0",
+ "description": "Documents, sheets and slides as pages; edits tables and puts them into a report.",
+ "process": {
+  "command": "python",
+  "args": [
+   "-u",
+   "main.py"
+  ]
+ },
+ "commands": [
+  {
+   "name": "office",
+   "description": "Open the Office panel",
+   "immediate": true
+  }
+ ],
+ "tools": [
+  {
+   "name": "files",
+   "description": "List the documents, their folder, and whether LibreOffice was found.",
+   "parameters": {
+    "type": "object",
+    "properties": {}
+   }
+  },
+  {
+   "name": "open",
+   "description": "Show a document's pages in the panel.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string"
+     }
+    }
+   },
+   "timeoutSeconds": 300
+  },
+  {
+   "name": "table",
+   "description": "Read a sheet of a spreadsheet.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string"
+     },
+     "sheet": {
+      "type": "string"
+     }
+    }
+   },
+   "timeoutSeconds": 300
+  },
+  {
+   "name": "set_cell",
+   "description": "Change one cell of a .fods sheet without formulas. row and col count from 1; old is the value you read there.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string"
+     },
+     "sheet": {
+      "type": "string"
+     },
+     "row": {
+      "type": "integer"
+     },
+     "col": {
+      "type": "integer"
+     },
+     "old": {
+      "type": "string"
+     },
+     "value": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  {
+   "name": "send_table",
+   "description": "Put a sheet into the report document, with a chart.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string"
+     },
+     "sheet": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     }
+    }
+   },
+   "timeoutSeconds": 300
+  }
+ ],
+ "web": {
+  "api": 1,
+  "css": [
+   "view.css"
+  ],
+  "components": [
+   {
+    "id": "view",
+    "module": "view.js",
+    "slot": "panel",
+    "title": "Office",
+    "icon": "columns"
+   }
+  ]
+ }
+}

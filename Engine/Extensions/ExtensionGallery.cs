@@ -31,7 +31,14 @@ internal static class ExtensionGallery
     internal static async Task<ExtensionHub.AppResult> OpenAsync(string name, CancellationToken ct = default)
     {
         if (List().FirstOrDefault(i => i.Name == name) is not { } item) return new(false, $"no ready-made app is named {name}");
-        if (item.State == "on") return new(true, "already open", "on");
+        if (item.State == "on")
+        {
+            // An app whose process ended is still listed as open: opening it again starts it again.
+            var has = ExtensionRegistry.Loaded.Extensions.FirstOrDefault(e => e.Name == name)?.Process is not null;
+            if (!has || ExtensionHost.Running.Any(p => p.Name == name && p.IsRunning)) return new(true, "already open", "on");
+            ExtensionHub.Reload(name);
+            return new(true, "started again", "on");
+        }
         if (ExtensionHub.Find(name) is { Kind: "extension" }) return new(false, $"{name} is installed but not running; turn it on in the extensions list");
         var target = Path.Combine(ExtensionHub.AppsDirectory, name);
         if (!File.Exists(Path.Combine(target, "extension.json")))

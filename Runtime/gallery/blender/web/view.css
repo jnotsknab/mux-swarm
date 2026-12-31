@@ -1,0 +1,17 @@
+@layer ext {
+.pane:has(.blender) { container-type: size; } .blender > * + * { margin-top: 0; }
+.blender { display: flex; flex-direction: column; gap: 10px; }
+.bl-stage { position: relative; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); aspect-ratio: 4/3; width: min(100%, 62cqh); min-width: min(100%, 240px); flex: none; align-self: center; overflow: hidden; }
+.bl-stage img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.bl-object { width: 150px; } .blender input[type=color] { width: 40px; height: 28px; padding: 2px; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--input); } .bl-empty { position: absolute; inset: 0; display: grid; place-items: center; }
+.bl-bar { position: absolute; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--border); padding: 4px 8px; font: var(--small) var(--mono); }
+.bl-bar i { position: absolute; left: 0; top: -2px; height: 3px; background: var(--accent); transition: width var(--t2) var(--out); }
+.bl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px 36px; } .bl-grid fieldset { min-width: 0; }
+.bl-grid legend { font-weight: 600; margin-bottom: 4px; }
+.bl-grid label { display: grid; grid-template-columns: 6.5em 1fr 3.2em; align-items: center; gap: 8px; font-size: var(--small); min-height: 28px; }
+.bl-grid input { width: 100%; accent-color: var(--accent); } .bl-grid output { font-family: var(--mono); text-align: right; }
+.bl-off, .bl-err { border: 1px solid var(--red); border-radius: var(--radius); padding: 8px 10px; } .bl-off small { display: block; }
+.bl-err { white-space: pre-wrap; color: var(--red); }
+.bl-term summary { cursor: pointer; color: var(--muted); font-size: var(--small); }
+.bl-term pre { height: auto; max-height: 180px; margin-top: 6px; }
+}

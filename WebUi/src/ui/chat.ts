@@ -10,6 +10,7 @@ import { Clamp, CopyButton, anchor, folds, over, previewLines } from './fold.js'
 import { Group, Single, ToolCard, secs } from './tools.js';
 import { cur, send, resume, threads, maxThreads, sessions, health } from '../app.js';
 import { setPref } from '../prefs.js';
+import { Sent, pathText } from './files/chips.js';
 
 /** The saved session being read (from the sidebar), or null. */
 export const viewing = signal<{ name: string; title: string; parts: any[] | null } | null>(null);
@@ -51,7 +52,7 @@ const Ask = register('prompt.card', function StockAsk({ it, session }: { it: Ite
   if (a != null) {
     const label = a === '(closed)' ? 'Closed without an answer' : a === 'cancel' ? 'Cancelled' : type === 'confirm_request' ? (({ y: 'Yes', n: 'No' } as any)[a] || a)
       : secret ? '(hidden)' : opts.length ? a.split(',').map((n: string) => (/^\d+$/.test(n) ? opts[+n - 1] || n : n.replace(/^=/, ''))).join(', ') : a.replace(/^=/, '');
-    return html`<div class="ask done"><${Markdown} text=${prompt || ''}/><p class="answer"><${Icon} name=${a === '(closed)' || a === 'cancel' ? 'x' : 'check'} size=${14}/> ${label}</p></div>`;
+    return html`<div class="ask done"><${Markdown} text=${prompt || ''} chips=${opt('fileChips', true)}/><p class="answer"><${Icon} name=${a === '(closed)' || a === 'cancel' ? 'x' : 'check'} size=${14}/> ${label}</p></div>`;
   }
   const key = (e: any) => {
     if (e.target.matches('input,textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -77,19 +78,21 @@ const UserMessage = register('message.user', function StockUser({ it, session }:
   const files = [...String(it.text).matchAll(/\[file:\s*(.+?)\]/g)].map((m) => m[1]);
   const text = String(it.text).replace(/\[file:\s*.+?\]\n?/g, '').trim();
   const lines = text.split('\n').length, long = text.length > 900 || lines > 14;
+  const chips = opt('fileChips', true);
   return html`<div class=${'user' + (it.undone ? ' undone' : '')} data-mux="msg-user">
-    ${files.length > 0 && html`<p class="attached">${files.map((f) => html`<span key=${f} title=${f}><${Icon} name="file" size=${12}/>${f.split(/[\\/]/).pop()}</span>`)}</p>`}
+    ${chips && files.length > 0 && html`<${Sent} text=${String(it.text)}>${() => null}<//>`}
+    ${!chips && files.length > 0 && html`<p class="attached">${files.map((f) => html`<span key=${f} title=${f}><${Icon} name="file" size=${12}/>${f.split(/[\\/]/).pop()}</span>`)}</p>`}
     <div class="said"><div class="meta">${it.steer && html`<span class="steer">sent while the agent was working</span>`}${it.undone && html`<span class="steer">undone</span>`}
       ${it.at > 0 && opt('showTimestamps', true) && html`<time>${time(it.at)}</time>`}
       <span class="acts"><${CopyButton} text=${text} label="Copy message" what="Message copied."/>
       ${session && html`<button type="button" class="act" title="Put into the message box" aria-label="Put into the message box" onClick=${() => { session.draft.value = text; focusComposer(); }}><${Icon} name="edit" size=${14}/></button>`}</span></div>
-    ${text && html`<div class="bubble">${long ? html`<${Clamp} lines=${10} fold=${true} more=${`Show all ${lines} lines`}><p>${text}</p><//>` : html`<p>${text}</p>`}</div>`}</div></div>`;
+    ${text && html`<div class="bubble">${long ? html`<${Clamp} lines=${10} fold=${true} more=${`Show all ${lines} lines`}><p>${pathText(text)}</p><//>` : html`<p>${pathText(text)}</p>`}</div>`}</div></div>`;
 });
 export const focusComposer = () => requestAnimationFrame(() => (document.querySelector('[data-mux=composer-input]') as HTMLElement | null)?.focus());
 
 const AgentMessage = register('message.agent', function StockAgent({ it, session, newest, fold }: { it: Item; session?: Session; newest?: boolean; fold?: boolean }) {
   const done = it.done.value, text: string = it.text.value;
-  const body = html`<${Markdown} text=${text}/>`;
+  const body = html`<${Markdown} text=${text} chips=${done && opt('fileChips', true)}/>`;
   return html`<div class=${'agent' + (done ? '' : ' streaming') + (it.undone ? ' undone' : '')} data-mux="msg-agent">
     <${Clamp} lines=${previewLines()} fold=${!!fold} off=${!(done && folds() && over(text.length))} more=${`Show the whole reply (${text.split('\n').length} lines)`}>${body}<//>
     ${done && text && html`<div class=${'meta' + (newest ? ' on' : '')}><span class="acts"><${CopyButton} text=${text} label="Copy reply" what="Reply copied."/>
@@ -192,7 +195,7 @@ function View({ it, session, ctx }: { it: any; session?: Session; ctx?: { newest
     case 'tool': return html`<${Single} it=${it}/>`;
     case 'group': return html`<${Group} run=${it.run}/>`;
     case 'ask': return html`<${Ask} it=${it} session=${session}/>`;
-    case 'note': return it.level === 'error' ? html`<div class="note error" role="alert"><${Icon} name="alert" size=${14}/><span>${it.text}</span><${CopyButton} text=${it.text} label="Copy error"/></div>` : html`<p class=${'note ' + it.level + (it.reply ? ' reply' : '')}>${it.text}</p>`;
+    case 'note': return it.level === 'error' ? html`<div class="note error" role="alert"><${Icon} name="alert" size=${14}/><span>${pathText(it.text)}</span><${CopyButton} text=${it.text} label="Copy error"/></div>` : html`<p class=${'note ' + it.level + (it.reply ? ' reply' : '')}>${pathText(it.text)}</p>`;
     case 'divider': return html`<p class="divider"><span>${it.text}</span></p>`;
     case 'command': return html`<p class="command">${it.text}</p>`;
     case 'turnend': return html`<${TurnEnd} it=${it} latest=${it.key === ctx?.ended}/>`;

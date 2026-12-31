@@ -1,0 +1,10 @@
+@layer ext {
+.pane:has(.livewin) { container-type: inline-size; } @container (max-width: 520px) { .lw-bar b { flex: 1 0 100%; } .lw-bar small { flex: 1; } }
+.livewin { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.lw-bar, .lw-type { padding: 6px 10px; border-bottom: 1px solid var(--border); } .lw-type { border-bottom: 0; border-top: 1px solid var(--border); }
+.lw-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; background: var(--tint); padding: 8px; container-type: size; }
+.lw-stage canvas { width: min(100cqw, calc(100cqh * var(--shape))); height: auto; background: #fff; border: 1px solid var(--edge); touch-action: none; cursor: crosshair; }
+.lw-stage canvas:focus { outline: 2px solid var(--accent); }
+.lw-off > * { max-width: 620px; } .lw-bad { color: var(--red); }
+.lw-off summary { cursor: pointer; color: var(--muted); font-size: var(--small); } .lw-off details > * + * { margin-top: 8px; } .lw-off pre { height: auto; white-space: pre; overflow-wrap: normal; }
+}

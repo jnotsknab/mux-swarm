@@ -1,0 +1,18 @@
+@layer ext {
+.office { display: flex; flex-direction: column; gap: 10px; } .office > * { flex: none; } .office > * + * { margin-top: 0; }
+.of-end { display: inline-flex; gap: 6px; margin-left: auto; } .of-doc { flex: 1 1 150px; max-width: 320px; } .of-sheet { width: auto; } .of-tabs { display: inline-flex; gap: 6px; }
+.office a.btn { color: inherit; text-decoration: none; }
+.of-pages { display: flex; flex-direction: column; gap: 12px; align-items: center; } .of-pages.wide { align-items: flex-start; overflow-x: auto; }
+.of-pages img { max-width: min(100%, 820px); height: auto; border: 1px solid var(--edge); box-shadow: var(--lift); background: #fff; } .of-pages.wide img { width: 175%; max-width: none; }
+.of-table td { border: 1px solid var(--border); padding: 0; min-width: 70px; } .of-table td:not(:has(input)) { padding: 4px 8px; }
+.of-table tr:first-child { font-weight: 600; background: var(--tint); }
+.of-table input { border: 0; background: transparent; padding: 5px 8px; width: 100%; min-width: 0; font-weight: inherit; }
+.of-chart figcaption { font-weight: 600; margin-bottom: 8px; } .of-chart { margin: 0; }
+.of-bars { display: flex; align-items: flex-end; gap: 8px; border-bottom: 1px solid var(--edge); padding-top: 8px; }
+.of-bars div { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.of-bars i { display: block; width: 100%; max-width: 48px; background: var(--accent); }
+.of-bars output, .of-bars span { font-size: var(--small); overflow: hidden; white-space: nowrap; max-width: 100%; }
+.of-off, .of-err { border: 1px solid var(--red); border-radius: var(--radius); padding: 8px 10px; overflow-wrap: anywhere; } .of-err { white-space: pre-wrap; color: var(--red); }
+.office summary { cursor: pointer; color: var(--muted); font-size: var(--small); } .office details form { margin-top: 6px; max-width: 560px; }
+.office details pre { height: auto; max-height: 180px; margin-top: 6px; }
+}

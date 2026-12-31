@@ -1,0 +1,20 @@
+{
+ "name": "kanban",
+ "version": "1.0.0",
+ "description": "Cards in three columns that you drag. Kept in this browser.",
+ "web": {
+  "api": 1,
+  "css": [
+   "view.css"
+  ],
+  "components": [
+   {
+    "id": "view",
+    "module": "view.js",
+    "slot": "panel",
+    "title": "Kanban",
+    "icon": "columns"
+   }
+  ]
+ }
+}

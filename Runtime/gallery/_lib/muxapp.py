@@ -129,9 +129,9 @@ def watch(path, changed, every=1.0):
             time.sleep(every)
             now = stamp()
             if now != last:
-                last = now
                 try:
                     changed()
+                    last = now
                 except Exception as e:  # noqa: BLE001 - a half-written or locked file: the next change tries again
                     print(f"watch: {e}", file=sys.stderr, flush=True)
     threading.Thread(target=loop, daemon=True).start()
@@ -198,9 +198,31 @@ def contain():
     """Every process this one starts dies with it: turned off, reloaded, crashed or killed.
     Windows: put ourselves into a kill-on-close job; children inherit it and the only handle is ours."""
     if not WINDOWS:
+        # Our own process group, and a small guard outside it: it holds a pipe that closes when this process ends in any way.
         import signal
-        os.setsid()
-        atexit.register(lambda: os.killpg(0, signal.SIGTERM))
+        try:
+            os.setsid()
+        except PermissionError:                              # already the leader of a group
+            pass
+        group = os.getpgrp()
+        if group != os.getpid():
+            return
+        gone, _held = os.pipe()
+        _job.append(_held)
+        if os.fork() == 0:
+            os.setsid()
+            os.close(_held)
+            for fd in (0, 1, 2):
+                os.close(fd)
+            os.read(gone, 1)
+            for sig in (signal.SIGTERM, signal.SIGKILL):
+                try:
+                    os.killpg(group, sig)
+                except OSError:
+                    break
+                time.sleep(1)
+            os._exit(0)
+        os.close(gone)
         return
     import ctypes
     from ctypes import wintypes as w
@@ -309,7 +331,14 @@ def load(name, default):
 def save(name, value):
     tmp = DATA / (name + ".tmp")
     tmp.write_text(json.dumps(value, indent=1), encoding="utf-8")
-    tmp.replace(DATA / name)
+    for attempt in range(20):                                # a scanner or another process can hold the file for a moment
+        try:
+            tmp.replace(DATA / name)
+            return
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.05)
 
 
 def url(path):
@@ -321,7 +350,14 @@ def url(path):
 def terminal(title, view):
     if not getattr(terminal, "open", False):
         terminal.open = True
-        request("ui/open", id="view", title=title, view=view)
+
+        def show():                                          # on a thread: the answer comes in through the caller's own loop
+            try:
+                ask("ui/open", id="view", title=title, view=view)
+            except RuntimeError as e:
+                terminal.open = False
+                print(f"terminal view: {e}", file=sys.stderr, flush=True)
+        threading.Thread(target=show, daemon=True).start()
     else:
         request("ui/update", id="view", view=view)
 

@@ -1,0 +1,101 @@
+{
+ "name": "vault",
+ "version": "1.0.0",
+ "description": "Shares a folder of Markdown notes: list, search, links, safe editing next to other programs.",
+ "process": {
+  "command": "python",
+  "args": [
+   "-u",
+   "main.py"
+  ]
+ },
+ "commands": [
+  {
+   "name": "vault",
+   "description": "Open the notes folder",
+   "immediate": true
+  }
+ ],
+ "tools": [
+  {
+   "name": "list",
+   "description": "List the notes.",
+   "parameters": {
+    "type": "object",
+    "properties": {}
+   }
+  },
+  {
+   "name": "search",
+   "description": "Search the text of all notes.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  {
+   "name": "read",
+   "description": "Read a note: its text, its version, and which notes link to it.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "note": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  {
+   "name": "write",
+   "description": "Write a note. Pass the version you read (leave it out for a new note); a note that changed since is never overwritten.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "note": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     },
+     "version": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  {
+   "name": "append",
+   "description": "Add text to the end of a note.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "note": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     }
+    }
+   }
+  }
+ ],
+ "web": {
+  "api": 1,
+  "css": [
+   "view.css"
+  ],
+  "components": [
+   {
+    "id": "view",
+    "module": "view.js",
+    "slot": "panel",
+    "title": "Notes folder",
+    "icon": "book"
+   }
+  ]
+ }
+}

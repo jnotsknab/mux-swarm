@@ -1,0 +1,65 @@
+{
+ "name": "blender",
+ "version": "1.0.0",
+ "description": "Sets up a small scene and renders it in the background.",
+ "process": {
+  "command": "python",
+  "args": [
+   "-u",
+   "main.py"
+  ]
+ },
+ "commands": [
+  {
+   "name": "blender",
+   "description": "Open the Blender panel",
+   "immediate": true
+  }
+ ],
+ "tools": [
+  {
+   "name": "scene",
+   "description": "Read the scene settings and whether Blender was found.",
+   "parameters": {
+    "type": "object",
+    "properties": {}
+   }
+  },
+  {
+   "name": "set_scene",
+   "description": "Change the scene: object (monkey, torus, sphere, cube), color (#rrggbb), metallic, roughness, orbit, height, distance, lens, sun, sun_angle, samples, size.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "changes": {
+      "type": "object"
+     }
+    }
+   }
+  },
+  {
+   "name": "render",
+   "description": "Render the current scene, wait for it, and return the picture's path.",
+   "parameters": {
+    "type": "object",
+    "properties": {}
+   },
+   "timeoutSeconds": 600
+  }
+ ],
+ "web": {
+  "api": 1,
+  "css": [
+   "view.css"
+  ],
+  "components": [
+   {
+    "id": "view",
+    "module": "view.js",
+    "slot": "panel",
+    "title": "Blender",
+    "icon": "max"
+   }
+  ]
+ }
+}

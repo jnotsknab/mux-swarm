@@ -1,0 +1,29 @@
+@layer ext {
+  .ms { container-type: size; display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .ms-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  .ms-error { margin: 0; padding: 6px 12px; color: var(--red); }
+  .ms-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 250px; grid-template-rows: minmax(0, 1fr); }
+  .ms-body[hidden] { display: none; }
+  .ms-stage { min-height: 0; display: flex; flex-direction: column; }
+  .ms-view { flex: 1; min-height: 0; position: relative; }
+  .ms-view { margin-top: 8px; }
+  .ms-under { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 4px 6px 12px; }
+  .ms-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  .ms-stage canvas:active { cursor: grabbing; }
+  .ms-stage canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .ms-size { font: 600 var(--ui-size)/1.3 var(--ui); font-variant-numeric: lining-nums tabular-nums; }
+  .ms-size small { display: block; font-weight: 400; color: var(--muted); }
+  .ms-controls { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; padding: 10px 12px; border-left: 1px solid var(--border); }
+  .ms-row { display: grid; grid-template-columns: minmax(0, 1fr) 68px 24px; align-items: center; column-gap: 6px; padding: 5px 4px 7px; border-radius: var(--radius); transition: background var(--t2) var(--out); }
+  .ms-row.flash { background: var(--tint); box-shadow: inset 2px 0 var(--accent); }
+  .ms-row label small { color: var(--muted); }
+  .ms-row input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); margin: 1px 0 0; }
+  .ms-num { width: 68px; text-align: right; padding: 2px 4px; }
+  .ms-row .ib:disabled { visibility: hidden; } .ms-all { margin: 10px 4px 4px; }
+  .ms-source { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
+  .ms-source pre { flex: 1; margin: 0; overflow: auto; font: 400 var(--code)/1.6 var(--mono); scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+  @container (max-width: 560px) {
+    .ms-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(220px, 48%) minmax(0, 1fr); }
+    .ms-controls { border-left: 0; border-top: 1px solid var(--border); }
+  }
+}

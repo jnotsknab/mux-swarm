@@ -1,0 +1,88 @@
+{
+ "name": "window",
+ "version": "1.0.0",
+ "description": "A desktop program on a virtual screen, shown and used inside a panel.",
+ "process": {
+  "command": "python",
+  "args": [
+   "-u",
+   "main.py"
+  ]
+ },
+ "commands": [
+  {
+   "name": "window",
+   "description": "Open the live window controls",
+   "immediate": true
+  }
+ ],
+ "tools": [
+  {
+   "name": "start",
+   "description": "Start the program on its virtual screen.",
+   "parameters": {
+    "type": "object",
+    "properties": {}
+   },
+   "timeoutSeconds": 60
+  },
+  {
+   "name": "stop",
+   "description": "Stop it.",
+   "parameters": {
+    "type": "object",
+    "properties": {}
+   }
+  },
+  {
+   "name": "click",
+   "description": "Click at x,y of the program's window.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "x": {
+      "type": "number"
+     },
+     "y": {
+      "type": "number"
+     }
+    }
+   }
+  },
+  {
+   "name": "type",
+   "description": "Type text into the program.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "text": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  {
+   "name": "look",
+   "description": "Save a picture of the window and return its path.",
+   "parameters": {
+    "type": "object",
+    "properties": {}
+   }
+  }
+ ],
+ "web": {
+  "api": 1,
+  "css": [
+   "view.css"
+  ],
+  "components": [
+   {
+    "id": "view",
+    "module": "view.js",
+    "slot": "panel",
+    "title": "Live window",
+    "icon": "play"
+   }
+  ]
+ }
+}

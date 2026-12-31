@@ -8,6 +8,9 @@ import { Pickers, ContextGauge, atMenu, leave, sure } from './pickers.js';
 import { copy } from './fold.js';
 import { api } from '../api.js';
 import { prefs } from '../prefs.js';
+import { VoiceButtons, LiveLine } from './voice.js';
+import { fileIndex, find, size, lookup, baseName, fileUrl } from './files/common.js';
+import { openSettings } from './settings.js';
 import { send, agents, commands, toast, cur } from '../app.js';
 import { opt, onEvent, type Session } from '../session.js';
 
@@ -102,19 +105,16 @@ export async function upload(session: Session, list: FileList | File[]) {
     try {
       const r = await api('/api/upload?dir=uploads', { method: 'POST', body: form }, session.id);
       if (!r.filename) throw new Error('Upload failed');
-      const thumb = file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined;
-      session.files.value = [...session.files.peek(), { path: r.filename, name: r.name || file.name, thumb } as { path: string; name: string }];
+      session.files.value = [...session.files.peek(), { path: r.filename, name: r.name || file.name }];
       toast('Attached ' + (r.name || file.name));
     } catch (e: any) { toast('Upload failed: ' + e.message); }
   }
 }
 
-/** Attach a file of the workspace. The engine reads an absolute path, which serve knows. */
-async function attach(session: Session, c: Suggestion) {
-  session.draft.value = c.value.slice(0, c.value.length - c.label.length - 1);
-  let path = c.key, name = c.key.split(/[\\/]/).pop() || c.key;
-  try { const m = await api('/api/file/meta?path=' + encodeURIComponent(c.key), {}, session.id); path = m.path || path; name = m.name || name; } catch { /* the relative path still says which file */ }
-  if (!session.files.peek().some((f) => f.path === path)) session.files.value = [...session.files.peek(), { path, name }];
+/** Attach a file of the sandbox. The engine reads an absolute path, which serve knows. */
+async function attach(session: Session, rel: string) {
+  const m = await lookup(rel), path = m?.path || rel;
+  if (!session.files.peek().some((f) => f.path === path)) session.files.value = [...session.files.peek(), { path, name: m?.name || baseName(rel) }];
 }
 
 // ---- suggestions
@@ -138,20 +138,15 @@ interface Suggestion { key: string; label: string; text: string; from: string; v
 const ranked = (q: string, list: [string, Suggestion][]) => list.map(([name, s]) => [score(q, name), s] as [number, Suggestion]).filter((x) => x[0] >= 0).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
 
 function useSuggestions(session: Session, value: string): Suggestion[] {
-  const [files, setFiles] = useState<any[]>([]), [, redraw] = useState(0);
+  const [, redraw] = useState(0);
   const mention = /(^|\s)@([^\s@]*)$/.exec(value);
-  const dir = mention ? mention[2].slice(0, mention[2].lastIndexOf('/') + 1) : null;
   const skill = /^\/skill(?:\s+(\S*))?$/i.exec(value), agent = /^\/agent\s+(\S*)$/i.exec(value);
-  useEffect(() => {
-    if (dir === null) return;
-    api('/api/list/sandbox' + (dir ? '/' + dir.split('/').filter(Boolean).map(encodeURIComponent).join('/') : ''), {}, session.id)
-      .then((r) => setFiles(r.items || []), () => setFiles([]));
-  }, [dir, session.id]);
   useEffect(() => { if (skill && !skills) { skills = []; api('/api/skills', {}, session.id).then((r) => { skills = r.items || r || []; redraw((n) => n + 1); }, () => { skills = null; }); } }, [!!skill]);
+  // '@' finds files anywhere in the sandbox; picking one attaches it like an upload.
   if (mention) {
-    const q = mention[2].toLowerCase(), head = value.slice(0, value.length - mention[2].length - 1);
-    return files.filter((f) => f.path.toLowerCase().includes(q)).slice(0, 30)
-      .map((f) => ({ key: f.path, label: '@' + f.path + (f.isDir ? '/' : ''), text: f.isDir ? 'folder' : '', from: 'file', value: head + '@' + f.path + (f.isDir ? '/' : ' '), file: true }));
+    const q = mention[2], head = value.slice(0, value.length - q.length - 1);
+    const ix = fileIndex(() => redraw((n) => n + 1));
+    return find(ix.entries.filter((e) => !e.isDir), q, 30).map((f) => ({ key: f.path, label: '@' + f.path, text: size(f.size), from: 'file', value: head, file: true }));
   }
   if (!opt('cmdPaletteEnabled', true) || !value.startsWith('/') || value.includes('\n')) return [];
   if (agent) return ranked(agent[1], agents.value.map((a) => [a.name, { key: a.name, label: '/agent ' + a.name, text: a.role || '', from: 'agent', value: '/agent ' + a.name }]));
@@ -174,7 +169,7 @@ function Actions({ session }: { session: Session }) {
       return { value: cmd, label: ACTION_NAMES[cmd] || String(c?.desc || cmd).split(/\s[([]|[;.:,]\s/)[0], note: cmd, disabled: off, title: off ? 'Needs a running session' : c?.desc };
     }),  { value: ':log', label: 'Log', hint: unread ? `${unread} new warnings or errors` : 'What the engine reported' }, { value: ':clear', label: 'Clear the screen', note: 'Ctrl L' }, { value: ':choose', label: 'Choose actions', hint: 'In Settings' }]} onPick=${(v: string) => {
       close();
-      if (v === ':log') dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'log' })); else if (v === ':clear') session.clear(); else if (v === ':choose') dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'settings' })); else void run(session, v);
+      if (v === ':log') dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'log' })); else if (v === ':clear') session.clear(); else if (v === ':choose') openSettings('composer'); else void run(session, v);
     }}/>`}<//>`;
 }
 
@@ -187,9 +182,8 @@ function StockComposer({ session }: { session: Session }) {
   const ctrl = opt('sendOnEnter', 'enter') === 'ctrl';
   useLayoutEffect(() => { const t = el.current; if (!t || small) return; t.style.height = '0'; t.style.height = Math.min(t.scrollHeight, 220) + 'px'; }, [v, small]);
   const take = (c: Suggestion) => {
-    session.draft.value = c.value; setSel(0); moved.current = false; setDismissed(c.value.endsWith('/') ? '' : c.value); el.current.focus();
-    // A picked file is attached like an upload, so the message carries its [file: ...] reference.
-    if (c.file && !c.key.endsWith('/') && !c.value.endsWith('/')) void attach(session, c);
+    session.draft.value = c.value; setSel(0); moved.current = false; setDismissed(c.value); el.current.focus();
+    if (c.file) void attach(session, c.key);
   };
   const recall = (e: any, step: number) => {
     const h = history(), s = hist.current;
@@ -225,8 +219,9 @@ function StockComposer({ session }: { session: Session }) {
     ${small && html`<button type="button" class="cbar" aria-label="Open the message box" onClick=${() => setCollapsed(false, true)}><${Icon} name="chevron" size=${14}/><span>${working ? 'Working' : v.trim() ? v.split('\n')[0] : 'Message'}</span><kbd>/</kbd></button>
       ${working && html`<button type="button" class="btn stop" onClick=${() => session.stop()}><${Icon} name="stop" size=${14}/> Stop</button>`}`}
     ${list.length > 0 && html`<div class="suggest" role="listbox" aria-label="Suggestions">${list.map((c, i) => html`<button type="button" key=${c.key} role="option" tabindex="-1" aria-selected=${i === at} ref=${(n: any) => i === at && n?.scrollIntoView({ block: 'nearest' })} onMouseDown=${(e: any) => { e.preventDefault(); take(c); }} onClick=${() => take(c)}><b>${c.label}</b><span>${c.text}</span><small>${c.from}</small></button>`)}</div>`}
-    ${session.files.value.length > 0 && html`<div class="files-strip">${session.files.value.map((f, i) => html`<span key=${f.path + i} title=${f.path}>${(f as any).thumb ? html`<img src=${(f as any).thumb} alt=""/>` : html`<${Icon} name="file" size=${14}/>`}${f.name}<button type="button" class="ib" aria-label=${'Remove ' + f.name} onClick=${() => { session.files.value = session.files.value.filter((_, j) => j !== i); }}><${Icon} name="x" size=${14}/></button></span>`)}</div>`}
+    ${session.files.value.length > 0 && html`<div class="files-strip">${session.files.value.map((f, i) => html`<span key=${f.path + i} title=${f.path}>${/\.(png|jpe?g|gif|webp|bmp|avif|svg)$/i.test(f.name) ? html`<img class="f-thumb" src=${fileUrl(f.path)} alt=""/>` : html`<${Icon} name="file" size=${14}/>`}${f.name}<button type="button" class="ib" aria-label=${'Remove ' + f.name} onClick=${() => { session.files.value = session.files.value.filter((_, j) => j !== i); }}><${Icon} name="x" size=${14}/></button></span>`)}</div>`}
     <div class="composer-body" inert=${small}>
+    <${LiveLine}/>
     <button type="button" class="fold-box" title="Fold the message box away (Ctrl+Shift+Space)" aria-label="Fold the message box away" onClick=${() => setCollapsed(true)}><${Icon} name="down" size=${14}/></button>
     <textarea ref=${el} data-autofocus data-mux="composer-input" rows="1" aria-label="Message" placeholder=${(working ? 'Steer while it works. Esc stops.' : 'Ask anything. / for commands, @ for files') + (ctrl ? ' Ctrl+Enter sends.' : '')} value=${v}
       onFocus=${() => { if (collapsed.peek()) setCollapsed(false); }}
@@ -238,6 +233,7 @@ function StockComposer({ session }: { session: Session }) {
       ${opt('showUpload', true) && html`<button type="button" class="ib" title="Attach files" aria-label="Attach files" onClick=${() => pick.current.click()}><${Icon} name="paperclip"/></button>`}
       <${Pickers} session=${session}/><span class="grow"></span>
       <${ContextGauge} session=${session} run=${(c: string) => void run(session, c)}/><${Actions} session=${session}/>
+      <${VoiceButtons} session=${session} send=${() => submit(session)}/>
       ${working && html`<button type="button" class="btn stop" title="Stop (Esc)" onClick=${() => session.stop()}><${Icon} name="stop" size=${14}/> <span>Stop</span></button>`}
       ${(!working || !empty) && html`<button type="button" class="btn main send" disabled=${empty || offline} title=${offline ? 'Not connected' : ctrl ? 'Ctrl+Enter' : 'Enter'} onClick=${() => void submit(session)}><${Icon} name="send" size=${14}/> <span>${working ? 'Steer' : 'Send'}</span></button>`}</div></div></div>`;
 }
@@ -246,8 +242,9 @@ export const Composer = register('composer', StockComposer);
 // ---- keys that work anywhere on the page. A key someone is typing into a field is never taken.
 const typing = (t: any) => !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 addEventListener('keydown', (e) => {
-  if (e.defaultPrevented) return;
   const t = e.target as any;
+  // Keys typed into the browser panel's page belong to that page.
+  if (e.defaultPrevented || t?.closest?.('[data-keys=page]')) return;
   if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === 'Space') { e.preventDefault(); setCollapsed(!collapsed.peek(), true); return; }
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l') {
     if (t?.closest?.('.cm-editor, .monaco-editor, .xterm')) return;
@@ -259,23 +256,7 @@ addEventListener('keydown', (e) => {
   // Esc stops the turn, unless something on top of the page, a list or another field has the key.
   if (e.key === 'Escape' && !overlayOpen() && !(typing(t) && t.dataset?.mux !== 'composer-input') && cur().working.peek()) { e.preventDefault(); cur().stop(); }
 });
-// Files pasted or dropped anywhere on the page are attached. A part that takes them itself (the file browser, an
-// extension) calls preventDefault first, and is left alone.
-const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
-addEventListener('paste', (e) => {
-  const files = e.clipboardData?.files;
-  if (e.defaultPrevented || !files?.length) return;
-  e.preventDefault();
-  void upload(cur(), files);
-});
-// On the document, so this runs before the window-wide guard that refuses drops nothing wants.
-document.addEventListener('dragover', (e) => { if (hasFiles(e)) { if (!e.defaultPrevented) document.documentElement.classList.add('dropping'); e.preventDefault(); } });
-document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.documentElement.classList.remove('dropping'); });
-document.addEventListener('drop', (e) => {
-  document.documentElement.classList.remove('dropping');
-  if (e.defaultPrevented || !e.dataTransfer?.files.length) return;
-  e.preventDefault();
-  void upload(cur(), e.dataTransfer.files);
-});
+// the Voice panel has no message box of its own to send from
+addEventListener('mux:submit', (e: any) => { if (e.detail === cur().id) void submit(cur()); });
 // A question from the agent brings the box back.
 onEvent((s, e) => { if (s.id === cur().id && /^(confirm|select|multiselect|input)_request$/.test(e.type) && collapsed.peek()) setCollapsed(false); });

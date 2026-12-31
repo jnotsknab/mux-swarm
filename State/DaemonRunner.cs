@@ -13,7 +13,7 @@ namespace MuxSwarm.State;
 ///
 /// Start via --daemon CLI flag. Watchdog wraps the process externally.
 /// </summary>
-public sealed class DaemonRunner : IAsyncDisposable
+public sealed partial class DaemonRunner : IAsyncDisposable
 {
     private readonly DaemonConfig _config;
     private readonly CancellationTokenSource _cts = new();

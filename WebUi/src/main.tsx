@@ -1,3 +1,4 @@
+import './migrate.js';
 import { h, html, render, signal, effect, useLayoutEffect, useRef, useState } from 'mux';
 import { connect, connection, rejected, signIn } from './connection.js';
 import { api } from './api.js';
@@ -12,7 +13,10 @@ import { viewing } from './ui/chat.js';
 import { LogButton } from './ui/logpanel.js';
 import { copyText } from './ui/pop.js';
 import { applyLook, startThemes, scheme, LookSettings } from './ui/look.js';
+import { applyPrefs } from './ui/apply.js';
+import { pref, setPref } from './prefs.js';
 import { Slot, startExts } from './ui/ext.js';
+import { graph } from './ui/graph/store.js';
 import { rects, panelsOf, leaves, clone } from './core/layout.js';
 
 const LABELS = { connecting: 'connecting', connected: 'connected', offline: 'disconnected', signin: 'sign in' };
@@ -68,6 +72,7 @@ function LayoutMenu() {
   return html`<div class="tpls">${[...TEMPLATES, ...savedLayouts.value.map((l) => ({ ...l, hint: 'saved by you' }))].map((l) => html`<button key=${l.name} class="tpl" onClick=${() => { useLayout(l.layout); shut('m-layout'); }}><${Thumb} layout=${l.layout}/><b>${l.name}</b><small>${l.hint}</small></button>`)}</div>
     <h3 class="sub-head">Arrange what is open</h3><div class="row wrap">${[['dwindle', 'Spiral'], ['master', 'Main + stack'], ['columns', 'Columns'], ['grid', 'Grid']].map(([k, t]) => html`<button class="btn" key=${k} onClick=${() => act('arrange', k)}>${t}</button>`)}</div>
     <form class="row" onSubmit=${(e: any) => { e.preventDefault(); if (name.trim()) { saveLayout(name.trim().slice(0, 40)); set(''); } }}><input class="field" aria-label="Layout name" placeholder="Save this layout as" value=${name} onInput=${(e: any) => set(e.target.value)}/><button class="btn">Save</button></form>
+    ${savedLayouts.value.length > 0 && html`<div class="row wrap saved-layouts">${savedLayouts.value.map((l) => html`<button class="btn" key=${l.name} title=${'Forget the saved layout ' + l.name} onClick=${() => { savedLayouts.value = savedLayouts.peek().filter((x) => x.name !== l.name); }}>${l.name} <${Icon} name="x" size=${12}/></button>`)}</div>`}
     <button class="btn quiet" onClick=${() => { lay.value = startLayout(); shut('m-layout'); }}>Reset everything</button>`;
 }
 const PanelMenu = () => html`<ul class="plain">${catalog().map((c) => { const at = lay.value.ws.findIndex((w) => panelsOf(w).includes(c.id)); return html`<li key=${c.id}><button onClick=${() => { shut('m-panels'); openPanel(c.id); }}><${Icon} name=${c.icon}/><span>${c.title}</span><small>${at >= 0 ? `on ${at + 1}` : c.from || ''}</small></button></li>`; })}</ul>`;
@@ -84,7 +89,7 @@ function entries() {
   const f = ws().focus;
   const run = (line: string) => () => { send(line); toChat(); };
   return [
-    ...catalog().map((c) => ({ group: 'Panel', text: 'Open ' + c.title, hint: c.from === 'classic' ? 'classic UI' : c.from, run: () => openPanel(c.id) })),
+    ...catalog().map((c) => ({ group: 'Panel', text: 'Open ' + c.title, hint: c.from, run: () => openPanel(c.id) })),
     { group: 'Session', text: 'New thread', run: () => { newThread(); toChat(); } },
     ...[['', 'Main'] as [string, string], ...threads.value.map((t) => [t.id, t.name || session(t.id).title.value || 'Thread ' + t.agent] as [string, string])].map(([id, name]) => ({ group: 'Thread', text: 'Switch to ' + name, run: () => { viewing.value = null; open(id); toChat(); } })),
     { group: 'Session', text: 'Stop the current turn', hint: 'Esc', run: () => cur().stop() },
@@ -104,7 +109,6 @@ function entries() {
     ...[['light', 'Light'], ['dark', 'Dark'], ['system', 'System']].map(([v, t]) => ({ group: 'Look', text: t + ' colours', run: () => { scheme.value = v; } })),
     { group: 'Engine', text: 'Check for updates', run: checkUpdate },
     { group: 'Engine', text: 'Restart serve', run: restartServe },
-    { group: 'Engine', text: 'Use the classic UI', run: () => { location.href = '/'; } },
     ...sessions.value.slice(0, 80).map((s) => ({ group: 'Resume', text: 'Resume ' + (s.tag || s.name), run: () => { viewing.value = null; resume(s.name); toChat(); } })),
   ];
 }
@@ -134,6 +138,7 @@ sidebarHooks.foot = (what) => {
 // ---- keyboard
 const DIR: Record<string, string> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', KeyH: 'left', KeyL: 'right', KeyK: 'up', KeyJ: 'down' };
 addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && (e.target as Element).closest?.('[data-keys=page]')) return; // typed into the browser panel's page
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') { e.preventDefault(); paletteOpen.value = !paletteOpen.value; return; }
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyB') { e.preventDefault(); toggleSidebar(); return; }
   if (!e.altKey || e.getModifierState('AltGraph') || paletteOpen.value) return;
@@ -149,6 +154,7 @@ addEventListener('keydown', (e) => {
 
 function StockHeader() {
   const s = lay.value, st = state(), calls = needs();
+  if (pref('hideHeader')) return html`<button type="button" class="show-header" title="Show the top bar" aria-label="Show the top bar" onClick=${() => setPref('hideHeader', false)}><${Icon} name="chevron" size=${12}/></button>`;
   return html`<header data-mux="header">
     ${isPhone() && html`<button class="hb" aria-label=${'Threads and sessions' + (calls ? `, ${calls} need you` : '')} onClick=${toggleSidebar}><${Icon} name="menu"/>${calls > 0 && html`<span class="sign waiting"></span>`}</button>`}
     <h1 class="logo">MUX</h1>
@@ -165,7 +171,7 @@ const Header = register('header', StockHeader);
 function StockFooter() {
   const s = cur(), ok = state() === 'connected';
   return html`<footer data-mux="footer"><span class=${'mark ' + (ok ? (s.ask.value ? 'wait' : s.working.value ? 'run' : 'ok') : 'bad')}></span>${ok ? (s.ask.value ? 'Needs your answer' : s.working.value ? 'Working' : 'Ready') : 'Reconnecting'}
-    ${Object.entries(s.chips.value).map(([k, v]) => html`<span key=${k} class="fchip" title=${k}>${v}</span>`)}<span class="grow"></span><${LogButton}/><a class="link" href="/">Classic UI</a>${health.value.version && html`<span class="fchip">${health.value.version}</span>`}<span class="keys fchip"><kbd>Ctrl K</kbd> search <kbd>Alt</kbd> + arrows to move around</span></footer>`;
+    ${Object.entries(s.chips.value).map(([k, v]) => html`<span key=${k} class="fchip" title=${k}>${v}</span>`)}<span class="grow"></span><${LogButton}/>${graph.value.nodes.length > 1 && html`<button class="link" onClick=${() => openPanel('graph')}>${graph.value.nodes.length} runtimes</button>`}${health.value.version && html`<span class="fchip">${health.value.version}</span>`}<span class="keys fchip"><kbd>Ctrl K</kbd> search <kbd>Alt</kbd> + arrows to move around</span></footer>`;
 }
 const Footer = register('footer', StockFooter);
 const Toasts = register('toast', () => html`<div class="toasts" role="status">${toasts.value.map((t) => html`<div key=${t.id} class=${'toast' + (t.leaving ? ' leaving' : '')}>${t.from && html`<b>${t.from}</b>`} ${t.text}</div>`)}</div>`);
@@ -176,6 +182,7 @@ function App() {
 }
 
 applyLook();
+applyPrefs();
 startThemes(onEvent);
 startExts();
 render(h(App, null), document.getElementById('app')!);
