@@ -14,7 +14,11 @@ lock = threading.Lock()
 
 def load():
     board = m.load("board.json", None)
-    return {"cards": INITIAL, "new": True} if board is None else board
+    if board is None and not (m.DATA / "board.json").exists():
+        return {"cards": INITIAL, "new": True}
+    if not isinstance(board, dict) or not isinstance(board.get("cards"), list):
+        raise m.Unreadable(f"board.json cannot be read, so nothing was changed. The file was left as it is: {m.DATA / 'board.json'} (it holds no cards)")
+    return board
 
 
 def apply(op):
@@ -83,7 +87,10 @@ def step(card_id, sideways=0, down=0):
 
 
 def view():
-    cards = load()["cards"]
+    try:
+        cards = load()["cards"]
+    except m.Unreadable as e:
+        return m.box(m.text(str(e), "error"), m.text("Close this view and open it again to try once more.", "muted"))
     said = [m.text(shown["message"], "warning")] if shown["message"] else []
     card = next((c for c in cards if c["id"] == shown["card"]), None)
     columns = []

@@ -2,6 +2,7 @@
 import base64
 import json
 import struct
+import sys
 import threading
 
 import muxapp
@@ -12,13 +13,15 @@ params, rev, cache, lock = defaults(), 1, {}, threading.RLock()
 
 
 def read():
-    """Another Mux on this install may have changed the numbers."""
+    """Another Mux on this install may have changed the numbers. Raises Unreadable when they cannot be read."""
     global params, rev
-    try:
-        saved = json.loads(STORE.read_text(encoding="utf-8"))
-        new = clean(saved["params"], defaults()), int(saved["rev"])
-    except (OSError, ValueError, KeyError, TypeError):
+    saved = muxapp.load(STORE.name, None)
+    if saved is None and not STORE.exists():
         return False
+    try:
+        new = clean(saved["params"], defaults()), int(saved["rev"])
+    except (ValueError, KeyError, TypeError) as e:
+        raise muxapp.Unreadable(f"{STORE.name} cannot be read, so nothing was changed. The file was left as it is: {STORE} ({e})") from e
     different, (params, rev) = new != (params, rev), new
     return different
 
@@ -133,6 +136,9 @@ def command(_):
         return {"open": {"id": "view", "title": "3D studio", "view": view()}}
 
 
-read()
+try:
+    read()
+except muxapp.Unreadable as e:                                # shown with the first change; the numbers stay in the file
+    print(e, file=sys.stderr, flush=True)
 muxapp.watch(STORE, elsewhere)
 muxapp.serve({"app/call": app_call, "tool/call": tool_call, "ui/event": ui_event, "command/run": command}, ordered=True)
