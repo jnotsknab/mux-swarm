@@ -13,7 +13,7 @@ import { prefs } from '../prefs.js';
 import { VoiceButtons, LiveLine } from './voice.js';
 import { fileIndex, find, size, lookup, baseName, fileUrl } from './files/common.js';
 import { openSettings } from './settings.js';
-import { send, answer, agents, commands, toast, cur } from '../app.js';
+import { send, answer, asking, agents, commands, toast, cur } from '../app.js';
 import { opt, onEvent, type Session } from '../session.js';
 
 const stored = (key: string, fallback: any) => { try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; } catch { return fallback; } };
@@ -21,7 +21,7 @@ const keep = (key: string, value: any) => { try { localStorage.setItem(key, JSON
 
 // ---- history: the classic page's own list, oldest first
 const HISTORY = 'muxCmdHistory.v1';
-const history = (): string[] => stored(HISTORY, []);
+const history = (): string[] => [stored(HISTORY, [])].flat().filter((x) => typeof x === 'string');
 function remember(text: string) {
   const h = history();
   if (!text || h[h.length - 1] === text) return;
@@ -97,8 +97,11 @@ export async function submit(session: Session): Promise<boolean> {
   take();
   try {
     if (session.working.peek()) return ok = send('__STEER__ ' + full, session);
-    if (command) { if (!await prepare(session, text)) return false; }
+    const known = command && commands.peek().some((c) => c.cmd === text.split(/\s+/)[0].toLowerCase());
+    if (known && asking(session)) return false;
+    if (command && !session.ask.peek()) { if (!await prepare(session, text)) return false; }
     // Another runtime cannot be asked over HTTP; its replayed history says whether a session is open there.
+    else if (session.ask.peek()) { /* the text is the answer */ }
     else if (remoteSocket(session.id) ? !session.mode.peek() : await atMenu(session)) send('/agent', session);
     const question = session.ask.peek();
     ok = question ? answer(question, full, session) : send(full, session);
@@ -252,8 +255,8 @@ export const Composer = register('composer', StockComposer);
 const typing = (t: any) => !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 addEventListener('keydown', (e) => {
   const t = e.target as any;
-  // Keys typed into the browser panel's page belong to that page.
-  if (e.defaultPrevented || t?.closest?.('[data-keys=page]')) return;
+  // Keys typed into the browser panel's page belong to that page, and those of an input method to the input method.
+  if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || t?.closest?.('[data-keys=page]')) return;
   if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === 'Space') { e.preventDefault(); setCollapsed(!collapsed.peek(), true); return; }
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l') {
     if (t?.closest?.('.cm-editor, .monaco-editor, .xterm')) return;

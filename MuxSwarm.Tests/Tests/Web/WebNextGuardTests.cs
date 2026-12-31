@@ -314,4 +314,61 @@ public sealed class WebNextGuardTests(BrowserFixture browser) : IClassFixture<Br
         // Outside a field the shortcuts work everywhere.
         Assert.True(await ui.Page.EvaluateAsync<bool>("() => !document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '2', code: 'Digit2', altKey: true, bubbles: true, cancelable: true }))"));
     }, script: $"Object.defineProperty(navigator, 'platform', {{ get: () => '{platform}' }})");
+
+    [BrowserTheory]
+    [InlineData("muxSettings.v1", """{"customFonts":[{"name":"Broken"},null]}""")]
+    [InlineData("muxSettings.v1", """{"customFonts":"none"}""")]
+    [InlineData("muxui.files.tabs", "[null]")]
+    [InlineData("muxui.files.tabs", "{}")]
+    [InlineData("muxui.pins", "null")]
+    [InlineData("muxCmdHistory.v1", """{"a":1}""")]
+    public Task ADamagedStoredValue_DoesNotStopThePage(string key, string value) => Run(async ui =>
+    {
+        await ui.Box.FillAsync("hello");
+        await ui.Box.PressAsync("Enter");
+        await ui.WaitForSent(1);
+        Assert.Equal(["hello"], ui.Sent);
+        await Expect(ui.Box).ToHaveValueAsync("");
+    }, script: $"localStorage.setItem({JsonSerializer.Serialize(key)}, {JsonSerializer.Serialize(value)})");
+
+    [BrowserFact]
+    public Task EscOfAnInputMethod_DoesNotStopTheTurn() => Run(async ui =>
+    {
+        ui.Emit(new { type = "agent_turn_start", agent = "MuxAgent" });
+        await Expect(ui.Page.Locator(".composer .stop")).ToBeVisibleAsync();
+        const string Esc = "(e, composing) => e.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: composing, bubbles: true, cancelable: true }))";
+        await ui.Box.EvaluateAsync(Esc, true);
+        await ui.Page.WaitForTimeoutAsync(200);
+        Assert.Empty(ui.Sent);
+        await ui.Box.EvaluateAsync(Esc, false);
+        await ui.WaitForSent(1);
+        Assert.Equal(["__CANCEL__"], ui.Sent);
+    });
+
+    [BrowserFact]
+    public async Task ACommand_IsNotTheAnswerToAQuestion()
+    {
+        await Run(async ui =>
+        {
+            ui.Emit(new { type = "input_request", prompt = "Which folder?" });
+            await Expect(ui.Page.Locator("[data-mux=ask]")).ToBeVisibleAsync();
+            await ui.Page.Locator(".ses").First.ClickAsync();
+            await ui.Page.Locator(".thead.saved").GetByRole(AriaRole.Button, new() { Name = "Resume" }).First.ClickAsync();
+            await Expect(ui.Page.Locator(".toasts")).ToContainTextAsync("Answer or cancel it first");
+            await ui.Box.FillAsync("/compact ");
+            await ui.Box.PressAsync("Enter");
+            await ui.Page.WaitForTimeoutAsync(300);
+            Assert.Empty(ui.Sent);
+            await Expect(ui.Box).ToHaveValueAsync("/compact ");
+            await ui.Box.FillAsync("/srv/data");          // a path is an answer
+            await ui.Box.PressAsync("Enter");
+            await ui.WaitForSent(1);
+            Assert.Equal(["/srv/data"], ui.Sent);
+        }, async ui =>
+        {
+            await ui.Json("**/api/sessions", () => """{"items":[{"name":"2026-01-02_10-00-00","mtime":"2026-01-02T10:00:00Z","turnCount":2,"sizeBytes":9999999,"tag":"Old talk"}]}""");
+            await ui.Json("**/api/download/sessions/**", () => "{}");
+            await ui.Json("**/api/commands*", () => """{"items":[{"cmd":"/compact","desc":"Compact","scope":"session","inSessionSafe":true}]}""");
+        });
+    }
 }

@@ -258,7 +258,7 @@ onEvent((s, e) => {
 
 // ---- what was open before the reload, unsaved text included
 (function restore() {
-  const list = saved.peek().slice();
+  const list = saved.peek().filter((t) => typeof t?.id === 'string');
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i)!;
