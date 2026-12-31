@@ -1618,7 +1618,7 @@ public static partial class ServeMode
             inSessionSafe = true,
         }));
 
-        var keybinds = Tui.TuiCommands.Keys.Where(k => k.Keys.Length > 0)
+        var keybinds = Tui.TuiCommands.Keys
             .Select(k => new { keys = k.Keys, desc = k.Desc, context = k.Context })
             .ToList();
 

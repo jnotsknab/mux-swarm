@@ -2574,7 +2574,7 @@ public static partial class MuxConsole
                 sb.AppendLine();
                 sb.AppendLine(ContextTitle(ctx));
                 foreach (var k in Tui.TuiCommands.Keys)
-                    if (k.Context == ctx && k.Keys.Length > 0)
+                    if (k.Context == ctx)
                         sb.AppendLine($"  {k.Keys,-14}{k.Desc}");
             }
             if (!mouseLive) { sb.AppendLine(); sb.AppendLine(mouseHint); }
@@ -2591,7 +2591,7 @@ public static partial class MuxConsole
                 if (keyRows.Count > 0) keyRows.Add("");
                 keyRows.Add($"  [{C.Step}]{Esc(ContextTitle(ctx))}[/]");
                 foreach (var k in Tui.TuiCommands.Keys)
-                    if (k.Context == ctx && k.Keys.Length > 0)
+                    if (k.Context == ctx)
                         keyRows.Add($"    [{C.Prompt}]{Esc(k.Keys.PadRight(14))}[/][{C.Muted}]{Esc(k.Desc)}[/]");
             }
             if (!mouseLive) { keyRows.Add(""); keyRows.Add($"  [{C.Muted}]{Esc(mouseHint)}[/]"); }
@@ -2613,7 +2613,7 @@ public static partial class MuxConsole
             body.AppendLine($"[{C.Step}]{Esc(ContextTitle(ctx))}[/]");   // classic panel gets the same conditional groups
             body.AppendLine($"[{C.Muted}]────────────────────────────────────[/]");
             foreach (var k in Tui.TuiCommands.Keys)
-                if (k.Context == ctx && k.Keys.Length > 0)
+                if (k.Context == ctx)
                     body.AppendLine($"  [{C.Prompt}]{Esc(k.Keys.PadRight(14))}[/][{C.Muted}]{Esc(k.Desc)}[/]");
         }
         if (!mouseLive) body.AppendLine().AppendLine($"[{C.Muted}]{Esc(mouseHint)}[/]");

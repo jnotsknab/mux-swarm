@@ -341,7 +341,7 @@ internal static class TuiCommands
     /// (prompt-level Ctrl+E / Ctrl+G), EscapeKeyListener (mid-turn Esc / Ctrl+E / Ctrl+G), and the
     /// EnterNavMode overlay loop (view navigation).
     /// </summary>
-    public static Shortcut[] Keys => Catalog.Select(Live).ToArray();
+    public static Shortcut[] Keys => Catalog.Select(Live).Where(k => k.Keys.Length > 0).ToArray();
 
     /// <summary>A row bound to an action shows the user's chords once <c>Keybinds.json</c> changes them;
     /// at defaults the hand-written text (with its aliases and notes) is kept.</summary>
@@ -349,7 +349,7 @@ internal static class TuiCommands
     {
         if (row.Action is null || !KeyBinds.Current.TryGetValue(row.Action, out var bind)) return row;
         var defaults = bind.Defaults.Select(d => KeyChord.TryParse(d, out var c) ? c : default);
-        return defaults.SequenceEqual(bind.Combination) ? row : row with { Keys = bind.Label };
+        return defaults.SequenceEqual(bind.Combination) ? row : row with { Keys = bind.Combination.Count == 0 && row.Keys.Length == 0 ? "" : bind.Label };
     }
 
     private static readonly Shortcut[] Catalog =
@@ -384,7 +384,7 @@ internal static class TuiCommands
         new("Ctrl+L",      "Clear the screen (does not cancel; history stays in Ctrl+G)", "turn", KeyAction.TurnRedraw),
         new("Ctrl+T",      "Toggle the team TaskBoard strip", "turn", KeyAction.TurnTaskBoard),
         new("Ctrl+N",      "Open the steer compose box (the agent keeps working)", "turn", KeyAction.TurnSteer),
-        // Tiling actions have no default key; lists skip a row until it is bound.
+        // Tiling actions have no default key; a row appears only once it is bound.
         new("", "Show or hide the sessions sidebar", "prompt", KeyAction.TileSidebar),
         new("", "Close the focused tile", "prompt", KeyAction.TileClose),
         new("", "Maximize or restore the focused tile", "prompt", KeyAction.TileMax),
