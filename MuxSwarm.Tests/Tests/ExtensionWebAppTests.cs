@@ -228,6 +228,11 @@ public sealed class ExtensionWebAppTests : IDisposable
         using var bad = JsonDocument.Parse("""{ "ops": [ { "op": "explode" } ] }""");
         Assert.Null(ExtensionLayout.Apply("agent", good.RootElement));
         Assert.Contains("explode", ExtensionLayout.Apply("agent", bad.RootElement));
+        foreach (var op in new[] { """{ "op": "open" }""", """{ "op": "dock", "side": "left" }""", """{ "op": "dock", "panel": 5, "side": "right" }""", """{ "op": "send", "panel": "", "n": 1 }""" })
+        {
+            using var unnamed = JsonDocument.Parse($$"""{ "ops": [ {{op}} ] }""");
+            Assert.Contains("'panel'", ExtensionLayout.Apply("agent", unnamed.RootElement));   // it left the page blank
+        }
         Assert.Contains("ext_layout", Assert.Single(_events));
     }
 
