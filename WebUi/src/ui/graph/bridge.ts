@@ -56,6 +56,14 @@ function send(peer: Node, msg: string) {
     if (closed) return;
     if ((d.type === 'user_input' && String(d.text).trim() === msg) || (d.type === 'success' && String(d.message || '').includes(msg))) echo = true;
     switch (d.type) {
+      case 'confirm_request': case 'select_request': case 'multiselect_request': case 'input_request': {
+        // The peer reads its next line as the answer, so nothing may be sent on our own now.
+        clearTimeout(start);
+        const options = (d.options || []).map((o: any) => o.label || o).join(', ');
+        sys(`The peer asks: ${String(d.prompt || 'a question').replace(/\[\/?[a-z0-9 #_]*\]/gi, '')}${options ? ' (' + options + ')' : ''}${d.type === 'confirm_request' ? ' (y or n)' : ''}. Your next message answers it.`, 'ask');
+        finish('waiting for your answer', 'online');
+        return;
+      }
       case 'agent_turn_start':
         clearTimeout(start);
         if (echo && !turn) { turn = true; clearTimeout(idle); stream = null; put('turn', d.agent || peer.label, new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })); }
