@@ -30,12 +30,14 @@ public static partial class ServeMode
 
     /// <summary>
     /// Folders /api/file must not serve: the config folder (setup adds it to allowedPaths) unless
-    /// <c>serve.configExposed</c> is on, the same gate as /api/config-files.
+    /// config editing is on, the same gate as /api/config-files. The terminal has no sign-in, so there
+    /// <c>serve.configExposed</c> alone decides.
     /// </summary>
     internal static IReadOnlyList<string> FileExcludes()
     {
         var dir = App.Config?.Filesystem?.ConfigDir;
-        return string.IsNullOrWhiteSpace(dir) || App.Config?.Serve?.ConfigExposed == true ? [] : [dir];
+        bool open = IsServing ? ConfigEditingEnabled : App.Config?.Serve?.ConfigExposed == true;
+        return string.IsNullOrWhiteSpace(dir) || open ? [] : [dir];
     }
 
     /// <summary>
