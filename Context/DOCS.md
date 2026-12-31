@@ -2166,6 +2166,7 @@ page's full authority, so it loads only for an extension in `extensions.trusted`
   `socket: true` (pictures, high rates) only the extension's own WebSocket receives it.
 - Files: `initialize` names a `dataDir` (`Extensions/.data/<name>`) for every extension with `web.api`. Writing there never reloads the
   extension, and the files outlive Keep, Delete and updates. Pages read them at `host.dataUrl(path)`.
+- Saved sessions: `dispatchEvent(new CustomEvent('mux:open-session', { detail: { name, title } }))` shows one in the conversation panel, to read.
 - Local web programs: `frame/open` `{ upstream, headers? }` shows a program that listens on `http://127.0.0.1:<port>` inside a panel. It gets
   its own port next to serve's (serve port + 10 to 17, same bind address) and answers `{ port, ticket }` for `host.frameUrl({ port, ticket }, path)`.
   Only pages that got the ticket can load it; the program sees neither the ticket nor serve's token. `headers` are added to each request.
@@ -2213,6 +2214,15 @@ touched, and a kept app is never offered an update. `/apps` lists what is there,
 The Kanban board (`/board`) is one file shared by the web page, the terminal and the agent. The Live window builds its
 container image only when you press Prepare, and never starts Docker.
 
+**Jobs** (`/apps open jobs`, then the Jobs panel or `/jobs`) runs tasks in plain words in the background. Each job is its own Mux process
+(`--acp`) with its own saved session: the same lead agent, config and tools as a new `/agent` session, but it knows nothing of the open conversation, does not
+appear under Threads and does not count towards `serve.threads.max`. It costs as much memory as a thread, so one job runs at a time; up to 3 can be allowed.
+A job shows its output, the time it took and its answer, and "Open the session" reads the whole session. A question of the agent is shown as
+"Needs you" and waits for the user without a time limit. Operations that need a security approval are refused inside a job, as in every web session.
+Stop ends the turn and keeps the session. Jobs stop when Mux or the app closes; they are then listed as interrupted and are not started again,
+while waiting jobs go on at the next start. The agent can queue and read jobs (`add`, `list`, `result`), not answer or stop them. `/jobs add <task>`,
+`/jobs stop <number>` and `/jobs clear` work in the terminal. Jobs does not run in a sandbox backend, because it could not start Mux there.
+
 ### Extension processes
 
 An extension can run a long-lived process in any language. Processes run with your user
@@ -2244,8 +2254,9 @@ Extensions not listed apply to every agent; `/extensions` shows the scope.
 
 Mux and the process exchange newline-delimited JSON-RPC 2.0 over stdin/stdout:
 
-- First message: notification `initialize` with `{ protocolVersion: 1, muxVersion, name, dir, dataDir }`
+- First message: notification `initialize` with `{ protocolVersion: 1, muxVersion, name, dir, dataDir, folders, mux }`
   (`folders` = where agents may work, for tools that take a path from an agent; empty when sandboxed; `dir` = the extension folder as the process sees it; `dataDir` = its writable folder: always for an extension with `web.api`, otherwise only when sandboxed).
+  `mux` (not in a sandbox) = `{ command, cwd, sessions }`: how to start another Mux on the same config and workspace; add a mode such as `--acp`.
 - Each subscribed event: notification `event` whose params are the hook payload (`event`, `timestamp`,
   plus `agent`, `tool`, `args`, `text`, `summary`, `goalId` as set). The event names and the fields each
   one carries are listed in the table under ## Event Hooks.
@@ -2735,6 +2746,9 @@ GitHub Copilot CLI agent panel, the Intelligent Terminal) drive a Mux single-age
   and `tool_result` carries `callId` + `isError` (additive fields).
 - `ask_user` under ACP: confirm/select/multi_select -> `session/request_permission` on the
   same tool call; free-text asks tell the model to ask in its reply (never reads stdin).
+- A client that announces `clientCapabilities._meta.mux.askUser: true` gets every question as a `_mux/ask_user` request
+  `{ sessionId, toolCallId, question, type, options }` and answers `{ text }`, `{ selected: [index] }` or `{ cancelled: true }`; `ask_user` is then
+  available without plan mode, and the `session/prompt` result carries `_meta.mux` `{ outcome: ok|failed|timeout|interrupted, error? }`.
 - Filesystem + terminal execution and tool permission gating deliberately stay inside Mux's
   own tool layer (not rerouted through the ACP client) - this is spec-compliant (those
   client capabilities are optional).

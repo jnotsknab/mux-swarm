@@ -114,7 +114,11 @@ internal sealed class ExtensionProcess : IDisposable
         string? dataDir = sandbox is null ? appData
             : sandbox.Kind is NativeTools.SandboxKind.Oci or NativeTools.SandboxKind.Sbx ? NativeTools.OciSandbox.GuestWorkDir : appData ?? DataDirectory(name);
         ext._dir = dir;
-        ext.Notify("initialize", new { protocolVersion = ProtocolVersion, muxVersion = App.Version, name, dir = seenDir, dataDir, folders = sandbox is null ? AgentFolders() : [] });
+        ext.Notify("initialize", new
+        {
+            protocolVersion = ProtocolVersion, muxVersion = App.Version, name, dir = seenDir, dataDir,
+            folders = sandbox is null ? AgentFolders() : [], mux = sandbox is null ? MuxCommand.Current() : null
+        });
         return ext;
     }
 
@@ -382,6 +386,7 @@ internal sealed class ExtensionProcess : IDisposable
     {
         if (!IsRunning) return;
         IsRunning = false;
+        if (ProcessCleanup.Ending) { _exited.TrySetResult(); return; }   // stopped together with Mux: nothing to report
         _ = FrameProxy.CloseAsync(Name);
         _outbox.Writer.TryComplete();
         _rpc.CancelAll();

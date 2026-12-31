@@ -1139,7 +1139,7 @@ public static class SingleAgentOrchestrator
             4                                                   // listSkills, readSkill, sleep, mux_refresh
             + (hasVision ? 1 : 0)                               // analyze_image
             + filteredTools.Count                               // filtered MCP tools
-            + ((shouldPlan || systemPromptOverride != null) ? 1 : 0) // ask_user
+            + ((shouldPlan || systemPromptOverride != null || Acp.AcpServer.ClientAnswersQuestions) ? 1 : 0) // ask_user
             + (allowSubAgents ? 1 : 0)                          // delegate_to_agent_lite
             + (allowParallelSubAgents ? 1 : 0)                  // delegate_parallel
             + (teamScope?.Tools.Count ?? 0)                     // team lead tools
@@ -1690,7 +1690,7 @@ public static class SingleAgentOrchestrator
             .. filteredTools
         ];
 
-        if (shouldPlan || systemPromptOverride != null) singleAgentTools.Add(LocalAiFunctions.AskUserTool);
+        if (shouldPlan || systemPromptOverride != null || Acp.AcpServer.ClientAnswersQuestions) singleAgentTools.Add(LocalAiFunctions.AskUserTool);
 
         if (allowSubAgents)
         {
