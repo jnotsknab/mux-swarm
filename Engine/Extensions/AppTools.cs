@@ -16,7 +16,7 @@ internal static class AppTools
         [
             AIFunctionFactory.Create(Open, OpenName,
                 $"Turn on (or reload) the mini app in {ExtensionHub.AppsDirectory}/<name> and report whether the web page really drew it. " +
-                "Write the app's files with your file tools first; read the mini-apps skill. Errors are also in the folder's errors.log. An app's own tools are used with app_tool."),
+                "Write the app's files with your file tools first; read the mini-apps skill. Errors are also in the folder's errors.log. An app the user kept is opened by its name too. An app's own tools are used with app_tool."),
             AIFunctionFactory.Create(Use, UseName,
                 "Use a tool of an open app or extension by name, also one opened after this session began. Omit tool to list its tools and their arguments."),
             AIFunctionFactory.Create(Layout, LayoutName,
@@ -49,13 +49,13 @@ internal static class AppTools
     {
         var tools = ExtensionRegistry.Loaded.Extensions.FirstOrDefault(e => e.Name == app)?.Tools ?? [];
         if (ExtensionHost.Running.FirstOrDefault(p => p.Name == app && p.IsRunning) is not { } process || tools.Count == 0)
-            return $"FAILED: {app} is not open or has no tools. Open apps with tools: "
-                + string.Join(", ", ExtensionRegistry.Loaded.Extensions.Where(e => e.Tools.Count > 0 && ExtensionHost.Running.Any(p => p.Name == e.Name && p.IsRunning)).Select(e => e.Name).DefaultIfEmpty("none"));
+            return $"FAILED: {app} is not open or has no tools.{(ExtensionHub.Find(app) is { Errors.Count: > 0 } row ? " " + string.Join("; ", row.Errors) + "." : "")} Open apps with tools: "
+                + string.Join(", ", ExtensionRegistry.Loaded.Extensions.Where(e => e.Tools.Count > 0 && ExtensionHost.Running.Any(p => p.Name == e.Name && p.IsRunning)).Select(e => e.Name).DefaultIfEmpty("none")) + "." + ExtensionHub.Known();
         if (tools.FirstOrDefault(t => t.Name == tool) is not { } spec)
             return string.Join("\n", tools.Select(t => $"{t.Name}: {t.Description} Arguments: {(t.Parameters.ValueKind == JsonValueKind.Object ? t.Parameters.GetRawText() : "{}")}"));
         var reply = await process.RequestAsync("tool/call", new { name = spec.Name, arguments = args.ValueKind == JsonValueKind.Object ? args : JsonSerializer.SerializeToElement(new { }) },
             TimeSpan.FromSeconds(spec.TimeoutSeconds ?? ExtensionRegistry.DefaultToolTimeoutSeconds), ct);
-        if (reply.ValueKind != JsonValueKind.Object) return "FAILED: no answer";
+        if (reply.ValueKind != JsonValueKind.Object) return "FAILED: no answer" + (process.LastOutput is { Length: > 0 } said ? ". Last output: " + said : "");
         if (reply.TryGetProperty("error", out var error)) return "FAILED: " + (error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message", out var m) ? m.ToString() : error.ToString());
         return reply.TryGetProperty("result", out var result) && result.ValueKind == JsonValueKind.Object && result.TryGetProperty("content", out var content)
             ? content.ValueKind == JsonValueKind.String ? content.GetString()! : content.GetRawText() : "FAILED: the answer has no content";

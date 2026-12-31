@@ -117,7 +117,11 @@ internal static class ExtensionHost
                 process.Scope = ScopeOf(ext.Name, scopes);
                 started.Add(process);
             }
-            catch (Exception ex) { problems.Add($"{ext.Name}: process failed to start: {ex.Message}"); }
+            catch (Exception ex)
+            {
+                problems.Add($"{ext.Name}: process failed to start: {ex.Message}");
+                ExtensionHub.LogError(ext.Dir, $"process failed to start: {ex.Message}");
+            }
         }
         return started;
     }

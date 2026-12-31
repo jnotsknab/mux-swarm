@@ -99,8 +99,8 @@ internal static class AppsCommand
         if (args is ["close", var close]) { var r = ExtensionHub.Close(close); MuxConsole.WriteInfo($"{close}: {r.Message}"); return; }
         if (args.Length > 0) { MuxConsole.WriteInfo("Usage: /apps, /apps open <name>, /apps close <name>"); return; }
         foreach (var i in ExtensionGallery.List()) MuxConsole.WriteInfo($"{i.Name,-14} {(i.State == "on" ? "open" : "ready"),-6} {i.Description}{(i.Needs is null ? "" : $" Needs {i.Needs}.")}");
-        foreach (var a in ExtensionHub.List().Where(e => e.Kind == "app" && ExtensionGallery.List().All(i => i.Name != e.Name)))
-            MuxConsole.WriteInfo($"{a.Name,-14} {(a.State == "on" ? "open" : a.State),-6} {a.Description}");
+        foreach (var a in ExtensionHub.List().Where(e => (e.Kind == "app" || ExtensionHub.IsKeptApp(e)) && ExtensionGallery.List().All(i => i.Name != e.Name)))
+            MuxConsole.WriteInfo($"{a.Name,-14} {(a.State != "on" ? a.State : a.Kind == "app" ? "open" : "kept"),-6} {a.Description}");
         MuxConsole.WriteMuted("Open one with /apps open <name>.");
     }
 }

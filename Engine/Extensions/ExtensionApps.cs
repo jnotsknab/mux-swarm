@@ -139,7 +139,9 @@ internal static partial class ExtensionHub
         if (!config.Extensions.Enabled) return Fail("extensions are off: /set extensions.enabled on, then /refresh");
         if (!ExtensionRegistry.IsValidName(name)) return Fail("invalid app name");
         var dir = Path.Combine(AppsDirectory, name);
-        if (!Directory.Exists(dir)) return Fail($"{dir} does not exist");
+        if (!Directory.Exists(dir))
+            return Find(name) is { Kind: "extension" } kept ? await OpenInstalledAsync(kept, ct)
+                : Fail($"{dir} does not exist.{Known()}");
         if (ReadManifest(dir, out var error) is not { } manifest)
         {
             LogError(dir, error ?? "extension.json is empty");
@@ -169,13 +171,16 @@ internal static partial class ExtensionHub
                 return new(false, string.Join("; ", row.Errors), row.State);
             }
             ShowPanel(name);
+            // A program that ends while we wait ends the wait: its last output is the answer then.
+            var died = ExtensionHost.Running.FirstOrDefault(p => p.Name == name)?.Exited ?? new TaskCompletionSource().Task;
             Report? report = null;
             if (manifest.Web?.Components is { Count: > 0 } && Pages() > 0)
             {
-                try { report = await waiter.Task.WaitAsync(TimeSpan.FromMilliseconds(waitMs), ct); }
-                catch (TimeoutException) { }
+                await Task.WhenAny(waiter.Task, died, Task.Delay(waitMs, ct));
+                if (waiter.Task.IsCompleted) report = waiter.Task.Result;
             }
-            else if (manifest.Process is not null) await Task.Delay(500, ct);   // time for a broken program to exit
+            else if (manifest.Process is not null) await Task.WhenAny(died, Task.Delay(1200, ct));   // time for a broken program to exit
+            ct.ThrowIfCancellationRequested();
             if (report is { Ok: false }) return new(false, report.Message, "on");
             row = Find(name)!;
             if (row.Errors.Count > 0) return new(false, string.Join("; ", row.Errors), row.State);
@@ -185,6 +190,33 @@ internal static partial class ExtensionHub
                 : "opened, not confirmed: no page reported drawing it", "on");
         }
         finally { Waiters.TryRemove(new KeyValuePair<string, TaskCompletionSource<Report>>(name, waiter)); }
+    }
+
+    /// <summary>An installed extension with a panel of its own: what a kept app is.</summary>
+    internal static bool IsKeptApp(Info row) => row is { Kind: "extension", Api: not null } && (row.Components.Count > 0 || row.Commands.Count > 0);
+
+    /// <summary>The apps there are, for a name that was not found.</summary>
+    internal static string Known()
+    {
+        var names = List().Where(r => r.Kind == "app" || IsKeptApp(r)).Select(r => r.Name).ToList();
+        return names.Count == 0 ? "" : " Apps here: " + string.Join(", ", names) + ".";
+    }
+
+    // A kept app (or another installed extension) is already loaded: show it, and start its program again if it ended.
+    private static async Task<AppResult> OpenInstalledAsync(Info row, CancellationToken ct)
+    {
+        if (row.State == "disabled") return Fail($"{row.Name} is turned off in /extensions");
+        if (row.State == "untrusted") return Fail($"{row.Name} is installed but not trusted; turn it on in /extensions");
+        if (row.Process && row.Pid is null)
+        {
+            Reload(row.Name);
+            var died = ExtensionHost.Running.FirstOrDefault(p => p.Name == row.Name)?.Exited ?? Task.CompletedTask;
+            await Task.WhenAny(died, Task.Delay(1200, ct));
+            ct.ThrowIfCancellationRequested();
+            if (Find(row.Name) is not { Pid: not null } now) return new(false, string.Join("; ", Find(row.Name)?.Errors ?? ["it is gone"]), "error");
+        }
+        ShowPanel(row.Name);
+        return new(true, "open (installed)", "on");
     }
 
     /// <summary>Turn an app off; its folder stays.</summary>

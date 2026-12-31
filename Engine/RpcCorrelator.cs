@@ -43,7 +43,8 @@ internal sealed class RpcCorrelator
     internal bool TryComplete(JsonElement message)
     {
         if (message.ValueKind != JsonValueKind.Object || message.TryGetProperty("method", out _)) return false;
-        if (!message.TryGetProperty("id", out var idEl) || !idEl.TryGetInt64(out var id)) return false;
+        // A null or text id is not ours (a peer answering a notification); TryGetInt64 throws on those.
+        if (!message.TryGetProperty("id", out var idEl) || idEl.ValueKind != JsonValueKind.Number || !idEl.TryGetInt64(out var id)) return false;
         return Complete(id, message.Clone());
     }
 
