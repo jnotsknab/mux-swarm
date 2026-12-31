@@ -1,0 +1,168 @@
+// The message box: send, steer, slash commands, file mentions and uploads, mode, model, effort and context use.
+import { html, signal, useEffect, useLayoutEffect, useRef, useState } from 'mux';
+import { Icon } from './icons.js';
+import { register } from './parts.js';
+import { api } from '../api.js';
+import { send, agents, commands, status, toast } from '../app.js';
+import type { Session } from '../session.js';
+
+const MODES: [string, string][] = [['agent', 'Single agent'], ['swarm', 'Swarm'], ['pswarm', 'Parallel swarm'], ['stateless', 'Stateless']];
+const TOGGLES: [string, string][] = [['plan', 'Plan'], ['ultra', 'Ultra'], ['giga', 'Giga'], ['sub', 'Sub-agents']];
+const IDLE_SAFE = new Set(['/setmodel', '/effort', '/plan', '/ultra', '/giga', '/sub', '/psub', '/compact', '/qc', '/exit', '/resume']);
+
+const models = signal<string[]>([]);
+let asked = false;
+function loadModels(thread: string) {
+  if (asked) return;
+  asked = true;
+  api('/api/models', {}, thread).then((r) => { models.value = r.items || []; }, () => { asked = false; });
+}
+
+/** Leave the open session (if any) and start one in another mode. */
+function setMode(session: Session, mode: string) {
+  if ((session.info.peek().mode || 'interactive') !== 'interactive') send('/qc', session);
+  if (mode) send('/' + mode, session);
+}
+/** Commands the page handles itself, and the ones that need the session ended first. */
+function local(session: Session, text: string): 'done' | 'wait' | null {
+  const cmd = text.split(/\s+/)[0].toLowerCase();
+  if (cmd === '/copy' || cmd === '/yank') {
+    const last = [...session.items.peek()].reverse().find((i) => i.kind === 'text');
+    if (last) navigator.clipboard?.writeText(last.text.value).then(() => toast('Copied the last reply.'), () => toast('Copy failed.'));
+    else toast('Nothing to copy yet.');
+    return 'done';
+  }
+  if (cmd === '/clear' || cmd === '/cls' || cmd === '/clear-screen') { toast('Not available here. Use /wipe to clear the context.'); return 'done'; }
+  const known = commands.peek().find((c) => c.cmd === cmd);
+  if (known && known.scope === 'repl' && !known.inSessionSafe && !IDLE_SAFE.has(cmd) && (session.info.peek().mode || 'interactive') !== 'interactive') {
+    if (!confirm(`${cmd} runs outside a session. End this session first? It is saved.`)) return 'wait';
+    send('/qc', session);
+    setTimeout(() => send(text, session), 400);
+    return 'done';
+  }
+  return null;
+}
+
+export function submit(session: Session): boolean {
+  const text = session.draft.peek().trim();
+  const files = session.files.peek();
+  if (!text && !files.length) return false;
+  if (text.startsWith('/') && !text.includes('\n') && !session.working.peek()) {
+    const handled = local(session, text);
+    if (handled === 'done') session.draft.value = '';
+    if (handled) return handled === 'done';
+  }
+  const full = [...files.map((f) => `[file: ${f.path}]`), text].join('\n').trim();
+  let ok: boolean;
+  if (session.working.peek()) ok = send('__STEER__ ' + full, session);
+  else {
+    const idle = (session.info.peek().mode || 'interactive') === 'interactive' && !session.mode.peek() && !session.ask.peek();
+    if (idle && !text.startsWith('/')) send('/agent', session);
+    ok = send(full, session);
+  }
+  if (ok) {
+    session.draft.value = ''; session.files.value = [];
+    try { const h = JSON.parse(localStorage.getItem('muxui.history') || '[]'); localStorage.setItem('muxui.history', JSON.stringify([text, ...h.filter((x: string) => x !== text)].slice(0, 50))); } catch { /* storage blocked */ }
+  }
+  return ok;
+}
+
+export async function upload(session: Session, list: FileList | File[]) {
+  for (const file of Array.from(list)) {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    try {
+      const r = await api('/api/upload?dir=uploads', { method: 'POST', body: form }, session.id);
+      if (!r.filename) throw new Error('Upload failed');
+      session.files.value = [...session.files.peek(), { path: r.filename, name: r.name || file.name }];
+    } catch (e: any) { toast('Upload failed: ' + e.message); }
+  }
+}
+
+function useSuggestions(session: Session, value: string) {
+  const [files, setFiles] = useState<any[]>([]);
+  const mention = /(^|\s)@([^\s@]*)$/.exec(value);
+  const dir = mention ? mention[2].slice(0, mention[2].lastIndexOf('/') + 1) : null;
+  useEffect(() => {
+    if (dir === null) return;
+    api('/api/list/sandbox' + (dir ? '/' + dir.split('/').filter(Boolean).map(encodeURIComponent).join('/') : ''), {}, session.id)
+      .then((r) => setFiles(r.items || []), () => setFiles([]));
+  }, [dir, session.id]);
+  if (mention) {
+    const q = mention[2].toLowerCase(), head = value.slice(0, value.length - mention[2].length - 1);
+    return files.filter((f) => f.path.toLowerCase().includes(q)).slice(0, 12)
+      .map((f) => ({ key: f.path, label: '@' + f.path + (f.isDir ? '/' : ''), text: f.isDir ? 'folder' : '', from: 'file', value: head + '@' + f.path + (f.isDir ? '/' : ' ') }));
+  }
+  if (value.startsWith('/') && !value.includes('\n') && !value.includes(' ')) {
+    return commands.value.filter((c) => c.cmd.startsWith(value)).slice(0, 40).map((c) => ({ key: c.cmd, label: c.cmd, text: c.desc, from: c.scope === 'repl' ? 'menu' : 'session', value: c.cmd + ' ' }));
+  }
+  return [];
+}
+
+function Toolbar({ session }: { session: Session }) {
+  const s = session.info.value.mode ? session.info.value : status.value;
+  const mode = s.mode && s.mode !== 'interactive' ? String(s.mode).toLowerCase() : '';
+  const single = !mode || mode === 'agent' || mode === 'stateless';
+  const pct = Math.min(100, s.tokenPct || 0);
+  const setAgent = async (name: string) => {
+    try {
+      await api('/api/agent', { json: { name } }, session.id);
+      session.agent.value = name;
+      if (mode) { setMode(session, mode); toast('Restarted the session with ' + name + '.'); } else toast('The next session uses ' + name + '.');
+    } catch (e: any) { toast(e.message); }
+  };
+  const setModel = async (model: string) => {
+    try { await api('/api/model', { json: { slot: s.agent, model } }, session.id); toast(`${s.agent} now uses ${model}.`); } catch (e: any) { toast(e.message); }
+  };
+  return html`<div class="toolbar">
+    <select aria-label="Mode" title="Mode" value=${mode} onChange=${(e: any) => setMode(session, e.target.value)}>
+      <option value="">${mode ? 'End session' : 'No session'}</option>${MODES.map(([v, t]) => html`<option key=${v} value=${v}>${t}</option>`)}
+      ${mode && !MODES.some(([v]) => v === mode) && html`<option value=${mode}>${mode}</option>`}</select>
+    ${single && html`<select aria-label="Agent" title="Agent" class="wide" value=${s.agent || ''} onChange=${(e: any) => setAgent(e.target.value)}>
+      ${!agents.value.some((a) => a.name === s.agent) && html`<option value=${s.agent || ''}>${s.agent || 'Agent'}</option>`}
+      ${agents.value.map((a) => html`<option key=${a.name} value=${a.name}>${a.name}</option>`)}</select>`}
+    <select aria-label="Model" title="Model" value=${s.model || ''} onPointerDown=${() => loadModels(session.id)} onFocus=${() => loadModels(session.id)} onChange=${(e: any) => setModel(e.target.value)}>
+      ${!models.value.includes(s.model) && html`<option value=${s.model || ''}>${s.model || 'model'}</option>`}
+      ${models.value.map((m) => html`<option key=${m} value=${m}>${m}</option>`)}</select>
+    <select aria-label="Reasoning effort" title="Reasoning effort" value=${String(s.effort || '').toLowerCase()} onChange=${(e: any) => send('/effort ' + e.target.value, session)}>
+      <option value="">effort</option>${['low', 'medium', 'high', 'max'].map((v) => html`<option key=${v} value=${v}>${v}</option>`)}
+      ${s.effort && !['low', 'medium', 'high', 'max'].includes(String(s.effort).toLowerCase()) && html`<option value=${String(s.effort).toLowerCase()}>${s.effort}</option>`}</select>
+    ${TOGGLES.map(([k, t]) => html`<button type="button" key=${k} class="chip wide" aria-pressed=${!!s[k]} title=${'Toggle ' + t} onClick=${() => send('/' + k, session)}>${t}</button>`)}
+    ${s.tokenThreshold > 0 && html`<span class=${'ctx' + (pct >= 75 ? ' full' : '')} title=${`${s.tokens} of ${s.tokenThreshold} tokens before compaction`}><i><b style=${`width:${pct}%`}></b></i>${Math.round(pct)}%</span>`}
+  </div>`;
+}
+
+function StockComposer({ session }: { session: Session }) {
+  const el = useRef<any>(null), pick = useRef<any>(null), [sel, setSel] = useState(0), [dismissed, setDismissed] = useState(''), hist = useRef(-1);
+  const v = session.draft.value, working = session.working.value;
+  const all = useSuggestions(session, v), list = dismissed === v ? [] : all;
+  useLayoutEffect(() => { const t = el.current; t.style.height = '0'; t.style.height = Math.min(t.scrollHeight, 220) + 'px'; }, [v]);
+  const take = (c: any) => { session.draft.value = c.value; setSel(0); el.current.focus(); };
+  const key = (e: any) => {
+    const open = list.length > 0;
+    if (open && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.altKey) { e.preventDefault(); setSel((s) => (s + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length); }
+    else if (open && (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && list[sel % list.length].value.trim() !== v.trim()))) { e.preventDefault(); take(list[sel % list.length]); }
+    else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); hist.current = -1; submit(session); }
+    else if (e.key === 'Escape') { if (open) { e.stopPropagation(); setDismissed(v); } else if (working) session.stop(); }
+    else if ((e.key === 'ArrowUp' && (!v || hist.current >= 0)) || (e.key === 'ArrowDown' && hist.current >= 0)) {
+      try {
+        const h = JSON.parse(localStorage.getItem('muxui.history') || '[]');
+        hist.current = Math.max(-1, Math.min(h.length - 1, hist.current + (e.key === 'ArrowUp' ? 1 : -1)));
+        session.draft.value = hist.current < 0 ? '' : h[hist.current]; e.preventDefault();
+      } catch { /* storage blocked */ }
+    }
+  };
+  return html`<div class="composer" data-mux="composer" onDragOver=${(e: any) => e.preventDefault()} onDrop=${(e: any) => { e.preventDefault(); if (e.dataTransfer.files.length) upload(session, e.dataTransfer.files); }}>
+    ${list.length > 0 && html`<div class="suggest" role="listbox" aria-label="Suggestions">${list.map((c, i) => html`<button key=${c.key} role="option" aria-selected=${i === sel % list.length} ref=${(n: any) => i === sel % list.length && n?.scrollIntoView({ block: 'nearest' })} onClick=${() => take(c)}><b>${c.label}</b><span>${c.text}</span><small>${c.from}</small></button>`)}</div>`}
+    ${session.files.value.length > 0 && html`<div class="files-strip">${session.files.value.map((f, i) => html`<span key=${f.path}><${Icon} name="file" size=${14}/>${f.name}<button class="ib" aria-label=${'Remove ' + f.name} onClick=${() => { session.files.value = session.files.value.filter((_, j) => j !== i); }}><${Icon} name="x" size=${14}/></button></span>`)}</div>`}
+    <textarea ref=${el} data-autofocus data-mux="composer-input" rows="1" aria-label="Message" placeholder=${working ? 'Steer the agent while it works. Esc stops it.' : 'Ask for something, / for commands, @ for files'} value=${v}
+      onPaste=${(e: any) => { if (e.clipboardData.files.length) { e.preventDefault(); upload(session, e.clipboardData.files); } }}
+      onInput=${(e: any) => { session.draft.value = e.target.value; setSel(0); setDismissed(''); }} onKeyDown=${key}></textarea>
+    <div class="row" data-mux="composer-actions">
+      <input ref=${pick} type="file" multiple hidden onChange=${(e: any) => { upload(session, e.target.files); e.target.value = ''; }}/>
+      <button class="ib" title="Attach files" aria-label="Attach files" onClick=${() => pick.current.click()}><${Icon} name="paperclip"/></button>
+      <${Toolbar} session=${session}/><span class="grow"></span>
+      ${working && html`<button class="btn" onClick=${() => session.stop()}><${Icon} name="stop" size=${14}/> Stop</button>`}
+      <button class="btn main" disabled=${(!v.trim() && !session.files.value.length) || session.conn.value !== 'open'} onClick=${() => submit(session)}><${Icon} name="send" size=${14}/> ${working ? 'Steer' : 'Send'}</button></div></div>`;
+}
+export const Composer = register('composer', StockComposer);

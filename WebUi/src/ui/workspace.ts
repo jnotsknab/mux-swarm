@@ -1,0 +1,274 @@
+// Draws the layout engine: every panel is a sibling that only changes position, so moving one never reloads it.
+// Tiles and floats belong to a workspace; docks (left, right, bottom) stay when the workspace changes.
+import { html, signal, useLayoutEffect, useRef, useState } from 'mux';
+import { Icon } from './icons.js';
+import { register, Part } from './parts.js';
+import { panels, type Panel } from './panels.js';
+import { SidebarPanel, collapsed, sidebarHooks } from './sidebar.js';
+import { DeclView } from './decl.js';
+import { empty, ops, read, rects, go, leaves, panelsOf, floatOf, dockOf, clone, SIDES, DOCK_MIN, type Layout, type Side } from '../core/layout.js';
+import { cur, stored } from '../app.js';
+
+const GAP = 8, HEAD = 34, RAIL = 52;
+export const box = signal({ w: 0, h: 0 });
+export const isPhone = () => box.value.w > 0 && box.value.w < 760;
+export const drawer = signal<Side | null>(null);
+const closing = signal(new Set<string>()), drag = signal<any>(null);
+
+export function startLayout(): Layout {
+  let s = empty();
+  s = ops.open(s, 'chat');
+  s = ops.dock(s, 'sessions', 'left');
+  s.ws[0].focus = 'chat';
+  return s;
+}
+const saved = stored<any>('layout', null);
+function restore(): Layout {
+  try { const s = read(saved.peek()); if (s && s.ws.every((w) => w.root === null || leaves(w.root).length >= 0)) return s; } catch { /* a broken saved layout: start fresh */ }
+  return startLayout();
+}
+export const lay = signal<Layout>(location.search.includes('safe=1') ? startLayout() : restore());
+lay.subscribe((s) => { saved.value = s; });
+
+export const ws = () => lay.value.ws[lay.value.cur];
+
+/** The area left for tiles, and where each open dock sits. */
+function areas(s: Layout) {
+  const all = { x: 0, y: 0, ...box.value }, docks: Partial<Record<Side, any>> = {};
+  const area = { ...all };
+  if (!isPhone()) for (const side of SIDES) {
+    const d = s.docks[side];
+    if (!d.open || !d.tabs.length) continue;
+    const rail = side === 'left' && collapsed.value && d.tabs.length === 1 && d.tabs[0] === 'sessions';
+    if (side === 'bottom') {
+      const h = Math.round(all.h * d.size);
+      docks[side] = { x: area.x, y: all.h - h, w: area.w, h };
+      area.h -= h;
+    } else {
+      const w = rail ? RAIL : Math.round(Math.max(220, Math.min(520, all.w * d.size)));
+      docks[side] = { x: side === 'left' ? area.x : area.x + area.w - w, y: 0, w, h: all.h, rail };
+      if (side === 'left') area.x += w;
+      area.w -= w;
+    }
+  }
+  return { area, docks };
+}
+const frames = () => rects(ws().root, areas(lay.value).area, GAP).frames;
+export function act(name: string, ...args: any[]) { lay.value = ops[name](lay.value, ...args); }
+
+export function openPanel(id: string) {
+  const f = frames().find((x) => x.leaf.tabs.includes(ws().focus));
+  act('open', id, f && f.w < f.h * 1.25 ? 'bottom' : 'right');
+  const side = dockOf(lay.value, id);
+  if (side) { if (id === 'sessions') collapsed.value = false; if (isPhone()) drawer.value = side; }
+  else drawer.value = null;
+  grab(id);
+}
+export function closePanel(id: string) {
+  if (closing.value.has(id)) return;
+  closing.value = new Set([...closing.value, id]);
+  setTimeout(() => { act('close', id); closing.value = new Set([...closing.value].filter((x) => x !== id)); }, document.documentElement.dataset.motion === 'less' ? 0 : 140);
+}
+export function toggleSidebar() {
+  const side = dockOf(lay.value, 'sessions');
+  if (!side) { if (panelsOf(ws()).includes('sessions')) { closePanel('sessions'); return; } act('dock', 'sessions', 'left'); collapsed.value = false; if (isPhone()) drawer.value = 'left'; return; }
+  if (isPhone()) { drawer.value = drawer.value === side ? null : side; return; }
+  if (!lay.value.docks[side].open) { act('dockToggle', side, true); collapsed.value = false; }
+  else if (side === 'left' && lay.value.docks[side].tabs.length === 1) collapsed.value = !collapsed.value;
+  else act('dockToggle', side, false);
+}
+sidebarHooks.toggle = toggleSidebar;
+sidebarHooks.close = () => { drawer.value = null; if (ws().focus !== 'chat' && panelsOf(ws()).includes('chat')) act('focus', 'chat'); };
+export function verb(kind: string, dir: string) { lay.value = go(lay.value, frames(), kind, dir); grab(ws().focus!); }
+function grab(id: string) {
+  requestAnimationFrame(() => {
+    const p: any = document.querySelector(`.pane[data-panel="${CSS.escape(id || '')}"]`);
+    if (p && !p.contains(document.activeElement) && !isPhone()) (p.querySelector('[data-autofocus]') || p).focus({ preventScroll: true });
+  });
+}
+addEventListener('mux:open-panel', (e: any) => openPanel(e.detail));
+
+/** Everything that can be opened: built-in panels and the extension panels of the current thread. */
+export function catalog(): Panel[] {
+  const out = panels.slice();
+  for (const [id, d] of Object.entries<any>(cur().decl.value)) out.push({ id, title: d.title || d.id, icon: 'puzzle', from: d.extension, C: () => html`<${DeclView} panel=${d}/>` });
+  return out;
+}
+export const titleOf = (id: string): Panel => catalog().find((c) => c.id === id) || { id, title: id.split('/').pop()!, icon: 'puzzle', C: null };
+
+function Body({ id, rail }: { id: string; rail?: boolean }) {
+  if (id === 'sessions') return html`<${SidebarPanel} rail=${rail}/>`;
+  const p = catalog().find((c) => c.id === id);
+  if (p) return html`<${p.C}/>`;
+  return html`<div class="blank"><p>${id.split('/')[0]} has no panel open right now.</p><div class="row"><button class="btn quiet" onClick=${() => closePanel(id)}>Close panel</button></div></div>`;
+}
+
+const px = (r: any) => `left:${r.x}px;top:${r.y}px;width:${Math.max(0, r.w)}px;height:${Math.max(0, r.h)}px;`;
+const within = (r: any, x: number, y: number) => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
+
+// Where a dragged panel would land: the outer edge of the window = a dock, a tile's title bar or middle = tab,
+// its outer quarter = split.
+function dropAt(x: number, y: number, panel: string): any {
+  const { w, h } = box.value, EDGE = 28;
+  if (x < EDGE) return { dock: 'left', r: { x: 0, y: 0, w: w * 0.22, h } };
+  if (x > w - EDGE) return { dock: 'right', r: { x: w * 0.7, y: 0, w: w * 0.3, h } };
+  if (y > h - EDGE) return { dock: 'bottom', r: { x: 0, y: h * 0.7, w, h: h * 0.3 } };
+  const f = frames().find((r) => within(r, x, y));
+  if (!f) return null;
+  const u = (x - f.x) / f.w, v = (y - f.y) / f.h, d: any = { left: u, right: 1 - u, top: v, bottom: 1 - v };
+  let side = Object.keys(d).reduce((a, b) => (d[b] < d[a] ? b : a));
+  if (y - f.y < HEAD || d[side] > 0.27) side = 'center';
+  if (f.leaf.tabs.length === 1 && f.leaf.tabs[0] === panel) return null;
+  const r = { x: f.x, y: f.y, w: f.w, h: f.h };
+  if (side === 'left' || side === 'right') { r.w /= 2; if (side === 'right') r.x += r.w; }
+  if (side === 'top' || side === 'bottom') { r.h /= 2; if (side === 'bottom') r.y += r.h; }
+  return { id: f.leaf.id, side, r };
+}
+
+function startDrag(e: any, panel: string) {
+  if (e.button !== 0 || isPhone()) return;
+  const host = document.querySelector('.ws')!.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, fl = floatOf(ws(), panel);
+  const f0 = fl && { ...fl };
+  let moved = false;
+  const el = e.currentTarget;
+  el.setPointerCapture(e.pointerId);
+  const move = (m: any) => {
+    if (!moved && Math.hypot(m.clientX - sx, m.clientY - sy) < 6) return;
+    moved = true;
+    const x = m.clientX - host.left, y = m.clientY - host.top;
+    if (f0) { const a = areas(lay.value).area; drag.value = { still: true }; act('floatBox', panel, { ...f0, x: f0.x + (m.clientX - sx) / a.w, y: f0.y + (m.clientY - sy) / a.h }); }
+    else drag.value = { panel, x, y, drop: dropAt(x, y, panel) };
+  };
+  const end = (ok: boolean) => {
+    el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', cancel); removeEventListener('keydown', esc, true);
+    const d = drag.value;
+    drag.value = null;
+    if (ok && d && d.drop) { if (d.drop.dock) act('dock', panel, d.drop.dock); else act('move', panel, d.drop.id, d.drop.side); }
+    else if (ok && !moved) { if (dockOf(lay.value, panel)) act('open', panel); else act('focus', panel); grab(panel); }
+  };
+  const up = () => end(true), cancel = () => end(false), esc = (k: any) => { if (k.key === 'Escape') { k.stopPropagation(); end(false); } };
+  el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', cancel); addEventListener('keydown', esc, true);
+}
+function pull(e: any, apply: (dx: number, dy: number) => void) {     // separators and the float corner
+  e.preventDefault();
+  const el = e.currentTarget, sx = e.clientX, sy = e.clientY;
+  el.setPointerCapture(e.pointerId);
+  drag.value = { still: true };
+  const move = (m: any) => apply(m.clientX - sx, m.clientY - sy);
+  const up = () => { el.removeEventListener('pointermove', move); drag.value = null; };
+  el.addEventListener('pointermove', move);
+  el.addEventListener('pointerup', up, { once: true }); el.addEventListener('pointercancel', up, { once: true });
+}
+
+function Sash({ s }: any) {
+  const from = useRef<any>(null);
+  const down = (e: any) => { from.current = clone(lay.value); pull(e, (dx, dy) => { lay.value = ops.resize(from.current, s.path, s.i, (s.row ? dx : dy) / s.span); }); };
+  const key = (e: any) => {
+    const d = ({ ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 } as any)[e.key];
+    if (d && !e.altKey) { e.preventDefault(); act('resize', s.path, s.i, d * 0.03); }
+  };
+  let n: any = ws().root; for (const p of s.path) n = n?.kids?.[p];
+  return html`<div role="separator" tabindex="0" aria-orientation=${s.row ? 'vertical' : 'horizontal'} aria-label="Resize panels"
+    aria-valuenow=${Math.round((n?.sizes?.[s.i] || 0) * 100)} class=${'sash ' + (s.row ? 'v' : 'h')} style=${px(s)} onPointerDown=${down} onKeyDown=${key}
+    onDblClick=${() => { const a = n.sizes[s.i], b = n.sizes[s.i + 1]; act('resize', s.path, s.i, (b - a) / 2); }}></div>`;
+}
+function DockSash({ side, r }: { side: Side; r: any }) {
+  const total = () => (side === 'bottom' ? box.value.h : box.value.w);
+  const grow = side === 'left' ? 1 : -1;
+  const down = (e: any) => {
+    const start = (side === 'bottom' ? r.h : r.w) / total();
+    pull(e, (dx, dy) => {
+      const size = start + (side === 'bottom' ? -dy : dx * grow) / total();
+      if (side === 'left' && size * total() < 170 && lay.value.docks.left.tabs.join() === 'sessions') { collapsed.value = true; return; }
+      collapsed.value = false;
+      act('dockSize', side, Math.max(DOCK_MIN, size));
+    });
+  };
+  const at = side === 'left' ? { x: r.x + r.w - 4, y: r.y, w: 8, h: r.h } : side === 'right' ? { x: r.x - 4, y: r.y, w: 8, h: r.h } : { x: r.x, y: r.y - 4, w: r.w, h: 8 };
+  return html`<div role="separator" tabindex="0" aria-label=${'Resize the ' + side + ' dock'} class=${'sash ' + (side === 'bottom' ? 'h' : 'v')} style=${px(at) + 'z-index:8'} onPointerDown=${down}
+    onKeyDown=${(e: any) => { const d = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: 1, ArrowDown: -1 } as any)[e.key]; if (d && !e.altKey) { e.preventDefault(); act('dockSize', side, lay.value.docks[side].size + d * 0.02 * (side === 'bottom' ? 1 : grow)); } }}
+    onDblClick=${() => { if (side === 'left' && lay.value.docks.left.tabs.join() === 'sessions') collapsed.value = !collapsed.value; else act('dockSize', side, side === 'left' ? 0.22 : 0.3); }}></div>`;
+}
+
+function Frame({ tabs, active, rect, z, focused, floating, maxed, dock }: any) {
+  const tabKey = (e: any, id: string) => {
+    const i = tabs.indexOf(id), n = e.key === 'ArrowRight' ? tabs[i + 1] : e.key === 'ArrowLeft' ? tabs[i - 1] : null;
+    if (n && !e.altKey) { e.preventDefault(); act(dock ? 'open' : 'focus', n); }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(dock ? 'open' : 'focus', id); grab(id); }
+  };
+  return html`<div class=${'frame' + (focused ? ' focused' : '') + (closing.value.has(active) && tabs.length === 1 ? ' leaving' : '')} style=${px(rect) + `z-index:${z}`}>
+    <div class="bar" onPointerDown=${(e: any) => { if (e.target === e.currentTarget) startDrag(e, active); }} onDblClick=${(e: any) => { if (e.target === e.currentTarget && !dock) act('max', active); }}>
+      <div class="tabs" role="tablist">${tabs.map((id: string) => { const t = titleOf(id); return html`<button key=${id} role="tab" class="tab" data-tab=${id} aria-selected=${id === active} tabindex=${id === active ? 0 : -1}
+        onPointerDown=${(e: any) => startDrag(e, id)} onKeyDown=${(e: any) => tabKey(e, id)} onAuxClick=${(e: any) => e.button === 1 && closePanel(id)}><${Icon} name=${t.icon} size=${14}/><span>${t.title}</span></button>`; })}</div>
+      <div class="acts">
+        ${dock ? html`<button class="ib" title="Move to a tile" aria-label="Move to a tile" onClick=${() => { const l = leaves(ws().root); act('move', active, l.length ? l[l.length - 1].id : null, 'right'); }}><${Icon} name="layout" size=${14}/></button>`
+          : html`<button class="ib" title="Dock to the right" aria-label="Dock to the right" onClick=${() => act('dock', active, 'right')}><${Icon} name="dock" size=${14}/></button>
+        <button class="ib" title=${floating ? 'Tile this panel (Alt+V)' : 'Float this panel (Alt+V)'} aria-label="Float" aria-pressed=${floating} onClick=${() => act('float', active)}><${Icon} name="float" size=${14}/></button>
+        <button class="ib" title="Fill the workspace (Alt+F)" aria-label="Maximise" aria-pressed=${maxed} onClick=${() => act('max', active)}><${Icon} name="max" size=${14}/></button>`}
+        <button class="ib" title="Close (Alt+Q)" aria-label="Close" onClick=${() => closePanel(active)}><${Icon} name="x" size=${14}/></button>
+      </div>
+    </div></div>`;
+}
+
+function StockShell() {
+  const el = useRef<any>(null), order = useRef<string[]>([]), [still, setStill] = useState(true);
+  useLayoutEffect(() => {
+    let t: any;
+    const ro = new ResizeObserver(([e]) => { box.value = { w: e.contentRect.width, h: e.contentRect.height }; setStill(true); clearTimeout(t); t = setTimeout(() => setStill(false), 120); });
+    ro.observe(el.current);
+    return () => ro.disconnect();
+  }, []);
+  const s = lay.value, w = ws(), small = isPhone(), at: Record<string, any> = {}, chrome: any[] = [], dockSashes: any[] = [];
+  const { area, docks } = areas(s);
+  let sashes: any[] = [];
+  const open = panelsOf(w);
+  if (box.value.w && small) {
+    const id = open.includes(w.focus!) ? w.focus! : open[0];
+    if (id) at[id] = { ...area, z: 2 };
+    if (drawer.value && s.docks[drawer.value].active) at[s.docks[drawer.value].active!] = { x: 0, y: 0, w: Math.min(330, box.value.w * 0.88), h: box.value.h, z: 100, drawer: true };
+  } else if (box.value.w) {
+    const g = rects(w.root, area, GAP);
+    const put = (tabs: string[], active: string, r: any, z: number, extra: any = {}) => {
+      const max = !!w.max && tabs.includes(w.max), rect = max ? area : r;
+      chrome.push({ key: extra.key, tabs, active, rect, z: max ? 60 : z, focused: tabs.includes(w.focus!), maxed: max, ...extra });
+      at[active] = { x: rect.x + 1, y: rect.y + HEAD, w: rect.w - 2, h: rect.h - HEAD - 1, z: (max ? 60 : z) + 1 };
+    };
+    g.frames.forEach((f: any) => put(f.leaf.tabs, f.leaf.active, f, 1, { key: f.leaf.id }));
+    w.floats.forEach((f, i) => put([f.panel], f.panel, { x: area.x + f.x * area.w, y: f.y * area.h, w: f.w * area.w, h: f.h * area.h }, 10 + i * 2, { key: 'f:' + f.panel, floating: true }));
+    if (!w.max) sashes = g.sashes;
+    for (const side of SIDES) {
+      const r = docks[side], d = s.docks[side];
+      if (!r || !d.active) continue;
+      // The sidebar on its own needs no title bar.
+      if (d.tabs.length === 1 && d.active === 'sessions') at.sessions = { x: r.x, y: r.y, w: r.w - (side === 'left' ? 1 : 0), h: r.h, z: 3, bare: true, rail: r.rail, side };
+      else put(d.tabs, d.active, { x: r.x + 4, y: r.y + 4, w: r.w - 8, h: r.h - 8 }, 2, { key: 'd:' + side, dock: side, focused: false });
+      dockSashes.push({ side, r });
+    }
+  }
+  const all = [...new Set([...s.ws.flatMap(panelsOf), ...SIDES.flatMap((side) => s.docks[side].tabs)])];
+  order.current = [...order.current.filter((id) => all.includes(id)), ...all.filter((id) => !order.current.includes(id))];
+  const d = drag.value;
+  const altDrag = (e: any) => {                      // Alt+drag anywhere in a panel, like a tiling window manager
+    const p = e.target.closest?.('.pane');
+    if (!p) return;
+    if (e.altKey && e.button === 0) { e.preventDefault(); e.stopPropagation(); startDrag({ button: 0, clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId, currentTarget: p }, p.dataset.panel); }
+    else if (w.focus !== p.dataset.panel && open.includes(p.dataset.panel) && p.dataset.panel !== 'sessions') act('focus', p.dataset.panel);
+  };
+  return html`<main class=${'ws' + (d || still ? ' still' : '') + (d?.panel ? ' dragging' : '')} ref=${el} onPointerDownCapture=${altDrag}>
+    ${chrome.map((c) => html`<${Frame} ...${c}/>`)}
+    ${small && drawer.value && html`<div class="drawer-scrim" onClick=${() => { drawer.value = null; }}></div>`}
+    ${order.current.map((id) => html`<section key=${id} class=${'pane' + (closing.value.has(id) ? ' leaving' : '') + (at[id]?.bare ? ' docked' : '') + (at[id]?.drawer ? ' drawer' : '')} data-panel=${id} data-mux="panel" tabindex="-1" aria-label=${titleOf(id).title}
+        style=${at[id] ? px(at[id]) + `z-index:${at[id].z};` + (at[id].bare ? `border-${at[id].side === 'right' ? 'left' : 'right'}:1px solid var(--edge);` : '') : 'display:none'}><${Body} id=${id} rail=${at[id]?.rail}/></section>`)}
+    ${sashes.map((x) => html`<${Sash} key=${x.path.join('.') + ':' + x.i} s=${x}/>`)}
+    ${dockSashes.map((x) => html`<${DockSash} key=${x.side} ...${x}/>`)}
+    ${!small && w.floats.filter((f) => !w.max && at[f.panel]).map((f) => html`<div key=${'g' + f.panel} class="corner" style=${`left:${area.x + (f.x + f.w) * area.w - 16}px;top:${(f.y + f.h) * area.h - 16}px;z-index:${at[f.panel].z + 1}`}
+        onPointerDown=${(e: any) => { const f0 = { ...f }; pull(e, (dx, dy) => act('floatBox', f.panel, { ...f0, w: f0.w + dx / area.w, h: f0.h + dy / area.h })); }}></div>`)}
+    ${d?.drop && html`<div class="drop" style=${px(d.drop.r)}></div>`}
+    ${d?.panel && html`<div class="ghost" style=${`transform:translate(${d.x + 12}px,${d.y + 12}px)`}><${Icon} name=${titleOf(d.panel).icon} size=${14}/> ${titleOf(d.panel).title}<small>${d.drop ? (d.drop.dock ? 'dock ' + d.drop.dock : d.drop.side === 'center' ? 'add as a tab' : 'split ' + d.drop.side) : ''}</small></div>`}
+    ${box.value.w > 0 && !open.length && html`<div class="blank center" style=${px(area) + 'position:absolute'}><p>Workspace ${s.cur + 1} is empty.</p><div class="row wrap">${catalog().filter((c) => c.id !== 'sessions').slice(0, 4).map((c) => html`<button class="btn" key=${c.id} onClick=${() => openPanel(c.id)}><${Icon} name=${c.icon} size=${14}/> ${c.title}</button>`)}</div></div>`}
+  </main>
+  ${small && open.length > 1 && html`<nav class="phone-tabs" role="tablist" aria-label="Open panels">${open.map((id) => { const t = titleOf(id); return html`<button key=${id} role="tab" aria-selected=${at[id] !== undefined} onClick=${() => act('focus', id)}><${Icon} name=${t.icon}/><span>${t.title}</span></button>`; })}</nav>`}`;
+}
+const Shell = register('shell', StockShell);
+export const Workspace = () => html`<${Shell}/>`;
+export { Part };
