@@ -732,6 +732,13 @@ public static partial class MuxConsole
         }
     }
 
+    /// <summary>Run <c>/tiles</c> on the live TUI. Returns a message to show, or null.</summary>
+    public static string? TuiTileCommand(string[] args)
+    {
+        if (!TuiActive) return "Tiles need the full-screen TUI (console.renderEngine = frame).";
+        lock (ConsoleLock) { return _driver!.TileCommand(args); }
+    }
+
     /// <summary>Switch the driver's palette scope without tearing it down (menu &lt;-&gt; session).</summary>
     public static void SetPaletteScope(bool topLevel)
     {

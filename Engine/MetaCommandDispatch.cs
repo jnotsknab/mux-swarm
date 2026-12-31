@@ -123,6 +123,10 @@ internal static class MetaCommandDispatch
                 CliCmdUtils.HandleLayout(line);
                 return Result.Handled;
 
+            case "/tiles":
+                Tui.TileCommand.Run(line);
+                return Result.Handled;
+
             case "/puppet":
                 MuxConsole.WriteInfo(Puppet.PuppetCommand.Run(line, App.Config));
                 return Result.Handled;
