@@ -81,6 +81,7 @@ public static partial class ServeMode
         app.MapPost("/api/daemon/{id}/toggle", HandleTriggerToggle);
         app.MapPost("/api/daemon/trigger", HandleTriggerCreate);
         app.MapDelete("/api/daemon/{id}", HandleTriggerDelete);
+        app.MapPost("/api/daemon/{id}/fire", HandleTriggerFire);
         app.MapPost("/api/workflows", HandleWorkflowStart);
         app.MapGet("/api/workflows/preflight", HandleWorkflowPreflight);
         app.MapGet("/api/status", HandleStatus);
