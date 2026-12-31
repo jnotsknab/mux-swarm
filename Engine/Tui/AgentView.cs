@@ -20,9 +20,11 @@ internal sealed class AgentView
     /// <summary>One dashboard row: a running (or just-finished) sub-agent and its live status.</summary>
     internal readonly record struct AgentRow(string Agent, string Status, string Tint, DateTime LastActive);
 
-    // Idle rows auto-hide after this much inactivity (Claude-Code parity ~30s), unless selected.
+    // Activity window (~30s). Every row here is a running sub-agent, so none is hidden by age: one
+    // busy in a long tool call keeps an unchanged status and must stay listed.
     internal static readonly TimeSpan IdleHideAfter = TimeSpan.FromSeconds(30);
-    // The list caps at this many visible rows with a "+N more" scroll hint (CC parity ~5).
+    // At most this many rows are drawn; the window scrolls with the selection and "+N more" hints
+    // count the rows above and below it (CC parity ~5).
     internal const int MaxVisible = 5;
 
     private List<AgentRow> _rows = new();
@@ -31,6 +33,7 @@ internal sealed class AgentView
     // lane; this tag makes the just-pressed row repaint as hidden without waiting on a refresh).
     private readonly HashSet<string> _locallyHidden = new(StringComparer.Ordinal);
     private bool _open;
+    private int _top;                 // first listed row of the drawn window
 
     /// <summary>Match a bare printable dashboard shortcut across native keys and character-only VT
     /// records. Shift/case is allowed; Ctrl/Alt chords must not perform a printable action.</summary>
@@ -45,7 +48,7 @@ internal sealed class AgentView
     public void Open() => _open = true;
 
     /// <summary>Close the dashboard. Idempotent.</summary>
-    public void Close() { _open = false; _locallyHidden.Clear(); }
+    public void Close() { _open = false; _locallyHidden.Clear(); _top = 0; }
 
     /// <summary>Mark a row as hidden-from-viewport within this dashboard session (the 'h' key
     /// flipped the lane in the registry; this only re-tags the local render). No-op for unknown
@@ -86,62 +89,54 @@ internal sealed class AgentView
     /// <summary>Total agents in the current snapshot (visible + idle-hidden).</summary>
     public int Count => _rows.Count;
 
+    // Every row the list holds, drawn or scrolled out: all running sub-agents of the snapshot.
+    private List<AgentRow> ListedRows() => new(_rows);
+
+    // Position of the selected agent in the listed rows; the first row when it is not listed.
+    private int SelectedIndex(List<AgentRow> listed)
+        => Math.Max(0, listed.FindIndex(r => string.Equals(r.Agent, _selectedAgent, StringComparison.Ordinal)));
+
     /// <summary>
-    /// The rows currently shown: snapshot rows that are still active (within
-    /// <see cref="IdleHideAfter"/> of <paramref name="now"/>) OR the selected row (so a focused
-    /// agent never hides under you), capped to <see cref="MaxVisible"/>. The out param reports how
-    /// many active rows were elided past the cap, for the "+N more" hint.
+    /// The rows currently drawn: a window of at most <see cref="MaxVisible"/> listed rows that
+    /// scrolls just far enough to keep the selection in it. The out param reports how many listed
+    /// rows are outside the window, above and below together.
     /// </summary>
     public List<AgentRow> VisibleRows(DateTime now, out int overflow)
     {
-        var live = new List<AgentRow>(_rows.Count);
-        foreach (var r in _rows)
-        {
-            bool active = (now - r.LastActive) < IdleHideAfter;
-            bool selected = string.Equals(r.Agent, _selectedAgent, StringComparison.Ordinal);
-            if (active || selected) live.Add(r);
-        }
-        overflow = 0;
-        if (live.Count > MaxVisible)
-        {
-            overflow = live.Count - MaxVisible;
-            live = live.GetRange(0, MaxVisible);
-        }
-        return live;
+        var listed = ListedRows();
+        int sel = SelectedIndex(listed);
+        overflow = Math.Max(0, listed.Count - MaxVisible);
+        _top = Math.Clamp(_top, Math.Max(0, sel - MaxVisible + 1), sel);
+        _top = Math.Min(_top, overflow);   // never scroll past the last row
+        return overflow == 0 ? listed : listed.GetRange(_top, MaxVisible);
     }
 
-    /// <summary>The agent name currently selected for foregrounding, resolved against the visible
-    /// rows (falls back to the first visible row, or null when nothing is visible).</summary>
+    /// <summary>The agent name currently selected for foregrounding, resolved against the listed
+    /// rows (falls back to the first listed row, or null when nothing is listed).</summary>
     public string? SelectedAgent(DateTime now)
     {
-        var vis = VisibleRows(now, out _);
-        if (vis.Count == 0) return null;
-        foreach (var r in vis)
-            if (string.Equals(r.Agent, _selectedAgent, StringComparison.Ordinal)) return r.Agent;
-        return vis[0].Agent;
+        var listed = ListedRows();
+        return listed.Count == 0 ? null : listed[SelectedIndex(listed)].Agent;
     }
 
     /// <summary>Select a lane by agent name (mouse click alias for arrowing to it). Resolution
-    /// against the visible rows happens in <see cref="SelectedAgent"/>, so an unknown/hidden name
-    /// degrades to the existing first-visible fallback.</summary>
+    /// against the listed rows happens in <see cref="SelectedAgent"/>, so an unknown/hidden name
+    /// degrades to the existing first-row fallback.</summary>
     public void Select(string agent) => _selectedAgent = agent;
 
-    /// <summary>Move the selection by <paramref name="delta"/> rows within the visible list,
-    /// clamped at the ends (no wrap). No-op when nothing is visible.</summary>
+    /// <summary>Move the selection by <paramref name="delta"/> rows within the listed rows,
+    /// clamped at the ends (no wrap). No-op when nothing is listed.</summary>
     public void Move(int delta, DateTime now)
     {
-        var vis = VisibleRows(now, out _);
-        if (vis.Count == 0) return;
-        int idx = 0;
-        for (int i = 0; i < vis.Count; i++)
-            if (string.Equals(vis[i].Agent, _selectedAgent, StringComparison.Ordinal)) { idx = i; break; }
-        idx = Math.Clamp(idx + delta, 0, vis.Count - 1);
-        _selectedAgent = vis[idx].Agent;
+        var listed = ListedRows();
+        if (listed.Count == 0) return;
+        int idx = Math.Clamp(SelectedIndex(listed) + delta, 0, listed.Count - 1);
+        _selectedAgent = listed[idx].Agent;
     }
 
     /// <summary>
     /// Render the dashboard as markup rows for the live region: a header, the selection-
-    /// highlighted agent list (idle-hidden + capped), an optional "+N more" hint, and a one-line
+    /// highlighted agent list (windowed), optional "+N more" hints, and a one-line
     /// key hint. Pure given its inputs - unit-tested without a console. <paramref name="frame"/>
     /// advances the shared spinner so the rows animate in step with the activity strip.
     /// </summary>
@@ -161,13 +156,15 @@ internal sealed class AgentView
         var vis = VisibleRows(now, out int overflow);
         string sel = SelectedAgent(now) ?? "";
 
-        rows.Add($"  [{TuiComponents.Accent}]\u25b8 agents[/] [{TuiComponents.Dim}]\u00b7 {vis.Count} running[/]");
+        rows.Add($"  [{TuiComponents.Accent}]\u25b8 agents[/] [{TuiComponents.Dim}]\u00b7 {ListedRows().Count} running[/]");
         if (vis.Count == 0)
         {
             rows.Add($"    [{TuiComponents.Dim}]no active agents[/]");
         }
         else
         {
+            if (_top > 0)
+                rows.Add($"    [{TuiComponents.Dim}]\u2191 +{_top} more[/]");
             foreach (var r in vis)
             {
                 string st = string.IsNullOrWhiteSpace(r.Status) ? "working" : r.Status.Trim();
@@ -187,8 +184,8 @@ internal sealed class AgentView
                     : $"    [{r.Tint}]{spin}[/] [{TuiComponents.Agent}]{Esc(r.Agent)}[/] [{TuiComponents.Dim}]\u00b7[/] [{TuiComponents.Think} italic]{Esc(st)}[/]{pin}{hid}");
             }
         }
-        if (overflow > 0)
-            rows.Add($"    [{TuiComponents.Dim}]\u2193 +{overflow} more[/]");
+        if (overflow > _top)
+            rows.Add($"    [{TuiComponents.Dim}]\u2193 +{overflow - _top} more[/]");
         rows.Add($"  [{TuiComponents.Dim}]\u2191\u2193 select \u00b7 enter foreground \u00b7 h hide from viewport \u00b7 esc close[/]");
         return rows;
     }
