@@ -66,11 +66,12 @@ internal static class ExtensionLink
         return reply.ValueKind == JsonValueKind.Object ? reply.Deserialize<ExtensionHub.AppResult>(Json)! : new(false, "the main process did not answer");
     }
 
-    /// <summary>Run a tool of an app that lives in the main serve.</summary>
-    internal static async Task<string> UseAsync(string app, string? tool, JsonElement args, CancellationToken ct)
+    /// <summary>The tools of what runs in the main serve; null when it does not answer. The thread itself decides which of
+    /// them its agent may use, and calls them with <c>tool/call</c>.</summary>
+    internal static async Task<AppTools.OpenSet?> ToolsAsync(string app, CancellationToken ct)
     {
-        var reply = await SendAsync(new { name = app, method = "use", tool, @params = args.ValueKind == JsonValueKind.Undefined ? (JsonElement?)null : args }, TimeSpan.FromMinutes(11), ct);
-        return reply.ValueKind == JsonValueKind.String ? reply.GetString()! : "FAILED: the main process did not answer";
+        var reply = await SendAsync(new { name = app, method = "tools" }, TimeSpan.FromSeconds(30), ct);
+        return reply.ValueKind == JsonValueKind.Object ? reply.Deserialize<AppTools.OpenSet>(Json) : null;
     }
 
     private static async Task<JsonElement> SendAsync(object request, TimeSpan timeout, CancellationToken ct, Action<string>? output = null)
@@ -158,9 +159,7 @@ internal static class ExtensionLink
         string name = request.GetProperty("name").GetString() ?? "", method = request.GetProperty("method").GetString() ?? "";
         if (method == "open") return await ExtensionHub.OpenAsync(name, byUser: false);
         if (method == "update") return await ExtensionGallery.UpdateAsync(name, ct);
-        if (method == "use")
-            return await AppTools.UseHere(name, request.TryGetProperty("tool", out var t) ? t.GetString() : null,
-                request.TryGetProperty("params", out var a) ? a : default, ct);
+        if (method == "tools") return AppTools.OpenTools(name);
         if (!Methods.Contains(method) || ExtensionHost.Running.FirstOrDefault(p => p.Name == name && p.IsRunning) is not { } process) return null;
         var timeout = TimeSpan.FromMilliseconds(Math.Clamp(request.GetProperty("timeoutMs").GetInt64(), 100, 3_600_000));
         if (method == "command/run") process.CommandOutput = output;

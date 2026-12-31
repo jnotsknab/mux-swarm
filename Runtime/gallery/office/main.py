@@ -33,7 +33,7 @@ def rasterizer():
 
 # -- the files ----------------------------------------------------------------------------------
 def folder():
-    chosen = m.load("settings.json", {}).get("folder")
+    chosen = m.setting("settings.json", {}).get("folder")
     return Path(chosen) if chosen else SAMPLES
 
 

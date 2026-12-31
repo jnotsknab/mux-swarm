@@ -12,6 +12,17 @@ const P: Record<string, string> = {
   terminal: 'M4 5h16v14H4zM7.5 9.5L10 12l-2.5 2.5M12.5 15H16', refresh: 'M19 8a8 8 0 1 0 1 6M20 4v5h-5', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', pin: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7', alert: 'M12 4l9 16H3zM12 10v4M12 17h.01',
   download: 'M12 4v11M7 11l5 5 5-5M5 20h14', upload: 'M12 16V5M7 9l5-5 5 5M5 20h14', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', external: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
   bookmark: 'M7 4h10v16l-5-4-5 4z', columns: 'M4 5h16v14H4zM9.3 5v14M14.6 5v14', activity: 'M3 12h4l3-7 4 14 3-7h4', grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', pause: 'M9 6v12M15 6v12', split: 'M12 5v14M4 5h16v14H4z', note: 'M5 4h14v11l-5 5H5zM14 20v-5h5',
+  // One meaning, one icon: settings, the list of panels, commands, a tool's output, tools, the node graph, naming a file in the message, looking, another program, following.
+  settings: 'M9.8 5.8L10.5 3.1 13.5 3.1 14.2 5.8 14.8 6 17.2 4.6 19.4 6.8 18 9.2 18.2 9.8 20.9 10.5 20.9 13.5 18.2 14.2 18 14.8 19.4 17.2 17.2 19.4 14.8 18 14.2 18.2 13.5 20.9 10.5 20.9 9.8 18.2 9.2 18 6.8 19.4 4.6 17.2 6 14.8 5.8 14.2 3.1 13.5 3.1 10.5 5.8 9.8 6 9.2 4.6 6.8 6.8 4.6 9.2 6zM12 14.9a2.9 2.9 0 1 0 0-5.8 2.9 2.9 0 0 0 0 5.8z',
+  panels: 'M4 5h16v14H4zM4 9.5h16M12 12v4.5M9.75 14.25h4.5',
+  slash: 'M4 5h16v14H4zM14 8.5l-4 7',
+  output: 'M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21zM9 8h6M9 12h6',
+  wrench: 'M20 7.5a5 5 0 0 1-6.6 5.7L7 19.6a1.9 1.9 0 0 1-2.7-2.7l6.5-6.4A5 5 0 0 1 16.5 4l-3 3 .5 3 3 .5z',
+  graph: 'M8.5 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM20.5 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM8.5 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM8.3 7l7.4 4M8.3 17l7.4-4',
+  mention: 'M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0zM15.5 8.5V13c0 3 4.5 3 4.5-1a8 8 0 1 0-3.5 6.6',
+  eye: 'M2.5 12c2.5-4.5 5.7-6.5 9.5-6.5s7 2 9.5 6.5c-2.5 4.5-5.7 6.5-9.5 6.5S5 16.5 2.5 12zM14.8 12a2.8 2.8 0 1 1-5.6 0 2.8 2.8 0 0 1 5.6 0z',
+  launch: 'M4 5h16v14H4zM4 9h16M10 16l4.5-4M11 12h3.5v3.5',
+  follow: 'M12 3v3.5M12 17.5V21M3 12h3.5M17.5 12H21M17.5 12a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0zM12 12h.01',
 };
 /** One icon: 24 grid, 1.5 stroke, sizes 14 or 16. */
 export const Icon = ({ name, size = 16 }: { name: string; size?: number }) => html`<svg class="icon" width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor"

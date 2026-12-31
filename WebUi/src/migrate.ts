@@ -14,6 +14,15 @@ try {
     if (s.hideHeader === undefined) localStorage.setItem('muxSettings.v1', JSON.stringify({ ...s, hideHeader: true }));
   }
 } catch { /* storage blocked */ }
+// The old page stores every setting as soon as one is changed, so its "Session saved" = on is only the old standard.
+// That line is off now; whoever had switched it off, or switches it on from here on, keeps that.
+try {
+  if (localStorage.getItem('muxui.savedline') === null) {
+    const s = JSON.parse(localStorage.getItem('muxSettings.v1') || '{}');
+    if (s.showSavedBanner === true && 'showCharCounter' in s) { delete s.showSavedBanner; localStorage.setItem('muxSettings.v1', JSON.stringify(s)); }
+    localStorage.setItem('muxui.savedline', '1');
+  }
+} catch { /* storage blocked */ }
 take('muxRail.v1', 'muxui.collapsed', (v) => !v.open);
 take('muxPinnedSessions.v1', 'muxui.pins', (v) => v.filter((x: any) => typeof x === 'string'));
 take('muxSessionTitles.v2', 'muxui.titles', (v) => Object.fromEntries(v));

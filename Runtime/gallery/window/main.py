@@ -24,7 +24,7 @@ seen, watching = [0.0], [True]                                # when a visible p
 
 # -- where it runs --------------------------------------------------------------------------------
 def host():
-    return m.load("settings.json", {}).get("ssh", "")
+    return m.setting("settings.json", {}).get("ssh", "")
 
 
 def docker():

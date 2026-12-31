@@ -191,10 +191,11 @@ public class WebNextRoughTests(BrowserFixture browser) : IClassFixture<BrowserFi
     }
 
     [BrowserFact]
-    public async Task OnAPhone_ControlsAreLargeEnough_TheTextHasFewSizes_AndTheBoxNamesTheBang()
+    public async Task OnAPhone_ControlsAreLargeEnough_TheTextHasFewSizes_AndTheBoxNoLongerNamesTheBang()
     {
         await using var serve = await WebNextServe.StartAsync();
         await using var context = await browser.Browser.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true, IsMobile = true });
+        await context.AddInitScriptAsync("localStorage.setItem('muxSettings.v1', '{\"showSavedBanner\":true}')");
         var page = await context.NewPageAsync();
         IWebSocketRoute? live = null;
         await page.RouteWebSocketAsync(url => url.Contains("replay=all"), socket =>
@@ -205,7 +206,7 @@ public class WebNextRoughTests(BrowserFixture browser) : IClassFixture<BrowserFi
         });
         await page.GotoAsync(serve.Url + "/?ui=next");
         await Expect(page.Locator("[data-mux=connection]")).ToHaveTextAsync("connected");
-        await Expect(page.Locator("[data-mux=composer-input]")).ToHaveAttributeAsync("placeholder", new System.Text.RegularExpressions.Regex("! runs a command"));
+        await Expect(page.Locator("[data-mux=composer-input]")).ToHaveAttributeAsync("placeholder", "Ask anything. / commands, @ files");
         for (var i = 0; i < 100 && live is null; i++) await page.WaitForTimeoutAsync(50);
         foreach (var e in new object[] { new { type = "user_input", text = "hi" }, new { type = "agent_turn_start", agent = "MuxAgent" },
             new { type = "stream", agent = "MuxAgent", text = "## Head\n\nText with `code` in it.\n\n```js\nrun();\n```" }, new { type = "stream_end", agent = "MuxAgent" },

@@ -59,6 +59,8 @@ export class Session {
   since = signal(Date.now());
   failed = signal(false);
   unread = signal(false);
+  /** A turn ended while its thread was on screen, and nothing was sent since: its face says "done". */
+  finished = signal(false);
   draft = signal('');
   log = signal<Entry[]>([]);
   /** Warnings and errors that arrived since the Log panel was last open. */
@@ -89,6 +91,8 @@ export class Session {
   /** True from a command the user sent until the next prompt: what comes is its answer and always shows. */
   private reply = false;
   private turnAt = 0;
+  /** The running turn was stopped by hand: it did not finish. */
+  private halted = false;
   private roster: Item | null = null;
   private rows = new Map<string, SubRow>();
   /** Lines the page sent on its own; their echo is not shown. */
@@ -212,7 +216,7 @@ export class Session {
     this.list = []; this.cur = null; this.calls = new Map(); this.dirty = true; this.historyFor = [];
     this.lines = []; this.logged = true; this.reply = false; this.turnAt = 0; this.roster = null; this.rows = new Map(); this.quiet.clear();
     this.ask.value = null; this.working.value = false; this.status.value = ''; this.title.value = ''; this.compacting.value = false;
-    this.now.value = ''; this.failed.value = false; this.decl.value = {}; this.subs.value = []; this.resumed.value = ''; this.saved.value = '';
+    this.now.value = ''; this.failed.value = false; this.finished.value = false; this.decl.value = {}; this.subs.value = []; this.resumed.value = ''; this.saved.value = '';
   }
   private line(text: string) {
     this.now.value = text;
@@ -250,7 +254,7 @@ export class Session {
       case 'banner': this.reply = false; return;
       case 'agent_turn_start':
         if (this.rows.has(ev.agent)) return this.update(ev.agent, 'running', 'working');
-        this.endText(); this.working.value = true; this.failed.value = false; this.since.value = Date.now(); this.reply = false;
+        this.endText(); this.working.value = true; this.failed.value = false; this.finished.value = false; this.since.value = Date.now(); this.reply = false;
         this.turnAt = this.replaying ? 0 : Date.now();
         this.agent.value = this.info.peek().agent || this.agent.peek() || ev.agent || '';
         this.add({ kind: 'turn', agent: ev.agent || 'Agent', at: ev.timestamp ? new Date(ev.timestamp) : this.replaying ? null : new Date() });
@@ -366,6 +370,8 @@ export class Session {
         // A question asked at the idle prompt closes when the next prompt opens.
         if (this.ask.value) { this.ask.value.answer.value = '(closed)'; this.ask.value = null; }
         if (this.working.value && !this.visible && !this.replaying) this.unread.value = true;
+        if (this.working.value && !this.replaying && !this.failed.value && !this.halted) this.finished.value = true;
+        this.halted = false;
         this.working.value = false; this.status.value = ''; this.subs.value = []; this.reply = false;
         if (this.compacting.peek()) this.compacted(null);
         for (const r of this.rows.values()) if (r.state !== 'done') { r.state = 'done'; r.label = 'ended'; if (this.roster) this.changed.add(this.roster); }
@@ -379,7 +385,7 @@ export class Session {
         this.write(level, text);
         if (ev.type === 'error') { this.failed.value = true; this.line(text); }
         if (ev.muted || /^\[Daemon(:[^\]]+)?\]/.test(text.trim())) return;
-        if (/Cancelled by client|Turn cancelled by user/.test(text)) return this.note('stopped', 'info', 'Stopped.');
+        if (/Cancelled by client|Turn cancelled by user/.test(text)) { this.halted = true; return this.note('stopped', 'info', 'Stopped.'); }
         if (/^Undid last exchange/.test(text)) this.undone();
         // The compaction card says what these lines say.
         if (ev.type !== 'error' && (this.compacting.peek() || /^\W*(Compact|Pre-compaction)/i.test(text))) return this.note('compact', ev.type, text);
@@ -520,7 +526,7 @@ export class Session {
     this.reply = false;
     this.add({ kind: 'user', text, steer: !!ev.steer, at: ev.timestamp ? Date.parse(ev.timestamp) : this.replaying ? 0 : Date.now() });
     if (!this.title.value) this.title.value = text.replace(/\[file:[^\]]*\]\s*/g, '').split('\n')[0].slice(0, 300);
-    this.failed.value = false;
+    this.failed.value = false; this.finished.value = false;
     if (!ev.steer) { this.working.value = true; this.line('Starting'); }
   }
 

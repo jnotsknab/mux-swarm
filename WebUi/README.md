@@ -1,7 +1,7 @@
 # Web UI sources
 
-The new web UI (opened with `/?ui=next` on a `--serve` instance). The default page is still
-`Runtime/mux-web-app/index.html`, which is edited directly and is not built from this folder.
+The web UI that `--serve` shows at `/`. The previous page, `Runtime/mux-web-app/index.html`, is still there at
+`/?ui=classic` and when these files are missing; it is edited directly and is not built from this folder.
 
 ## Layout
 
@@ -48,6 +48,21 @@ Change the policy in that file, with a test, when a feature needs more.
 
 Every built file is addressed as `/ui/<revision>/...`, where the revision is a hash of all of them. The page is never
 cached, so an update cannot mix old and new files. Scripts and styles added to the page must use `/ui/{rev}/...`.
+
+## Design rules
+
+- **What is selected, focused or at work carries the mark**: a printer's rule broken by a lozenge, under the words.
+  It is one style (`.marked` in `public/app.css`): put the class on the element that holds only the words, and
+  `aria-current`, `aria-selected`, `aria-pressed` or `aria-checked` `"true"` on the row around it. The turning lozenge
+  alone (`.mark.run`) means work.
+- **No coloured bar at the edge of an item**, not for a selection, a notice or a quote: no thick or coloured
+  `border-left`, no `inset 3px 0 0` shadow, no strip drawn with `::before`. A notice gets a full 1px outline. Hairlines
+  in `--border` or `--edge` that separate columns or show nesting are fine. `WebNextLookTests` checks this.
+- A selection never moves or resizes anything: no `font-weight` change on it, no border that was not there before.
+- State is never colour alone: a sign has its own shape and a word for screen readers.
+- One meaning, one icon (`src/ui/icons.ts`). Say nothing when there is nothing to say.
+- A thread is shown by its face (`src/ui/faces.ts`). What moves is a layer that only shifts, scales or fades, and stops
+  under `:root[data-motion="less"]`.
 
 ## Tests
 

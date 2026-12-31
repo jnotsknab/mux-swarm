@@ -103,8 +103,7 @@ public static partial class ServeMode
         app.MapPost("/api/hook/{id}", HandleWebhook);
         app.MapPost("/api/shutdown", HandleShutdown);
         app.MapPost("/api/restart", HandleRestart);
-        app.MapGet("/api/config-files/{which}", HandleConfigFileGet);
-        app.MapPut("/api/config-files/{which}", HandleConfigFilePut);
+        MapConfigFiles(app);
         app.MapGet("/api/update", HandleUpdateCheck);
         app.MapPost("/api/update", HandleUpdateApply);
         app.MapPost("/api/voice/transcribe", Voice.VoiceTranscribeEndpoint.Handle);
@@ -458,9 +457,10 @@ public static partial class ServeMode
             address = cfg.ServeAddress,
             port = App.ServePort,
             editable = cfg.Serve?.Editable == true,
-            configExposed = cfg.Serve?.ConfigExposed == true,
+            configExposed = ConfigEditingEnabled,
             authRequired = cfg.Serve?.Auth?.Enabled == true,
             accessFromPage = AccessChangeAllowed,
+            configFromPage = ConfigAccessAllowed,
         };
 
         await WriteJson(context, 200, new { modes, flags, compactor, serve });
@@ -1688,10 +1688,21 @@ public static partial class ServeMode
         });
     }
 
-    // ---- Native config editor (gated by serve.configExposed) ----
+    // ---- Native config editor (gated by serve.configExposed and sign-in) ----
 
-    /// <summary>True when the config-editor endpoints are enabled (serve.configExposed = true).</summary>
-    private static bool ConfigEditingEnabled => App.Config.Serve?.ConfigExposed == true;
+    internal static void MapConfigFiles(IEndpointRouteBuilder app)
+    {
+        app.MapGet("/api/config-files/{which}", HandleConfigFileGet);
+        app.MapPut("/api/config-files/{which}", HandleConfigFilePut);
+    }
+
+    /// <summary>
+    /// True when the config-editor endpoints are enabled: <c>serve.configExposed</c> and sign-in. The flag alone is not
+    /// enough, however it was set (by hand, with /set, from the page).
+    /// </summary>
+    private static bool ConfigEditingEnabled => App.Config.Serve?.ConfigExposed == true && _authEnabled;
+
+    private const string ConfigEditingOff = "Config editing from the browser is off. It needs sign-in (serve.auth) and serve.configExposed=true.";
 
     /// <summary>Map the {which} route token to a concrete config file path. null = unknown token.</summary>
     private static string? ResolveConfigFile(string? which) => (which ?? "").ToLowerInvariant() switch
@@ -1706,7 +1717,7 @@ public static partial class ServeMode
     {
         if (!ConfigEditingEnabled)
         {
-            await WriteJson(context, 403, new { error = "Config editing disabled; set serve.configExposed=true" });
+            await WriteJson(context, 403, new { error = ConfigEditingOff });
             return;
         }
         var which = context.Request.RouteValues["which"]?.ToString();
@@ -1730,7 +1741,7 @@ public static partial class ServeMode
     {
         if (!ConfigEditingEnabled)
         {
-            await WriteJson(context, 403, new { error = "Config editing disabled; set serve.configExposed=true" });
+            await WriteJson(context, 403, new { error = ConfigEditingOff });
             return;
         }
         var which = context.Request.RouteValues["which"]?.ToString();
