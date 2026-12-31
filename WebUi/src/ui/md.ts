@@ -1,20 +1,23 @@
 // Markdown to elements. It never builds an HTML string, so model output cannot become markup.
 import { html, Component } from 'mux';
+import { pathText, pathCode } from './files/chips.js';
 
 const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s][^*\n]*\*)|(\[[^\]\n]+\]\((?:https?:|mailto:)[^)\s]+\))/g;
+let chipping = false;   // true while a block of a finished reply is drawn: its paths become file chips
+const words = (t: string): any => (chipping ? pathText(t) : t);
 function inline(text: string): any[] {
   const out: any[] = [];
   let at = 0;
   for (const m of text.matchAll(INLINE)) {
-    if (m.index > at) out.push(text.slice(at, m.index));
+    if (m.index > at) out.push(words(text.slice(at, m.index)));
     const t = m[0];
-    if (m[1]) out.push(html`<code class=${t.length < 34 ? 'whole' : ''}>${t.slice(1, -1)}</code>`);
+    if (m[1]) { const code = html`<code class=${t.length < 34 ? 'whole' : ''}>${t.slice(1, -1)}</code>`; out.push(chipping ? pathCode(t.slice(1, -1), code) : code); }
     else if (m[2]) out.push(html`<strong>${inline(t.slice(2, -2))}</strong>`);
     else if (m[3]) out.push(html`<em>${inline(t.slice(1, -1))}</em>`);
     else { const c = t.indexOf(']('); out.push(html`<a href=${t.slice(c + 2, -1)} target="_blank" rel="noopener noreferrer">${t.slice(1, c)}</a>`); }
     at = m.index + t.length;
   }
-  if (at < text.length) out.push(text.slice(at));
+  if (at < text.length) out.push(words(text.slice(at)));
   return out;
 }
 
@@ -65,9 +68,9 @@ function block(t: string): any {
   return html`<p>${inline(t)}</p>`;
 }
 
-class Block extends Component<{ text: string }> {   // finished blocks never render again while a reply streams
-  shouldComponentUpdate(p: { text: string }) { return p.text !== this.props.text; }
-  render() { return block(this.props.text); }
+class Block extends Component<{ text: string; chips?: boolean }> {   // finished blocks never render again while a reply streams
+  shouldComponentUpdate(p: { text: string; chips?: boolean }) { return p.text !== this.props.text || p.chips !== this.props.chips; }
+  render() { chipping = !!this.props.chips; try { return block(this.props.text); } finally { chipping = false; } }
 }
 /** Renders markdown safely. */
-export const Markdown = ({ text }: { text: string }) => html`<div class="prose">${blocks(text || '').map((b: string, i: number) => html`<${Block} key=${i} text=${b}/>`)}</div>`;
+export const Markdown = ({ text, chips }: { text: string; chips?: boolean }) => html`<div class="prose">${blocks(text || '').map((b: string, i: number) => html`<${Block} key=${i} text=${b} chips=${chips}/>`)}</div>`;

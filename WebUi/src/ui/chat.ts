@@ -2,12 +2,13 @@
 import { html, signal, useEffect, useLayoutEffect, useRef, useState } from 'mux';
 import { Icon } from './icons.js';
 import { Markdown } from './md.js';
+import { Thumbs, Sent, pathText } from './files/chips.js';
+import { pref } from '../prefs.js';
 import { register } from './parts.js';
 import { Composer, submit } from './composer.js';
 import { targetOf, type Session, type Item } from '../session.js';
 import { Above, Mount, toolCard } from './ext.js';
 import { cur, send, resume, threads, maxThreads, toast } from '../app.js';
-import { pref } from '../prefs.js';
 import { openSettings } from './settings.js';
 
 /** The saved session being read (from the sidebar), or null. */
@@ -86,7 +87,7 @@ const Ask = register('prompt.card', function StockAsk({ it, session }: { it: Ite
   useEffect(() => { const f = document.activeElement as any; if (a == null && !(f?.matches('input,textarea') && f.value)) el.current?.focus({ preventScroll: true }); }, []);
   if (a != null) {
     const label = type === 'confirm_request' ? (({ y: 'Yes', n: 'No' } as any)[a] || a) : /^[\d,]+$/.test(a) && opts.length ? a.split(',').map((n: string) => opts[+n - 1] || n).join(', ') : secret ? '(hidden)' : a.replace(/^=/, '');
-    return html`<div class="ask done"><${Markdown} text=${prompt || ''}/><p class="answer"><${Icon} name="check" size=${14}/> ${label}</p></div>`;
+    return html`<div class="ask done"><${Markdown} text=${prompt || ''} chips=${!!pref('fileChips')}/><p class="answer"><${Icon} name="check" size=${14}/> ${label}</p></div>`;
   }
   const key = (e: any) => {
     if (e.target.matches('input,textarea')) return;
@@ -107,10 +108,10 @@ const Ask = register('prompt.card', function StockAsk({ it, session }: { it: Ite
 
 const UserMessage = register('message.user', function StockUser({ it }: { it: Item }) {
   const long = it.text.length > 900 || it.text.split('\n').length > 14, [all, set] = useState(false);
-  return html`<div class="user" data-mux="msg-user"><p class=${long && !all ? 'cut' : ''}>${it.text}</p>
+  return html`<div class="user" data-mux="msg-user"><${Sent} text=${it.text}>${(t: string) => html`<p class=${long && !all ? 'cut' : ''}>${pathText(t)}</p>`}<//>
     ${long && html`<button class="link" onClick=${() => set(!all)}>${all ? 'Show less' : 'Show all'}</button>`}${it.steer && html`<span class="steer">sent while the agent was working</span>`}</div>`;
 });
-const AgentMessage = register('message.agent', ({ it, last }: { it: Item; last?: boolean }) => html`<div class=${it.done.value ? '' : 'streaming'} data-mux="msg-agent"><${Clamp} size=${it.text.value.length} skip=${last || !it.done.value}><${Markdown} text=${it.text.value}/><//></div>`);
+const AgentMessage = register('message.agent', ({ it, last }: { it: Item; last?: boolean }) => html`<div class=${it.done.value ? '' : 'streaming'} data-mux="msg-agent"><${Clamp} size=${it.text.value.length} skip=${last || !it.done.value}><${Markdown} text=${it.text.value} chips=${it.done.value && pref('fileChips')}/><//>${it.done.value && html`<${Thumbs} text=${it.text.value}/>`}</div>`);
 const time = (d: Date) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 const delegated = (it: any, lead?: string) => !!(it.agent && lead && it.agent !== lead && (it.kind === 'tool' || it.kind === 'text' || it.kind === 'reasoning'));
@@ -190,7 +191,7 @@ function View({ it, session, lead, last }: { it: any; session?: Session; lead?: 
     // The question card says it all; only a failed ask is worth a row. A saved session has no card, so it keeps the row.
     case 'tool': if (it.tool === 'ask_user' && it.at && !it.result.value?.error) return null; return html`<${ToolCard} tool=${it.tool} args=${it.args} result=${it.result.value} sub=${it.agent && lead && it.agent !== lead ? it.agent : ''}/>`;
     case 'ask': return html`<${Ask} it=${it} session=${session}/>`;
-    case 'note': return html`<p class=${'note ' + it.level}>${it.text}</p>`;
+    case 'note': return html`<p class=${'note ' + it.level}>${pathText(it.text)}</p>`;
     case 'divider': return html`<p class="divider"><span>${it.text}</span></p>`;
     case 'command': return html`<p class="command">${it.text}</p>`;
     case 'delegation': return html`<p class="delegation"><b>${it.from}</b> asked <b>${it.to}</b>: ${String(it.task).slice(0, 400)}</p>`;

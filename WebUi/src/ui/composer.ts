@@ -1,10 +1,11 @@
 // The message box: send, steer, slash commands, file mentions and uploads, mode, model, effort and context use.
-import { html, signal, useEffect, useLayoutEffect, useRef, useState } from 'mux';
+import { html, signal, useLayoutEffect, useRef, useState } from 'mux';
 import { Icon } from './icons.js';
 import { register } from './parts.js';
 import { Slot } from './ext.js';
 import { api } from '../api.js';
 import { send, agents, commands, status, toast } from '../app.js';
+import { fileIndex, find, size, lookup, baseName, fileUrl } from './files/common.js';
 import type { Session } from '../session.js';
 import { pref } from '../prefs.js';
 import { openSettings } from './settings.js';
@@ -106,6 +107,12 @@ export async function submit(session: Session): Promise<boolean> {
   return ok;
 }
 
+async function attachSandbox(session: Session, rel: string) {
+  // The engine reads an absolute path.
+  const m = await lookup(rel);
+  session.files.value = [...session.files.peek(), { path: m?.path || rel, name: m?.name || baseName(rel) }];
+}
+
 export async function upload(session: Session, list: FileList | File[]) {
   for (const file of Array.from(list)) {
     const form = new FormData();
@@ -118,19 +125,14 @@ export async function upload(session: Session, list: FileList | File[]) {
   }
 }
 
-function useSuggestions(session: Session, value: string) {
-  const [files, setFiles] = useState<any[]>([]);
+function useSuggestions(value: string) {
+  const [, tick] = useState(0);
   const mention = /(^|\s)@([^\s@]*)$/.exec(value);
-  const dir = mention ? mention[2].slice(0, mention[2].lastIndexOf('/') + 1) : null;
-  useEffect(() => {
-    if (dir === null) return;
-    api('/api/list/sandbox' + (dir ? '/' + dir.split('/').filter(Boolean).map(encodeURIComponent).join('/') : ''), {}, session.id)
-      .then((r) => setFiles(r.items || []), () => setFiles([]));
-  }, [dir, session.id]);
   if (mention) {
-    const q = mention[2].toLowerCase(), head = value.slice(0, value.length - mention[2].length - 1);
-    return files.filter((f) => f.path.toLowerCase().includes(q)).slice(0, 12)
-      .map((f) => ({ key: f.path, label: '@' + f.path + (f.isDir ? '/' : ''), text: f.isDir ? 'folder' : '', from: 'file', value: head + '@' + f.path + (f.isDir ? '/' : ' ') }));
+    // '@' finds files anywhere in the sandbox; picking one attaches it like an upload.
+    const q = mention[2], head = value.slice(0, value.length - q.length - 1);
+    const ix = fileIndex(() => tick((n) => n + 1));
+    return find(ix.entries.filter((e) => !e.isDir), q, 30).map((f) => ({ key: f.path, label: '@' + f.path, text: size(f.size), from: 'file', value: head, attach: f.path }));
   }
   if (pref('cmdPaletteEnabled') && value.startsWith('/') && !value.includes('\n') && !value.includes(' ')) {
     return commands.value.filter((c) => c.cmd.startsWith(value)).slice(0, 40).map((c) => ({ key: c.cmd, label: c.cmd, text: c.desc, from: c.scope === 'repl' ? 'menu' : 'session', value: c.cmd + ' ' }));
@@ -215,11 +217,11 @@ addEventListener('keydown', (e) => {
 function StockComposer({ session }: { session: Session }) {
   const el = useRef<any>(null), pick = useRef<any>(null), [sel, setSel] = useState(0), [dismissed, setDismissed] = useState(''), hist = useRef(-1);
   const v = session.draft.value, working = session.working.value;
-  const all = useSuggestions(session, v), list = dismissed === v ? [] : all;
+  const all = useSuggestions(v), list = dismissed === v ? [] : all;
   const shut = folded.value && !session.ask.value;
   useLayoutEffect(() => { const t = el.current; if (!t) return; t.style.height = '0'; t.style.height = Math.min(t.scrollHeight, 220) + 'px'; }, [v, shut]);
   const ctrl = pref('sendOnEnter') === 'ctrl';
-  const take = (c: any) => { session.draft.value = c.value; setSel(0); el.current.focus(); };
+  const take = (c: any) => { session.draft.value = c.value; setSel(0); el.current.focus(); if (c.attach) void attachSandbox(session, c.attach); };
   const key = (e: any) => {
     const open = list.length > 0;
     if (open && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.altKey) { e.preventDefault(); setSel((s) => (s + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length); }
@@ -237,7 +239,7 @@ function StockComposer({ session }: { session: Session }) {
   if (shut) return html`<div class="composer folded" data-mux="composer"><button type="button" class="chip" onClick=${() => fold(false)}>${working ? 'Working. ' : ''}${v.trim() ? 'Show the message box (draft kept)' : 'Show the message box'}</button></div>`;
   return html`<div class="composer" data-mux="composer" onDragOver=${(e: any) => e.preventDefault()} onDrop=${(e: any) => { e.preventDefault(); if (e.dataTransfer.files.length) upload(session, e.dataTransfer.files); }}>
     ${list.length > 0 && html`<div class="suggest" role="listbox" aria-label="Suggestions">${list.map((c, i) => html`<button key=${c.key} role="option" aria-selected=${i === sel % list.length} ref=${(n: any) => i === sel % list.length && n?.scrollIntoView({ block: 'nearest' })} onClick=${() => take(c)}><b>${c.label}</b><span>${c.text}</span><small>${c.from}</small></button>`)}</div>`}
-    ${session.files.value.length > 0 && html`<div class="files-strip">${session.files.value.map((f, i) => html`<span key=${f.path}><${Icon} name="file" size=${14}/>${f.name}<button class="ib" aria-label=${'Remove ' + f.name} onClick=${() => { session.files.value = session.files.value.filter((_, j) => j !== i); }}><${Icon} name="x" size=${14}/></button></span>`)}</div>`}
+    ${session.files.value.length > 0 && html`<div class="files-strip">${session.files.value.map((f, i) => html`<span key=${f.path}>${/\.(png|jpe?g|gif|webp|bmp|avif|svg)$/i.test(f.name) ? html`<img class="f-thumb" src=${fileUrl(f.path)} alt=""/>` : html`<${Icon} name="file" size=${14}/>`}${f.name}<button class="ib" aria-label=${'Remove ' + f.name} onClick=${() => { session.files.value = session.files.value.filter((_, j) => j !== i); }}><${Icon} name="x" size=${14}/></button></span>`)}</div>`}
     <textarea ref=${el} data-autofocus data-mux="composer-input" rows="1" aria-label="Message" placeholder=${(working ? 'Steer while it works. Esc stops.' : 'Ask anything. / for commands, @ for files') + (ctrl ? ' Ctrl+Enter sends.' : '')} value=${v}
       onPaste=${(e: any) => { if (e.clipboardData.files.length) { e.preventDefault(); upload(session, e.clipboardData.files); } }}
       onInput=${(e: any) => { session.draft.value = e.target.value; setSel(0); setDismissed(''); }} onKeyDown=${key}></textarea>
