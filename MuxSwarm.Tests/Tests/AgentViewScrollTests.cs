@@ -123,24 +123,19 @@ public class AgentViewScrollTests
     }
 
     [Fact]
-    public void IdleRows_AreNeitherCountedNorReachable_ExceptTheSelectedOne()
+    public void RunningRows_WithUnchangedStatus_StayCountedAndReachable()
     {
         var view = new AgentView();
         var t0 = DateTime.UtcNow;
         var names = Names(9);
         view.SetRows(Snap(names), t0);
         view.Open();
-        view.Move(+8, t0);
-        var later = t0 + AgentView.IdleHideAfter + TimeSpan.FromSeconds(1);
-        var fresh = Snap(names);
-        for (int i = 0; i < 6; i++) fresh[i] = (names[i], "calling a tool", fresh[i].Item3);
-        view.SetRows(fresh, later);
+        var later = t0 + AgentView.IdleHideAfter + TimeSpan.FromMinutes(5);
+        view.SetRows(Snap(names), later);   // the same statuses: every agent is in one long tool call
 
-        var screen = Draw(view, later);   // six active agents plus the idle but selected last one
-        Assert.Contains(" 7 running", screen.Header);
-        Assert.Equal(2, screen.Above);
-        Assert.Equal("agent-09", screen.Agents[^1]);
-        view.Move(-1, later);
-        Assert.Equal("agent-06", view.SelectedAgent(later));
+        Assert.Contains(" 9 running", Draw(view, later).Header);
+        view.Move(+8, later);
+        Assert.Equal("agent-09", view.SelectedAgent(later));
+        Assert.Equal(4, Draw(view, later).Above);
     }
 }

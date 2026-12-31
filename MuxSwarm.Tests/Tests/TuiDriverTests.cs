@@ -1839,18 +1839,16 @@ public class TuiDriverTests
     }
 
     [Fact]
-    public void AgentView_IdleRow_AutoHidesAfterTimeout()
+    public void AgentView_RunningRow_NeverIdleHides()
     {
         var av = new AgentView();
         var t0 = System.DateTime.UtcNow;
         av.SetRows(Snap("A", "B"), t0);
-        // B is selected so it stays; select A so B can idle out.
-        // Default selection is A; advance the clock past the idle window.
+        // Every row is a running sub-agent: an unchanged status must not drop it from the list.
         var later = t0 + AgentView.IdleHideAfter + System.TimeSpan.FromSeconds(5);
         var vis = av.VisibleRows(later, out int overflow);
-        // Selected (A) is always kept; the idle non-selected (B) is hidden.
         Assert.Contains(vis, r => r.Agent == "A");
-        Assert.DoesNotContain(vis, r => r.Agent == "B");
+        Assert.Contains(vis, r => r.Agent == "B");
         Assert.Equal(0, overflow);
     }
 

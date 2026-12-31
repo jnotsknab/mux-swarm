@@ -20,7 +20,8 @@ internal sealed class AgentView
     /// <summary>One dashboard row: a running (or just-finished) sub-agent and its live status.</summary>
     internal readonly record struct AgentRow(string Agent, string Status, string Tint, DateTime LastActive);
 
-    // Idle rows auto-hide after this much inactivity (Claude-Code parity ~30s), unless selected.
+    // Activity window (~30s). Every row here is a running sub-agent, so none is hidden by age: one
+    // busy in a long tool call keeps an unchanged status and must stay listed.
     internal static readonly TimeSpan IdleHideAfter = TimeSpan.FromSeconds(30);
     // At most this many rows are drawn; the window scrolls with the selection and "+N more" hints
     // count the rows above and below it (CC parity ~5).
@@ -88,14 +89,8 @@ internal sealed class AgentView
     /// <summary>Total agents in the current snapshot (visible + idle-hidden).</summary>
     public int Count => _rows.Count;
 
-    /// <summary>
-    /// Every row the list holds, drawn or scrolled out: snapshot rows that are still active (within
-    /// <see cref="IdleHideAfter"/> of <paramref name="now"/>) OR the selected row (so a focused
-    /// agent never hides under you).
-    /// </summary>
-    private List<AgentRow> ListedRows(DateTime now)
-        => _rows.FindAll(r => (now - r.LastActive) < IdleHideAfter
-            || string.Equals(r.Agent, _selectedAgent, StringComparison.Ordinal));
+    // Every row the list holds, drawn or scrolled out: all running sub-agents of the snapshot.
+    private List<AgentRow> ListedRows() => new(_rows);
 
     // Position of the selected agent in the listed rows; the first row when it is not listed.
     private int SelectedIndex(List<AgentRow> listed)
@@ -108,7 +103,7 @@ internal sealed class AgentView
     /// </summary>
     public List<AgentRow> VisibleRows(DateTime now, out int overflow)
     {
-        var listed = ListedRows(now);
+        var listed = ListedRows();
         int sel = SelectedIndex(listed);
         overflow = Math.Max(0, listed.Count - MaxVisible);
         _top = Math.Clamp(_top, Math.Max(0, sel - MaxVisible + 1), sel);
@@ -120,7 +115,7 @@ internal sealed class AgentView
     /// rows (falls back to the first listed row, or null when nothing is listed).</summary>
     public string? SelectedAgent(DateTime now)
     {
-        var listed = ListedRows(now);
+        var listed = ListedRows();
         return listed.Count == 0 ? null : listed[SelectedIndex(listed)].Agent;
     }
 
@@ -133,7 +128,7 @@ internal sealed class AgentView
     /// clamped at the ends (no wrap). No-op when nothing is listed.</summary>
     public void Move(int delta, DateTime now)
     {
-        var listed = ListedRows(now);
+        var listed = ListedRows();
         if (listed.Count == 0) return;
         int idx = Math.Clamp(SelectedIndex(listed) + delta, 0, listed.Count - 1);
         _selectedAgent = listed[idx].Agent;
@@ -141,7 +136,7 @@ internal sealed class AgentView
 
     /// <summary>
     /// Render the dashboard as markup rows for the live region: a header, the selection-
-    /// highlighted agent list (idle-hidden + windowed), optional "+N more" hints, and a one-line
+    /// highlighted agent list (windowed), optional "+N more" hints, and a one-line
     /// key hint. Pure given its inputs - unit-tested without a console. <paramref name="frame"/>
     /// advances the shared spinner so the rows animate in step with the activity strip.
     /// </summary>
@@ -161,7 +156,7 @@ internal sealed class AgentView
         var vis = VisibleRows(now, out int overflow);
         string sel = SelectedAgent(now) ?? "";
 
-        rows.Add($"  [{TuiComponents.Accent}]\u25b8 agents[/] [{TuiComponents.Dim}]\u00b7 {ListedRows(now).Count} running[/]");
+        rows.Add($"  [{TuiComponents.Accent}]\u25b8 agents[/] [{TuiComponents.Dim}]\u00b7 {ListedRows().Count} running[/]");
         if (vis.Count == 0)
         {
             rows.Add($"    [{TuiComponents.Dim}]no active agents[/]");
