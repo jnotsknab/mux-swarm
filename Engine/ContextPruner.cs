@@ -43,6 +43,8 @@ internal static class ContextPruner
         return t.StartsWith("[ERROR]", StringComparison.OrdinalIgnoreCase)
             || t.StartsWith("[BLOCKED]", StringComparison.OrdinalIgnoreCase)
             || t.StartsWith("Error:", StringComparison.OrdinalIgnoreCase)
+            || t.StartsWith("FAILED: ", StringComparison.Ordinal)                       // app_open, app_tool
+            || (t.StartsWith("[extension ", StringComparison.Ordinal) && t.IndexOf("] tool failed: ", StringComparison.Ordinal) is > 0 and < 120)
             || t.StartsWith("Traceback (", StringComparison.Ordinal)
             || t.StartsWith("Exception:", StringComparison.OrdinalIgnoreCase);
     }

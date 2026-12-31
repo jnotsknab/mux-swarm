@@ -86,7 +86,10 @@ internal sealed class ExtensionTool : AIFunction
             return Fail(error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message", out var m) ? m.ToString() : error.ToString());
         if (reply.TryGetProperty("result", out var result) && result.ValueKind == JsonValueKind.Object
             && result.TryGetProperty("content", out var content))
-            return content.ValueKind == JsonValueKind.String ? content.GetString() : content.GetRawText();
+        {
+            var text = content.ValueKind == JsonValueKind.String ? content.GetString() : content.GetRawText();
+            return result.TryGetProperty("isError", out var bad) && bad.ValueKind == JsonValueKind.True ? Fail(text ?? "") : text;
+        }
         return Fail("the response has no result.content");
     }
 

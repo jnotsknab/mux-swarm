@@ -22,6 +22,8 @@ public sealed class ExtensionToolTests : IDisposable
             if p["name"] == "hang": continue
             if p["name"] == "boom":
                 reply = {"error": {"code": 1, "message": "kaboom"}}
+            elif p["name"] == "sad":
+                reply = {"result": {"content": "no such file", "isError": True}}
             else:
                 reply = {"result": {"content": "echo:" + p["arguments"]["text"]}}
             print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], **reply}), flush=True)
@@ -33,6 +35,7 @@ public sealed class ExtensionToolTests : IDisposable
             { "name": "echo", "description": "Echo text.",
               "parameters": { "type": "object", "properties": { "text": { "type": "string" } } } },
             { "name": "boom", "description": "Always fails." },
+            { "name": "sad", "description": "Answers with isError." },
             { "name": "hang", "description": "Never answers.", "timeoutSeconds": 1 } ] }
         """;
 
@@ -80,7 +83,7 @@ public sealed class ExtensionToolTests : IDisposable
     {
         AddExtension("my-ext", Manifest, Script);
         var tools = StartTools();
-        Assert.Equal(["my-ext_boom", "my-ext_echo", "my-ext_hang"], tools.Keys.Order());
+        Assert.Equal(["my-ext_boom", "my-ext_echo", "my-ext_hang", "my-ext_sad"], tools.Keys.Order());
         Assert.Equal("Echo text.", tools["my-ext_echo"].Description);
         Assert.Equal("object", tools["my-ext_boom"].JsonSchema.GetProperty("type").GetString());
 
@@ -88,6 +91,12 @@ public sealed class ExtensionToolTests : IDisposable
         Assert.Equal("echo:hi", ok);
         var failed = await tools["my-ext_boom"].InvokeAsync(new AIFunctionArguments());
         Assert.Equal("[extension my-ext] tool failed: kaboom", failed);
+        // The transcript shows a call as failed only when the result is recognized as an error.
+        var sad = await tools["my-ext_sad"].InvokeAsync(new AIFunctionArguments());
+        Assert.Equal("[extension my-ext] tool failed: no such file", sad);
+        Assert.True(ContextPruner.ResultError(new FunctionResultContent("1", sad)));
+        Assert.True(ContextPruner.ResultError(new FunctionResultContent("2", failed)));
+        Assert.False(ContextPruner.ResultError(new FunctionResultContent("3", ok)));
         var timedOut = await tools["my-ext_hang"].InvokeAsync(new AIFunctionArguments());
         Assert.Equal("[extension my-ext] tool failed: no answer within 1s", timedOut);
     }
