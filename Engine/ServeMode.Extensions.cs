@@ -241,7 +241,10 @@ public static partial class ServeMode
             if (body.ValueKind == JsonValueKind.Object)
             {
                 if (body.TryGetProperty("params", out var p)) args = p;
-                if (body.TryGetProperty("timeoutMs", out var t) && t.TryGetInt32(out var ms)) timeout = ms;
+                if (body.TryGetProperty("timeoutMs", out var t))
+                {
+                    if (t.ValueKind != JsonValueKind.Number || !t.TryGetInt32(out timeout)) { await WriteJson(context, 400, new { error = "'timeoutMs' must be a whole number" }); return; }
+                }
             }
         }
         if (string.IsNullOrEmpty(method)) { await WriteJson(context, 400, new { error = "'method' is required" }); return; }
@@ -380,11 +383,24 @@ public static partial class ServeMode
         if (ExtensionHub.Find(name) is null) { await WriteJson(context, 404, new { error = "no such extension" }); return; }
         bool on = Flag(body, "on"), trust = Flag(body, "trust");
         if (trust && !ConfigEditingEnabled) { await WriteJson(context, 403, new { error = "Trusting from the web needs sign-in (serve.auth) and serve.configExposed=true" }); return; }
+        try
+        {
+            ExtensionHub.SaveConfig(root =>
+            {
+                var saved = root.Section("extensions");
+                saved.SetListed("disabled", name, !on);
+                if (trust) saved.SetListed("trusted", name, true);
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            await WriteJson(context, 500, new { error = $"Config.json was not changed: {ex.Message}" });
+            return;
+        }
         var extensions = App.Config.Extensions;
         if (on) extensions.Disabled.Remove(name);
         else if (!extensions.Disabled.Contains(name)) extensions.Disabled.Add(name);
         if (trust && !extensions.Trusted.Contains(name)) extensions.Trusted.Add(name);
-        ExtensionHub.SaveConfig(App.Config);
         ExtensionHub.Reload(name);
         await WriteJson(context, 200, ExtensionHub.Find(name)!);
     }

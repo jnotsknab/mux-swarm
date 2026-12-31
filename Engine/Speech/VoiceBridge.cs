@@ -316,6 +316,8 @@ internal static class VoiceBridge
     /// <summary>Index of the option <paramref name="said"/> means (number, ordinal, yes/no, exact or contained words), or -1.</summary>
     internal static int Match(IReadOnlyList<string> choices, string said)
     {
+        // A confirm: only a clear yes approves, as when typed. "First check the backup" or "don't say yes" is no answer.
+        if (choices is ["Yes", "No"]) return MuxConsole.IsYes(said) ? 0 : MuxConsole.IsNo(said) ? 1 : -1;
         var s = said.Trim().TrimEnd('.', '!', '?').Trim();
         string[] ordinals = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
         string[] numbers = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];

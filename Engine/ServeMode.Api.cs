@@ -1,5 +1,6 @@
 ﻿using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -57,7 +58,7 @@ public static partial class ServeMode
     /// </summary>
     internal static string ActiveMode { get; set; } = "interactive";
 
-    private static void MapApiRoutes(IEndpointRouteBuilder app)
+    internal static void MapApiRoutes(IEndpointRouteBuilder app)
     {
         app.MapGet("/api/health", HandleHealth);
         app.MapGet("/api/agents", HandleAgents);
@@ -486,7 +487,9 @@ public static partial class ServeMode
         }
 
         var filepath = SafeJoin(root, subpath);
-        if (filepath == null || !File.Exists(filepath))
+        // A link may lead only to where files may be read anyway, as for /api/file.
+        if (filepath == null || !File.Exists(filepath)
+            || !NativeTools.NativeToolSecurity.IsUnderAllowed(filepath, [root, .. App.Config.Filesystem?.AllowedPaths ?? []]))
         {
             await WriteJson(context, 404, new { error = "File not found" });
             return;
@@ -1224,21 +1227,23 @@ public static partial class ServeMode
     }
 
     /// <summary>
-    /// Persist the current in-memory daemon config back to Config.json. Trigger
-    /// create/delete are durable operations (unlike the session-scoped mute), so the
-    /// file is the source of truth and must be rewritten. Reads the file fresh and
-    /// replaces only the daemon block, so unrelated concurrent edits are preserved.
+    /// Add or remove one trigger in Config.json as it is on disk (create/delete are durable, unlike the
+    /// session-scoped mute). A trigger added while the daemon is on also keeps it on after a restart.
     /// </summary>
-    private static async Task<string?> PersistDaemonAsync(CancellationToken ct)
+    private static string? PersistTrigger(DaemonTrigger trigger, bool add)
     {
         try
         {
-            var cfg = JsonSerializer.Deserialize<AppConfig>(
-                          await File.ReadAllTextAsync(PlatformContext.ConfigPath, ct), Setup.Setup.CfgSerialOpts)
-                      ?? new AppConfig();
-            cfg.Daemon = App.Config.Daemon;
-            await File.WriteAllTextAsync(PlatformContext.ConfigPath,
-                JsonSerializer.Serialize(cfg, Setup.Setup.CfgSerialOpts), ct);
+            ConfigFile.Update(root =>
+            {
+                var daemon = root.Section("daemon");
+                if (daemon["triggers"] is not JsonArray triggers) daemon["triggers"] = triggers = [];
+                triggers.RemoveAll(t => t is JsonObject o && o["id"]?.GetValueKind() == JsonValueKind.String
+                    && string.Equals(o["id"]!.GetValue<string>(), trigger.Id, StringComparison.OrdinalIgnoreCase));
+                if (!add) return;
+                triggers.Add(JsonSerializer.SerializeToNode(trigger, Setup.Setup.CfgSerialOpts));
+                if (App.Config.Daemon?.Enabled == true) daemon["enabled"] = true;
+            });
             return null;
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
@@ -1364,7 +1369,7 @@ public static partial class ServeMode
 
         App.Config.Daemon.Triggers.Add(trigger);
 
-        if (await PersistDaemonAsync(context.RequestAborted) is { } err)
+        if (PersistTrigger(trigger, add: true) is { } err)
         {
             App.Config.Daemon.Triggers.Remove(trigger);   // keep memory and disk in step
             await WriteJson(context, 500, new { error = "Could not write Config.json: " + err });
@@ -1398,7 +1403,7 @@ public static partial class ServeMode
         var index = App.Config.Daemon!.Triggers.IndexOf(trigger);
         App.Config.Daemon.Triggers.Remove(trigger);
 
-        if (await PersistDaemonAsync(context.RequestAborted) is { } err)
+        if (PersistTrigger(trigger, add: false) is { } err)
         {
             App.Config.Daemon.Triggers.Insert(index, trigger);
             await WriteJson(context, 500, new { error = "Could not write Config.json: " + err });
@@ -1774,10 +1779,7 @@ public static partial class ServeMode
 
         try
         {
-            // Atomic-ish write: temp beside the target, then move over it.
-            var tmp = path + ".tmp";
-            await File.WriteAllTextAsync(tmp, content);
-            File.Move(tmp, path, overwrite: true);
+            ConfigFile.Write(path, content);
         }
         catch (Exception ex)
         {

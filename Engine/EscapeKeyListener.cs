@@ -149,6 +149,8 @@ public sealed class EscapeKeyListener : IDisposable
         Action<Tui.ConsoleInputPump.InputEvent>? onTurnInput)
     {
         var listenerCts = CancellationTokenSource.CreateLinkedTokenSource(outerToken);
+        // A daemon job reads no keys: during the user's turn they belong to that turn's listener.
+        if (MuxConsole.BackgroundRun) return new EscapeKeyListener(listenerCts);
 
         // Run the key poll on a DEDICATED thread, never the thread pool. During sub-agent
         // fan-out the pool is saturated by concurrent model streams + MCP subprocess calls, so a

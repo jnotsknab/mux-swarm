@@ -28,6 +28,8 @@ public class WebNextRoughTests(BrowserFixture browser) : IClassFixture<BrowserFi
             Save(root, "two", ("assistant", "reasoning", "lighthouse lamp"), ("tool", "text", "lighthouse lamp"));
             Save(root, "three", ("user", "text", "lighthouse only"));
             File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(root, "broken")).FullName, "agent_session.json"), "{not json");
+            foreach (var (name, odd) in new[] { ("odd1", "[]"), ("odd2", """{"stateBag":null}""") })   // each made every search fail
+                File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(root, name)).FullName, "agent_session.json"), odd);
 
             var (items, complete) = ServeMode.SearchSessions(root, ["lighthouse", "LAMP"], CancellationToken.None);
 

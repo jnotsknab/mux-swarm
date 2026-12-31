@@ -430,7 +430,7 @@ class MuxSession:
         if p.kind == "input":
             return text
         if p.kind == "confirm":
-            return "y" if raw.lower().startswith("y") else "n"
+            return raw   # Mux decides: only a clear yes approves, other words reach the agent
         if p.kind == "multiselect" and p.bailout:
             m = re.fullmatch(r"(\d+(?:\s*,\s*\d+)*)\s*[,;:]?\s+([^\d\s,].*)", raw, re.S)
             if m:                                   # "1,3 my own text": the checked options plus a custom answer

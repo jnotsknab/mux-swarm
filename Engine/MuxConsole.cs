@@ -173,7 +173,7 @@ public static partial class MuxConsole
 
     /// <summary>True on the async flow of a daemon job. It runs beside the user's session, so it leaves the session's
     /// footer and status (effort, model, session id, counters) alone.</summary>
-    private static bool BackgroundRun => _serveOrigin.Value is { Origin: "daemon" };
+    internal static bool BackgroundRun => _serveOrigin.Value is { Origin: "daemon" };
 
     /// <summary>Tag every EmitJson frame on the calling async flow (and its child tasks) with an
     /// origin + lane for the serve/stdio NDJSON stream. Returns a scope that clears the tag on
@@ -521,7 +521,25 @@ public static partial class MuxConsole
         return PromptChoice.Picked(sel);
     }
 
-    /// <summary>Confirm with cancel bailout: returns yes/no, or Cancelled when the user backs out.</summary>
+    /// <summary>
+    /// True only for a clear yes: <c>y</c> or <c>yes</c>, in any case, with or without a final dot. A sentence that
+    /// merely starts with "y" ("you must NOT ...") approves nothing.
+    /// </summary>
+    internal static bool IsYes(string? answer) => Plain(answer) is "y" or "yes";
+
+    internal static bool IsNo(string? answer) => Plain(answer) is "n" or "no";
+
+    private static string Plain(string? answer) => (answer ?? "").Trim().TrimEnd('.').TrimEnd().ToLowerInvariant();
+
+    private static PromptChoice YesNoOrText(string input, bool defaultValue)
+    {
+        if (input.StartsWith('=')) input = input[1..].Trim();   // how clients mark typed text
+        if (input.Length == 0) return PromptChoice.Picked(defaultValue ? "yes" : "no");
+        return IsYes(input) ? PromptChoice.Picked("yes") : IsNo(input) ? PromptChoice.Picked("no") : PromptChoice.CustomText(input);
+    }
+
+    /// <summary>Confirm with cancel bailout: returns yes/no, the user's own words (Custom, not a yes), or Cancelled
+    /// when the user backs out.</summary>
     public static PromptChoice ConfirmChoice(string message, bool defaultValue = true)
     {
         lock (ConsoleLock) { StopActiveIndicator_NoLock(); }
@@ -545,8 +563,7 @@ public static partial class MuxConsole
             if (input.Equals("cancel", StringComparison.OrdinalIgnoreCase)
                 || input.Equals("esc", StringComparison.OrdinalIgnoreCase))
                 return PromptChoice.Cancel();
-            if (input.Length == 0) return PromptChoice.Picked(defaultValue ? "yes" : "no");
-            return PromptChoice.Picked(input.StartsWith("y", StringComparison.OrdinalIgnoreCase) ? "yes" : "no");
+            return YesNoOrText(input, defaultValue);
         }
         if (InputOverride != Console.In)
         {
@@ -554,8 +571,7 @@ public static partial class MuxConsole
             if (input.Equals("cancel", StringComparison.OrdinalIgnoreCase)
                 || input.Equals("esc", StringComparison.OrdinalIgnoreCase))
                 return PromptChoice.Cancel();
-            if (input.Length == 0) return PromptChoice.Picked(defaultValue ? "yes" : "no");
-            return PromptChoice.Picked(input.StartsWith("y", StringComparison.OrdinalIgnoreCase) ? "yes" : "no");
+            return YesNoOrText(input, defaultValue);
         }
 
         using var _stdinOwn = EscapeKeyListener.SuspendInput();  // exclusive stdin: Esc listener must not steal prompt keys
@@ -1914,8 +1930,8 @@ public static partial class MuxConsole
         if (StdioMode)
         {
             EmitJson("confirm_request", D(("prompt", message), ("default", defaultValue)));
-            var input = InputOverride.ReadLine()?.Trim().ToLowerInvariant() ?? string.Empty;
-            return string.IsNullOrEmpty(input) ? defaultValue : input.StartsWith('y');
+            var input = InputOverride.ReadLine()?.Trim() ?? string.Empty;
+            return YesNoOrText(input, defaultValue) is { Custom: false, Value: "yes" };
         }
 
         using var _stdinOwn = EscapeKeyListener.SuspendInput();  // exclusive stdin: Esc listener must not steal prompt keys

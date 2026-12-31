@@ -61,7 +61,7 @@ public sealed class ExtensionAppsBuildTests : IAsyncLifetime
     private readonly Func<AppConfig> _oldConfig = ExtensionHub.Config;
     private readonly Action<object> _oldEmit = ExtensionHub.Emit;
     private readonly Func<int> _oldPages = ExtensionHub.Pages;
-    private readonly Action<AppConfig> _oldSave = ExtensionHub.SaveConfig;
+    private readonly Action<Action<System.Text.Json.Nodes.JsonObject>> _oldSave = ExtensionHub.SaveConfig;
     private readonly List<WebApplication> _servers = [];
     private readonly HttpClient _http = new(new SocketsHttpHandler { UseProxy = false, UseCookies = false, AllowAutoRedirect = false }) { Timeout = Long };
     private bool _alive = true;
