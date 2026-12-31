@@ -276,6 +276,24 @@ public class WebNextLookTests(BrowserFixture browser) : IClassFixture<BrowserFix
         await Expect(footer).ToContainTextAsync("Needs your answer");
     });
 
+    /// <summary>From half a pixel on, the content of a panel was drawn over the right or lower edge of its frame, and the outline of the focused panel had a gap.</summary>
+    [BrowserFact]
+    public Task FramesStandOnWholePixels_SoTheOutlineOfTheFocusedPanelIsComplete() => Run(async (page, _) =>
+    {
+        await page.EvaluateAsync("() => dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'files' }))");
+        await Expect(page.Locator(".pane[data-panel=files]")).ToBeVisibleAsync();
+        foreach (var (w, h) in new[] { (1440, 900), (1441, 867), (1366, 900), (1283, 900), (1283, 867) })
+        {
+            await page.SetViewportSizeAsync(w, h);
+            await page.WaitForTimeoutAsync(700);
+            var off = await page.EvaluateAsync<string[]>("""
+                () => [...document.querySelectorAll('.frame')].flatMap(f => { const r = f.getBoundingClientRect();
+                  return [r.left, r.top, r.right, r.bottom].filter(v => Math.abs(v * devicePixelRatio - Math.round(v * devicePixelRatio)) > .02).map(String); })
+                """);
+            Assert.True(off.Length == 0, $"{w}x{h}: {string.Join(", ", off)}");
+        }
+    });
+
     [BrowserFact]
     public Task ReadyAndSessionSaved_ComeBackWhenSwitchedOn() => Run(async (page, send) =>
     {
