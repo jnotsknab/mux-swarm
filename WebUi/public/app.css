@@ -140,6 +140,7 @@ progress { appearance: none; width: 100%; height: 5px; border: 0; border-radius:
 .o-stat { font: 500 var(--code) var(--mono); } .o-stat .add { color: var(--green); } .o-stat .del { color: var(--red); }
 .o-body { margin: 0; border-radius: 0; border-top: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
 .o-body.diff { padding: 6px 0; }
+.o-body i { font-style: normal; } .j-key { color: var(--blue); } .j-str { color: var(--green); } .j-num { color: var(--amber); }
 .ws-tabs { display: flex; gap: 2px; padding: 4px 6px 0; overflow-x: auto; flex: none; scrollbar-width: thin; scrollbar-color: var(--border) transparent; border-bottom: 1px solid var(--border); }
 .ws-tab { display: flex; align-items: center; flex: none; max-width: 220px; border: 1px solid transparent; border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; color: var(--muted); }
 .ws-tab.on { color: var(--text); background: var(--bg); border-color: var(--border); }

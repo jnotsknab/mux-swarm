@@ -45,6 +45,12 @@ function classify(text: string) {
   const shell = !diff && lines.some((l) => /^(Status: |Job ID: |Command: |--- STDOUT ---|--- STDERR ---)/.test(l));
   return { kind: diff ? 'DIFF' : shell ? 'SHELL' : 'TEXT', body: text };
 }
+const TOKEN = /("(?:\\.|[^"\\])*"(\s*:)?|\b(?:true|false|null)\b|-?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)/g;
+/** A line of JSON with its keys, strings, numbers and words coloured. */
+function colour(line: string) {
+  return line.split(TOKEN).map((part, i) => (i % 3 === 0 ? part : i % 3 === 1
+    ? html`<i class=${part.startsWith('"') ? (part.endsWith(':') ? 'j-key' : 'j-str') : 'j-num'}>${part}</i>` : null));
+}
 function diffFile(lines: string[]) {
   for (const mark of [/^\+\+\+\s+(.+)$/, /^---\s+(.+)$/]) for (const l of lines) {
     const v = (mark.exec(l)?.[1] || '').split('\t')[0].trim().replace(/^[ab]\//, '');
@@ -68,7 +74,7 @@ function Card({ it, id }: { it: any; id: string }) {
       <${Icon} name="chevron" size=${12}/><span class=${'o-tag ' + (r.error ? 'bad' : kind.toLowerCase())}>${r.error ? 'ERROR' : kind}</span><b>${it.tool}</b>
       ${file && html`<span class="o-file" title=${file}>${file.split(/[\\/]/).pop()}</span>`}${kind === 'DIFF' && html`<span class="o-stat"><span class="add">+${adds}</span> <span class="del">−${dels}</span></span>`}
       ${status && html`<small>${status}</small>`}<span class="grow"></span><small>${it.at ? new Date(it.at).toLocaleTimeString() : ''}</small></button>
-    ${open && html`<div class=${'o-body diff ' + kind.toLowerCase()}>${lines.slice(0, 1500).map((l) => html`<span class=${cls(l)}>${l || ' '}</span>`)}</div>`}</li>`;
+    ${open && html`<div class=${'o-body diff ' + kind.toLowerCase()}>${lines.slice(0, 1500).map((l) => html`<span class=${cls(l)}>${kind === 'JSON' ? colour(l) : l || ' '}</span>`)}</div>`}</li>`;
 }
 
 export function Output() {

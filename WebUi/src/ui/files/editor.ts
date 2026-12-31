@@ -7,7 +7,7 @@ import { panelsOf, dockOf, leaves } from '../../core/layout.js';
 import * as docs from './docs.js';
 import { attach, forget } from './monaco.js';
 import { TextView, MediaView, UrlView } from './preview.js';
-import { fileUrl, download, copyText, mention, canOpenNative, openNative } from './common.js';
+import { fileUrl, download, copyText, size, mention, canOpenNative, openNative } from './common.js';
 
 // A new panel goes beside the conversation, not into the narrow tile it was asked from. Follow leaves the focus
 // with whoever had it, so typing is never interrupted.
@@ -88,7 +88,9 @@ function Body({ d }: { d: docs.Doc }) {
   if (d.kind === 'url') {
     const url = d.id.slice(4);
     return html`<div class="ws-note"><span>A site that refuses to be framed stays blank.</span><a class="link" href=${url} target="_blank" rel="noopener noreferrer">Open in a new tab</a>
-        <button class="link" onClick=${() => { dispatchEvent(new CustomEvent('mux:browse', { detail: url })); dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'browser' })); }}>Open in the browser panel</button></div>
+        <button class="link" onClick=${() => {
+          // For the browser panel: kept for when it opens, and announced in case it is open already.
+          sessionStorage.setItem('muxui.browse', url); dispatchEvent(new CustomEvent('mux:browse', { detail: url })); dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'browser' })); }}>Open in the browser panel</button></div>
       <${UrlView} url=${url} version=${d.version}/>`;
   }
   if (d.error) return html`<p class="pad note error">${d.error}</p>`;
@@ -109,7 +111,7 @@ export function WorkspacePanel() {
   return html`<div class="wsp" onKeyDown=${key} data-mux="files-workspace"><${Tabs}/><${Bar} d=${d}/>
     ${textual && html`<div class="ws-sub">
       <div class="ws-modes" role="group" aria-label="View">${(['view', 'edit'] as const).map((m) => html`<button key=${m} aria-pressed=${d!.mode === m} onClick=${() => docs.setMode(d!, m)}>${m === 'view' ? 'Preview' : d!.editable ? 'Edit' : 'Code'}</button>`)}</div>
-      <small class="ws-status" role="status">${d!.status || d!.why || (d!.dirty ? 'Unsaved changes' : '')}</small>
+      <small class="ws-status" role="status">${d!.status || d!.why || (d!.dirty ? 'Unsaved changes' : size(d!.meta!.size))}</small>
       ${d!.compare != null && html`<button class="btn quiet" onClick=${() => docs.set(d!, { compare: null })}>Close compare</button>`}
       ${d!.dirty && html`<button class="btn quiet" onClick=${() => { if (confirm('Throw away the unsaved changes?')) void docs.revert(d!); }}>Revert</button>`}
       ${d!.editable && html`<button class="btn main" disabled=${!d!.dirty || d!.saving} title="Save (Ctrl+S)" onClick=${() => void docs.save(d!)}>Save</button>`}</div>`}

@@ -245,7 +245,11 @@ onEvent((s, e) => {
   dispatchEvent(new CustomEvent('mux:files-changed'));
   const open = map.get(e.path);
   // Open tabs stay true to the disk; one with unsaved text is only marked.
-  if (open) setTimeout(() => void load(open), 300);
+  if (open) {
+    // A page or drawing the agent just rewrote is shown as text until its tab is clicked: nothing runs unasked.
+    if (open.meta?.kind === 'html' || /\.svg$/i.test(open.name)) open.auto = true;
+    setTimeout(() => void load(open), 300);
+  }
   if (s.id !== current.peek() || !follow.peek() || e.change === 'deleted') return;
   clearTimeout(timer);
   timer = setTimeout(async () => { if (await openFile(e.path, map.get(e.path)?.mode || 'view', true)) panelHook.show(false); }, 400);
