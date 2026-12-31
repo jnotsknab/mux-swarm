@@ -6,9 +6,6 @@ namespace MuxSwarm.Tests.Tests.Web;
 /// <summary>Contracts a page is known to break; its adapter lists them, and the tests then expect the broken state.</summary>
 internal enum KnownBug
 {
-    /// <summary>A result paired by callId puts its error mark, diff counts and duration on the batch's last row
-    /// (a single call gets none).</summary>
-    ToolStatusOnWrongRow,
     /// <summary>After a reconnect the replayed lines are appended to what is already shown.</summary>
     ReconnectRepeatsTranscript,
     /// <summary>A replayed question that was already answered is drawn as open again.</summary>

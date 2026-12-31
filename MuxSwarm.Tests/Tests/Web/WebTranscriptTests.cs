@@ -50,36 +50,94 @@ public sealed class WebTranscriptTests(BrowserFixture browser) : WebTest(browser
         await Expect(ui.ToolRows).ToHaveCountAsync(1);
         await Expect(await ui.OpenToolRow("false")).ToContainTextAsync("exit status 1: broken");
 
-        await Contract(ui, KnownBug.ToolStatusOnWrongRow,
-            holds: () => Expect(ui.ToolRows).ToContainTextAsync("error"),
-            broken: () => Expect(ui.ToolRows).Not.ToContainTextAsync("error"));
+        await Expect(ui.ToolRows).ToContainTextAsync("error");
+    });
+
+    private static readonly Regex Duration = new(@"\d\.\ds");
+
+    private static object Call(string name) => new
+    {
+        type = "tool_call", agent = "Tester", tool = "Filesystem_read_text_file", callId = name,
+        args = System.Text.Json.JsonSerializer.Serialize(new { path = name + ".txt" }),
+    };
+
+    private static object Result(string name, string text, bool? isError = null) => new
+    {
+        type = "tool_result", agent = "Tester", tool = "Filesystem_read_text_file", callId = name, result = text, isError,
+    };
+
+    /// <summary>The statuses of tools-in-order.jsonl: first and last call failed, the middle one returned a diff.</summary>
+    private static async Task AssertOwnStatuses(WebPage ui)
+    {
+        await ui.ShowAllToolRows();
+        await Expect(ui.ToolRows).ToHaveCountAsync(3);
+        ILocator Row(string name) => ui.ToolRows.Filter(new() { HasText = name });
+        await Expect(Row("alpha")).ToContainTextAsync("error");
+        await Expect(Row("bravo")).ToContainTextAsync("+1");
+        await Expect(Row("bravo")).Not.ToContainTextAsync("error");
+        await Expect(Row("charlie")).ToContainTextAsync("error");
+        await Expect(Row("charlie")).Not.ToContainTextAsync("+1");
+    }
+
+    [BrowserFact]
+    public Task ToolRows_StatusBelongsToItsOwnCall_AlsoAfterAReload() => Run(async (ui, serve) =>
+    {
+        await serve.Play(FakeServe.Fixture("tools-in-order.jsonl"));
+        await Expect(ui.AgentMessages).ToHaveTextAsync("All tools returned.");
+        await AssertOwnStatuses(ui);
+
+        await ui.Page.ReloadAsync();
+        await Connected(ui);
+        await Expect(ui.AgentMessages).ToHaveTextAsync("All tools returned.");
+        await AssertOwnStatuses(ui);
     });
 
     [BrowserFact]
-    public Task ToolRows_StatusBelongsToItsOwnCall() => Run(async (ui, serve) =>
+    public Task ToolRows_ResultsOutOfOrder_EachSetsOnlyItsRow() => Run(async (ui, serve) =>
     {
-        // Results in call order, as serve sends them: the first and last call fail, the middle one returns a diff.
-        await serve.Play(FakeServe.Fixture("tools-in-order.jsonl"));
-        await Expect(ui.AgentMessages).ToHaveTextAsync("All tools returned.");
-        await ui.ShowAllToolRows();
-        await Expect(ui.ToolRows).ToHaveCountAsync(3);
+        foreach (var name in new[] { "alpha", "bravo", "charlie" }) await serve.Emit(Call(name));
         await Settle(ui, serve);
+        await ui.ShowAllToolRows();
         ILocator Row(string name) => ui.ToolRows.Filter(new() { HasText = name });
+        await Task.Delay(200);   // durations under 100 ms are not shown
 
+        await serve.Emit(Result("charlie", "--- a/c\n+++ b/c\n@@ -1 +1 @@\n-old\n+new"));
+        await Settle(ui, serve);
+        await Expect(Row("charlie")).ToContainTextAsync("+1");
+        await Expect(Row("charlie")).ToContainTextAsync(Duration);
+        foreach (var waiting in new[] { "alpha", "bravo" }) await Expect(Row(waiting)).Not.ToContainTextAsync(Duration);
+
+        await serve.Emit(Result("alpha", "alpha failed", isError: true));
+        await Settle(ui, serve);
+        await Expect(Row("alpha")).ToContainTextAsync("error");
+        await Expect(Row("alpha")).ToContainTextAsync(Duration);
+        await Expect(Row("bravo")).Not.ToContainTextAsync(Duration);
         await Expect(Row("bravo")).Not.ToContainTextAsync("error");
-        await Expect(Row("charlie")).ToContainTextAsync("error");
-        await Contract(ui, KnownBug.ToolStatusOnWrongRow,
-            holds: async () =>
-            {
-                await Expect(Row("alpha")).ToContainTextAsync("error");
-                await Expect(Row("bravo")).ToContainTextAsync("+1");
-            },
-            broken: async () =>
-            {
-                // The last row carries the first call's status; the others carry none.
-                await Expect(Row("alpha")).Not.ToContainTextAsync("error");
-                await Expect(Row("bravo")).Not.ToContainTextAsync("+1");
-            });
+
+        await serve.Emit(Result("bravo", "output-of-bravo"));
+        await Settle(ui, serve);
+        await Expect(Row("bravo")).ToContainTextAsync(Duration);
+        await Expect(Row("bravo")).Not.ToContainTextAsync("error");
+    });
+
+    [BrowserFact]
+    public Task ToolRows_OneFailureInABatch_MarksThatRow_InAnyPlace() => Run(async (ui, serve) =>
+    {
+        string[] places = ["first", "middle", "last"];
+        for (var failing = 0; failing < places.Length; failing++)
+        {
+            var names = places.Select(p => $"{places[failing]}-fails-{p}").ToArray();
+            foreach (var name in names) await serve.Emit(Call(name));
+            foreach (var name in names) await serve.Emit(Result(name, "done", name == names[failing] ? true : null));
+        }
+        await Settle(ui, serve);
+        await ui.ShowAllToolRows();
+        await Expect(ui.ToolRows).ToHaveCountAsync(9);
+
+        await Expect(ui.ToolRows.Filter(new() { HasText = "error" })).ToHaveTextAsync(
+        [
+            new Regex("first-fails-first"), new Regex("middle-fails-middle"), new Regex("last-fails-last"),
+        ]);
     });
 
     [BrowserFact]
