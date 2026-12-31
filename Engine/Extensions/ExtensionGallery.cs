@@ -71,19 +71,35 @@ internal static class AppsCommand
     internal static bool Matches(string line) =>
         line.Equals("/apps", StringComparison.OrdinalIgnoreCase) || line.StartsWith("/apps ", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Open a ready-made, own or kept app because the user asked for it.</summary>
+    internal static async Task<ExtensionHub.AppResult> OpenAsync(string name, CancellationToken ct = default)
+    {
+        if (!ExtensionHub.Config().Extensions.Enabled) return new(false, "Extensions are off: /set extensions.enabled on, then /refresh");
+        bool gallery = ExtensionGallery.List().Any(i => i.Name == name) && ExtensionHub.Find(name) is null or { Kind: "app" };
+        return gallery ? await ExtensionGallery.OpenAsync(name, ct) : await ExtensionHub.OpenAsync(name, byUser: true, ct: ct);
+    }
+
+    // The name as typed, in any case, or an app's title.
+    private static string Named(IEnumerable<string> words)
+    {
+        string typed = string.Join(' ', words);
+        return ExtensionGallery.List().FirstOrDefault(i => i.Name.Equals(typed, StringComparison.OrdinalIgnoreCase) || i.Title.Equals(typed, StringComparison.OrdinalIgnoreCase))?.Name
+            ?? ExtensionHub.List().FirstOrDefault(i => i.Name.Equals(typed, StringComparison.OrdinalIgnoreCase))?.Name ?? typed;
+    }
+
     internal static async Task RunAsync(string line, CancellationToken ct = default)
     {
         var args = line.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Skip(1).ToArray();
         if (!ExtensionHub.Config().Extensions.Enabled) { MuxConsole.WriteWarning("Extensions are off: /set extensions.enabled on, then /refresh"); return; }
+        if (args.Length > 1 && args[0] is "open" or "close" or "update") args = [args[0], Named(args[1..])];
         if (args is ["open", var open])
         {
-            var gallery = ExtensionGallery.List().Any(i => i.Name == open) && ExtensionHub.Find(open) is null or { Kind: "app" };
-            var r = gallery ? await ExtensionGallery.OpenAsync(open, ct) : await ExtensionHub.OpenAsync(open, byUser: true, ct: ct);
+            var r = await OpenAsync(open, ct);
             if (!r.Ok) { MuxConsole.WriteWarning($"{open}: {r.Message}"); return; }
             if (ExtensionGallery.List().Any(i => i.Name == open && i.Update)) MuxConsole.WriteInfo($"An update of {open} is available: /apps update {open}");
             // Its first command opens its terminal view.
             var ext = ExtensionRegistry.Loaded.Extensions.FirstOrDefault(e => e.Name == open);
-            if (ExtensionCommands.Entries.FirstOrDefault(c => ExtensionCommands.Match(c.Cmd)?.Extension == open) is { Cmd: not null } command && ext?.Process is not null) await ExtensionCommands.RunAsync(command.Cmd, ct);
+            if (ExtensionCommands.FirstOf(open) is { } command && ext?.Process is not null) await ExtensionCommands.RunAsync(command.Cmd, ct);
             else MuxConsole.WriteInfo($"{open} is open. It has no terminal view; use it in the web UI.");
             return;
         }
@@ -103,6 +119,6 @@ internal static class AppsCommand
         }
         foreach (var a in ExtensionHub.List().Where(e => (e.Kind == "app" || ExtensionHub.IsKeptApp(e)) && shipped.All(i => i.Name != e.Name)))
             MuxConsole.WriteInfo($"{a.Name,-14} {(a.State != "on" ? a.State : a.Kind == "app" ? "open" : "kept"),-6} {a.Description}");
-        MuxConsole.WriteMuted("Open one with /apps open <name>.");
+        MuxConsole.WriteMuted("Open one with /apps open <name>, or as a tile next to the conversation with /tiles.");
     }
 }

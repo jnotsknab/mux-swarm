@@ -196,7 +196,7 @@ internal static class TuiCommands
         new("/help",         "Full command reference", Scope.ReplOnly),
         new("/shortcuts",    "Show keyboard shortcuts (/keys)", Scope.ReplOnly),
         new("/apps",         "Ready-made and mini apps: list, open <name>, close <name>, update <name>", Scope.Both),
-        new("/tiles",        "Tiles and sidebars: open, close, move, resize, float, arrange, workspaces (/tiles help)", Scope.Both),
+        new("/tiles",        "Open apps, files, the log or sessions next to the conversation (/tiles vault, /tiles help)", Scope.Both),
         new("/keybinds",     "Edit keyboard shortcuts in a panel (saves Configs/Keybinds.json)", Scope.ReplOnly),
         new("/keybinds reload", "Re-read a hand-edited Configs/Keybinds.json and show problems", Scope.ReplOnly),
         new("/keybinds init", "Write Configs/Keybinds.json with every action and its default keys", Scope.ReplOnly),
@@ -231,7 +231,7 @@ internal static class TuiCommands
     /// </summary>
     private static readonly HashSet<string> InteractivePicker = new(StringComparer.OrdinalIgnoreCase)
     {
-        "/set", "/swap", "/setmodel", "/provider", "/resume", "/editagent", "/delagent", "/addcontext", "/createteam", "/workflow",
+        "/set", "/swap", "/setmodel", "/provider", "/resume", "/editagent", "/delagent", "/addcontext", "/createteam", "/workflow", "/tiles",
     };
 
     /// <summary>True when <paramref name="line"/> is a bare command that opens an interactive picker
@@ -378,6 +378,7 @@ internal static class TuiCommands
         new("Ctrl+G",      "Open the transcript/expand view (does not cancel)", "prompt", KeyAction.View),
         new("Ctrl+L",      "Clear the screen (history stays in Ctrl+G)", "prompt", KeyAction.Redraw),
         new("Ctrl+T",      "Toggle the team TaskBoard strip (in a team session)", "prompt", KeyAction.TaskBoard),
+        new("F6 / F7 / F8 / F9 / F1", "With tiles open: next tile, move and size, full size, close, all tile keys", "prompt"),
 
         // --- during an agent turn (mid-stream) ---
         new("Esc / q",     "Cancel the current turn (q = alternate when Esc is captured by the terminal)", "turn", KeyAction.TurnCancel),

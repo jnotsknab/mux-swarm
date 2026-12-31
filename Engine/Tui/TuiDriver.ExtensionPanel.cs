@@ -7,14 +7,14 @@ internal sealed partial class TuiDriver
     /// <summary>
     /// Show open extension panels (<see cref="ExtensionPanels"/>) from the idle prompt, which owns the
     /// input pump: oldest first, one at a time, each in an alt-screen view until the user (Esc) or the
-    /// extension (<c>ui/close</c>) closes it. Only while the draft is empty, so a panel never takes over
+    /// extension (<c>ui/close</c>) closes it. A panel that is a tile stays one. Only while the draft is empty, so a panel never takes over
     /// typing. Returns true when a panel ran (the caller repaints the prompt).
     /// </summary>
     private bool RunOpenPanels(ConsoleInputPump pump)
     {
         if (!_inInput || !_editor.IsEmpty || PastePending || _editor.IsSearching) return false;
         bool ran = false;
-        while (ExtensionPanels.All().FirstOrDefault(p => DockedPlacement(p) == "screen") is { } panel && !pump.Disposed && !_shuttingDown)
+        while (ExtensionPanels.All().FirstOrDefault(p => DockedPlacement(p) == "screen" && !BelongsToTile(p)) is { } panel && !pump.Disposed && !_shuttingDown)
         {
             if (!RunExtensionPanel(panel, pump)) break;
             ran = true;

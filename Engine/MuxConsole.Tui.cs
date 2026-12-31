@@ -736,7 +736,20 @@ public static partial class MuxConsole
     public static string? TuiTileCommand(string[] args)
     {
         if (!TuiActive) return "Tiles need the full-screen TUI (console.renderEngine = frame).";
-        lock (ConsoleLock) { return _driver!.TileCommand(args); }
+        var driver = _driver!;
+        string? message = null, pick = args.Length == 0 ? "" : null;
+        // Which apps there are is read from disk, so before the console is locked.
+        if (driver.FrameEngine) driver.SetTileApps(Tui.TileApps.Load());
+        bool had = driver.TilesActive;
+        if (pick is null) lock (ConsoleLock) { message = driver.TileCommand(args); pick = driver.TakeTilePick(); }
+        // Without arguments, or when a name fits several: choose from the list.
+        if (pick is not null && InputOverride == Console.In && driver.RunTilePicker(new Tui.TilePickerView(driver.TileEntries, pick), out var chosen))
+            message = chosen is null ? null : Locked(() => driver.TileCommand(chosen));
+        else if (args.Length == 0) message = Locked(() => driver.TileCommand(args));
+        if (!had) lock (ConsoleLock) driver.HintFirstTile();
+        return message;
+
+        static string? Locked(Func<string?> run) { lock (ConsoleLock) return run(); }
     }
 
     /// <summary>Switch the driver's palette scope without tearing it down (menu &lt;-&gt; session).</summary>

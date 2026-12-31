@@ -52,6 +52,38 @@ internal static class ExtensionCommands
         return _commands.FirstOrDefault(c => string.Equals(c.Cmd, word, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>The first command of <paramref name="extension"/>: for an app, the one that opens its terminal view.</summary>
+    internal static ExtensionRegistry.ExtensionCommand? FirstOf(string extension) => _commands.FirstOrDefault(c => c.Extension == extension);
+
+    /// <summary>
+    /// Run <paramref name="cmd"/> in the background to get its panel, without taking the keyboard or sending a prompt.
+    /// Null when it answered, else why there is no panel.
+    /// </summary>
+    internal static async Task<string?> ShowAsync(ExtensionRegistry.ExtensionCommand cmd, CancellationToken ct)
+    {
+        if (ExtensionHost.Running.FirstOrDefault(p => p.Name == cmd.Extension) is not { IsRunning: true } proc) return $"{cmd.Extension} is not running (see /extensions)";
+        var reply = await proc.RequestAsync("command/run",
+            new { name = cmd.Name, args = "", cwd = PlatformContext.WorkspaceRoot, mode = ServeMode.ActiveMode, immediate = true, agent = ExtensionHostApi.SessionAgent() },
+            TimeSpan.FromSeconds(Math.Min(cmd.TimeoutSeconds, 60)), ct);
+        if (reply.ValueKind != JsonValueKind.Object)
+            return proc.IsRunning ? $"{cmd.Cmd} did not answer" : $"{cmd.Extension} ended" + (proc.LastOutput is { Length: > 0 } said ? ": " + said : "");
+        if (reply.TryGetProperty("error", out var error)) return ErrorText(error);
+        return reply.TryGetProperty("result", out var result) && result.ValueKind == JsonValueKind.Object ? OpenPanel(cmd, result) : null;
+    }
+
+    private static string ErrorText(JsonElement error) =>
+        error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString()! : error.ToString();
+
+    // "open": { id, title?, view } = ui/open in the same reply (saves a round trip). Returns why the panel did not open.
+    private static string? OpenPanel(ExtensionRegistry.ExtensionCommand cmd, JsonElement result)
+    {
+        if (!result.TryGetProperty("open", out var open) || open.ValueKind != JsonValueKind.Object) return null;
+        string? Str(string k) => open.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        int? Int(string k) => open.TryGetProperty(k, out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetInt32(out var i) ? i : null;
+        return ExtensionPanels.Open(cmd.Extension, Str("id") ?? "", Str("title"), open.TryGetProperty("view", out var view) ? view : default,
+            Str("placement"), Int("columns"), Int("rows"));
+    }
+
     /// <summary>
     /// Run the extension command in <paramref name="line"/>. Not handled when the line is not an
     /// extension command. Never throws for extension failures: they are reported and the command
@@ -128,23 +160,13 @@ internal static class ExtensionCommands
         }
         if (reply.TryGetProperty("error", out var error))
         {
-            string message = error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String
-                ? m.GetString()! : error.ToString();
-            MuxConsole.WriteWarning($"{cmd.Cmd} failed: {message}");
+            MuxConsole.WriteWarning($"{cmd.Cmd} failed: {ErrorText(error)}");
             return new(true, null);
         }
         if (!reply.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.Object) return new(true, null);
         if (result.TryGetProperty("output", out var output) && output.ValueKind == JsonValueKind.String && output.GetString() is { Length: > 0 } text)
             MuxConsole.WritePanel(cmd.Cmd, text);
-        // "open": { id, title?, view } = ui/open in the same reply (saves a round trip).
-        if (result.TryGetProperty("open", out var open) && open.ValueKind == JsonValueKind.Object)
-        {
-            string? Str(string k) => open.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-            var view = open.TryGetProperty("view", out var v) ? v : default;
-            int? Int(string k) => open.TryGetProperty(k, out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetInt32(out var i) ? i : null;
-            if (ExtensionPanels.Open(cmd.Extension, Str("id") ?? "", Str("title"), view, Str("placement"), Int("columns"), Int("rows")) is { } err)
-                MuxConsole.WriteWarning($"{cmd.Cmd}: panel not opened: {err}");
-        }
+        if (OpenPanel(cmd, result) is { } err) MuxConsole.WriteWarning($"{cmd.Cmd}: panel not opened: {err}");
         string? prompt = result.TryGetProperty("prompt", out var p) && p.ValueKind == JsonValueKind.String
             && !string.IsNullOrWhiteSpace(p.GetString()) ? p.GetString() : null;
         return new(true, prompt);

@@ -234,7 +234,7 @@ internal static class TuiComponents
     private static string Esc(string s) => Spectre.Console.Markup.Escape(s ?? "");
 
     // Selected-row chevron of the slash palette and the completion previews (palette region).
-    private static string PaletteSel => $"[{RegionStyle.Color("palette.selectedFg")}]{RegionStyle.Glyph("palette.selected")}[/]";
+    internal static string PaletteSel => $"[{RegionStyle.Color("palette.selectedFg")}]{RegionStyle.Glyph("palette.selected")}[/]";
 
     /// <summary>Markup tag body for streamed reasoning text (<c>reasoning.fg</c> + <c>reasoning.italic</c>).</summary>
     public static string ReasoningStyle =>

@@ -393,7 +393,7 @@ internal static class TuiMarkup
         var sb = new StringBuilder(ansi.Length + 16);
         int col = 0, pos = 0, end = from + count, written = 0;
         string style = "";      // colours in effect where the slice starts
-        bool open = false;
+        bool open = false, styled = false;
         void Text(string chunk)
         {
             var e = System.Globalization.StringInfo.GetTextElementEnumerator(chunk);
@@ -405,7 +405,7 @@ internal static class TuiMarkup
                 int inside = Math.Min(col + w, end) - Math.Max(col, from);
                 if (inside > 0 || w == 0 && col > from)
                 {
-                    if (!open) { sb.Append(style); open = true; }
+                    if (!open) { sb.Append(style); open = true; styled = style.Length > 0; }
                     if (inside == w && el != "\t") sb.Append(el); else sb.Append(' ', inside);
                     written += inside;
                 }
@@ -418,11 +418,11 @@ internal static class TuiMarkup
             pos = m.Index + m.Length;
             if (col >= end) break;
             if (!m.Value.EndsWith('m')) continue;
-            if (open) sb.Append(m.Value);
+            if (open) { sb.Append(m.Value); styled = true; }
             else style = m.Value is Ansi.Reset or Ansi.CSI + "m" ? "" : style + m.Value;
         }
         if (col < end && pos < ansi.Length) Text(ansi[pos..]);
-        if (open) sb.Append(Ansi.Reset);
+        if (styled) sb.Append(Ansi.Reset);
         return sb.Append(' ', Math.Max(0, count - written)).ToString();
     }
 

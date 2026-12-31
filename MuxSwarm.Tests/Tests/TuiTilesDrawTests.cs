@@ -97,7 +97,7 @@ public class TuiTilesDrawTests : IDisposable
                 case 15 or 16: did = "stream"; d.BeginStream(); d.StreamChunk(Words[r.Next(Words.Length)] + " " + Words[r.Next(Words.Length)] + "\nmore\n"); d.EndStream(); break;
                 default:
                     did = "update " + app;
-                    ExtensionPanels.Update(app, "main", Json(View(r)));
+                    if (ExtensionPanels.Update(app, "main", Json(View(r))) is not null) ExtensionPanels.Open(app, "main", "App " + app, Json(View(r)));   // closed with its tile
                     d.PollResize();
                     break;
             }
