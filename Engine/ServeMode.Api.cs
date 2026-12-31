@@ -230,6 +230,7 @@ public static partial class ServeMode
             version = App.Version,
             uptimeSec = uptime < 0 ? 0 : uptime,
             serveAddress = App.ServeBindAddress,
+            exposed = Exposed,
             port = App.ServePort,
             mode = ActiveMode,
             agentCount,

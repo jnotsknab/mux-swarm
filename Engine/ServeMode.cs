@@ -1,4 +1,5 @@
 ﻿using System.Collections.Concurrent;
+using System.Net;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -96,6 +97,8 @@ public static partial class ServeMode
         builder.Logging.ClearProviders();
 
         var app = builder.Build();
+        _app = app;
+        RecordBoundAddresses([]);
 
         app.UseWebSockets(new WebSocketOptions
         {
@@ -174,13 +177,21 @@ public static partial class ServeMode
             MuxConsole.WriteWarning("wwwroot not found -- web UI will not be available");
         }
 
-        _ = Task.Run(async () =>
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        app.Lifetime.ApplicationStarted.Register(() => started.TrySetResult());
+        var running = Task.Run(async () =>
         {
             try { await app.RunAsync(); }
             catch (Exception ex) { MuxConsole.WriteError($"Kestrel error: {ex.Message}"); }
         });
 
-        await Task.Delay(200);
+        // A failed start ends `running` instead (the error is already printed): nothing listens, nothing to warn about.
+        await Task.WhenAny(started.Task, running);
+        if (!started.Task.IsCompleted) return;
+
+        // What Kestrel really listens on: Kestrel:Endpoints settings (appsettings.json in the start folder,
+        // Kestrel__* variables) replace the address given to UseUrls.
+        RecordBoundAddresses(BoundAddresses(app));
         MuxConsole.WriteSuccess($"Web UI available at http://{App.ServeBindAddress}:{port}");
 
         // Show all network interfaces if bound to 0.0.0.0
@@ -196,6 +207,8 @@ public static partial class ServeMode
             }
         }
         catch { /* non-fatal */ }
+
+        WarnIfExposed(app.Configuration.GetSection("Kestrel:Endpoints").GetChildren().Any());
     }
 
     internal static async Task HandleWebSocket(HttpContext context)
@@ -563,6 +576,109 @@ public static partial class ServeMode
         _replayBuffer.Enqueue(line);
         while (_replayBuffer.Count > MaxReplay)
             _replayBuffer.TryDequeue(out _);
+    }
+
+    // ---- Exposure warning ------------------------------------------------
+    // Exposed = the web UI listens beyond this computer with no login. It only warns (console + web strip):
+    // the security boundary stays the bind address plus serve.auth, and nothing is blocked or refused.
+
+    /// <summary>The first address Kestrel bound that reaches beyond this computer, or null. Captured at start, so a
+    /// later config edit cannot hide the warning while the old listener is still up.</summary>
+    private static BindingAddress? _openAddress;
+
+    private static WebApplication? _app;
+
+    /// <summary>True while the running web UI is reachable from other devices and asks for no token.
+    /// Reported as <c>exposed</c> by <c>GET /api/health</c>.</summary>
+    internal static bool Exposed => _openAddress is not null && !_authEnabled;
+
+    /// <summary>Test seam: how <see cref="StartAsync"/> reads what the started server listens on.</summary>
+    internal static Func<WebApplication, ICollection<string>> BoundAddresses = app => app.Urls;
+
+    /// <summary>
+    /// Whether a bound server address only accepts connections from this computer: <c>localhost</c>, a loopback
+    /// IP, a unix socket or a named pipe. Kestrel reports wildcard and host name binds as <c>[::]</c>.
+    /// </summary>
+    internal static bool IsLoopbackUrl(string url)
+    {
+        try
+        {
+            var address = BindingAddress.Parse(url);
+            if (address.IsUnixPipe || address.IsNamedPipe) return true;
+            if (address.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)) return true;
+            if (!IPAddress.TryParse(address.Host, out var ip)) return false;
+            return IPAddress.IsLoopback(ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip);
+        }
+        catch (FormatException) { return false; }
+    }
+
+    /// <summary>Record what the server listens on (empty: not listening).</summary>
+    internal static void RecordBoundAddresses(IEnumerable<string> urls)
+    {
+        var open = urls.FirstOrDefault(url => !IsLoopbackUrl(url));
+        _openAddress = open is null ? null : BindingAddress.Parse(open);
+    }
+
+    /// <summary>Test seam: stop the server <see cref="StartAsync"/> started.</summary>
+    internal static async Task StopForTestsAsync()
+    {
+        if (_app is not null) await _app.StopAsync();
+        _app = null;
+        IsServing = false;
+        RecordBoundAddresses([]);
+    }
+
+    /// <summary>The startup warning, as plain lines.</summary>
+    /// <param name="address">The address that was bound.</param>
+    /// <param name="port">The port that was bound.</param>
+    /// <param name="authConfigured">serve.auth.enabled is set, but no token resolved.</param>
+    /// <param name="fromBindFlag">The address came from <c>--bind</c>, so editing serveAddress would not help.</param>
+    /// <param name="fromKestrelConfig">A Kestrel endpoint setting replaced both, so neither would help.</param>
+    internal static string ExposureWarning(string address, int port, bool authConfigured, bool fromBindFlag,
+        bool fromKestrelConfig = false)
+    {
+        var rule = new string('!', 78);
+        var auth = authConfigured ? "serve.auth is enabled but its token is empty" : "serve.auth is off";
+        var local = fromKestrelConfig
+            ? "remove the Kestrel endpoint setting that overrides serveAddress (appsettings.json in the\n"
+              + "       start folder, or Kestrel__* environment variables)"
+            : fromBindFlag
+            ? "start with --bind 127.0.0.1 (--bind overrides serveAddress)"
+            : "set \"serveAddress\": \"127.0.0.1\"";
+        return string.Join(Environment.NewLine,
+            "",
+            rule,
+            "  WARNING: THE MUX-SWARM WEB UI IS OPEN TO THE NETWORK WITHOUT A LOGIN",
+            rule,
+            $"  It listens on {address} port {port}, and {auth}.",
+            "  ANYONE who can reach that port can run any command on this computer as the",
+            "  user running Mux-Swarm, read and change its files, and use its model accounts.",
+            "",
+            fromKestrelConfig ? "  FIX (either one), then restart:" : "  FIX (either one in Configs/Config.json), then restart:",
+            "    1. Require a login:  \"serve\": { \"auth\": { \"enabled\": true, \"token\": \"{MUX_SERVE_TOKEN}\" } }",
+            "       and set the MUX_SERVE_TOKEN environment variable to a long random secret.",
+            $"    2. Or stay local:    {local}",
+            rule,
+            "");
+    }
+
+    /// <summary>
+    /// Print the startup warning when <see cref="Exposed"/>. The banner goes to stderr: stdout carries NDJSON in
+    /// serve and stdio mode, and the banner must stay readable when stdout is redirected. A one-line
+    /// <c>warning</c> event also goes to stdout for clients and logs that only read the stream.
+    /// </summary>
+    internal static void WarnIfExposed(bool fromKestrelConfig = false)
+    {
+        if (!Exposed) return;
+        var banner = ExposureWarning(_openAddress!.Host, _openAddress.Port, App.Config.Serve?.Auth?.Enabled == true,
+            !string.IsNullOrWhiteSpace(App.ServeBindOverride), fromKestrelConfig);
+        // Console colors are process-wide terminal state: only touch them when both streams are the terminal.
+        var color = !Console.IsErrorRedirected && !Console.IsOutputRedirected;
+        MuxConsole.WriteWarning("The web UI is open to the network without a login: anyone who can reach it can run "
+            + "commands on this computer. Turn on serve.auth or bind to 127.0.0.1.");
+        if (color) Console.ForegroundColor = ConsoleColor.Red;
+        Console.Error.WriteLine(banner);
+        if (color) Console.ResetColor();
     }
 
     // ---- Opt-in auth (D2/D3) ----------------------------------------------
