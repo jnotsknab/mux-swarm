@@ -208,13 +208,20 @@ internal static partial class ExtensionHub
             if (report is { Ok: false }) return new(false, report.Message, "on");
             row = Find(name)!;
             if (row.Errors.Count > 0) return new(false, string.Join("; ", row.Errors), row.State);
-            if (report is { Ok: true }) return new(true, "rendered", "on", Rendered: true);
-            return new(true, manifest.Web?.Components is not { Count: > 0 } ? "opened (no web view)"
+            if (report is { Ok: true }) return new(true, "rendered" + Themes(manifest) + Tools(manifest), "on", Rendered: true);
+            return new(true, manifest.Web?.Components is not { Count: > 0 } ? "opened" + Themes(manifest) + Tools(manifest)
                 : Pages() == 0 ? "opened, not confirmed: no web page is connected"
                 : "opened, not confirmed: no page reported drawing it", "on");
         }
         finally { Waiters.TryRemove(new KeyValuePair<string, TaskCompletionSource<Report>>(name, waiter)); }
     }
+
+    private static string Themes(ExtensionManifest manifest) => manifest.Web?.Themes is { Count: > 0 } themes
+        ? $". It brings a theme, which is not on yet: {AppTools.LookName} {{\"theme\":\"{themes[0].Id}\"}}" : manifest.Web?.Components is { Count: > 0 } ? "" : " (no web view)";
+
+    // An app that starts with samples or empty says in its tools how to change that; the agent sees them at once.
+    private static string Tools(ExtensionManifest manifest) => manifest.Tools is { Count: > 0 } tools
+        ? $". Its tools, for {AppTools.UseName}: " + string.Join(" ", tools.Select(t => $"{t.Name}: {t.Description}")) : "";
 
     /// <summary>A mini app, or one the user kept: agents reach those through <c>Apps</c> alone.</summary>
     internal static bool IsApp(string name, string dir) => IsAppDirectory(dir) || ReadState().Kept.Contains(name);
@@ -226,7 +233,8 @@ internal static partial class ExtensionHub
     internal static string Known()
     {
         var names = List().Where(r => r.Kind == "app" || IsKeptApp(r)).Select(r => r.Name).ToList();
-        return names.Count == 0 ? "" : " Apps here: " + string.Join(", ", names) + ".";
+        var ready = ExtensionGallery.List().Select(i => i.Name).Except(names).ToList();
+        return (names.Count == 0 ? "" : " Apps here: " + string.Join(", ", names) + ".") + (ready.Count == 0 ? "" : " Ready-made: " + string.Join(", ", ready) + ".");
     }
 
     // A kept app (or another installed extension) is already loaded: show it, and start its program again if it ended.

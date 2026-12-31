@@ -6,6 +6,7 @@ import { onEvent } from '../session.js';
 import { token } from '../connection.js';
 import { Icon } from './icons.js';
 import { claim, release } from './parts.js';
+import { SAFE } from './lookguard.js';
 
 export interface Ext {
   name: string; kind: 'extension' | 'app'; state: string; rev: string; api?: number; version?: string; description?: string; errors: string[];
@@ -133,7 +134,7 @@ async function load(x: Ext, c: Ext['components'][0]) {
   // A broken edit keeps the last version that worked on screen; the message says what is wrong.
   registry.value = { ...registry.peek(), [id]: { id, ext: x.name, comp: c, rev: error && old?.C ? old.rev : x.rev, seen: x.rev, C: C || old?.C || null, error } };
   if (error) report(x.name, c.id, x.rev, false, error);
-  if (c.replaces && !c.replaces.startsWith('tool.card') && !claimed.has(id)) { claimed.add(id); claim(c.replaces, (props: any) => replace(id, props), x.name); }
+  if (c.replaces && !SAFE && !c.replaces.startsWith('tool.card') && !claimed.has(id)) { claimed.add(id); claim(c.replaces, (props: any) => replace(id, props), x.name); }
 }
 function replace(id: string, props: any) {
   const e = registry.value[id], Stock = props.Stock, stock = html`<${Stock} ...${props}/>`;
@@ -144,7 +145,7 @@ function sync() {
   for (const x of exts.peek()) {
     if (x.state !== 'on') continue;
     // Stylesheets without "api": 1 were written for the classic page's elements and would break this one.
-    if (x.api === 1) for (const f of x.css) {
+    if (x.api === 1 && !SAFE) for (const f of x.css) {
       const href = `/ext/${x.name}/@${x.rev}/${f}`, k = `${x.name}/${f}`, old = links.get(k);
       css.add(k);
       if (old?.getAttribute('href') === href) continue;
@@ -170,8 +171,8 @@ function sync() {
 export async function refreshExts() {
   try {
     const r = await api('/api/ext');
+    exts.value = r.extensions || [];         // first the list: "ready" with an old list would look as if everything were gone
     extInfo.value = { enabled: !!r.enabled, templates: r.templates || [], ready: true };
-    exts.value = r.extensions || [];
     sync();
   } catch { extInfo.value = { ...extInfo.peek(), ready: true }; }
 }

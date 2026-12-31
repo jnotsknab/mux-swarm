@@ -134,14 +134,24 @@ public static class SkillLoader
     /// <summary>
     /// Read the full content of a SKILL.md file by skill name.
     /// Returns the full markdown content (minus frontmatter) for injection into context.
+    /// <c>name/references/part.md</c> reads a text file of the skill, so an agent needs no access to the skills folder.
     /// </summary>
     public static string? ReadSkill(string skillName)
     {
+        string? part = null;
+        if (skillName.IndexOfAny(['/', '\\']) is > 0 and var cut) (skillName, part) = (skillName[..cut], skillName[(cut + 1)..]);
         var skill = _allSkills.FirstOrDefault(s =>
             s.Name.Equals(skillName, StringComparison.OrdinalIgnoreCase));
 
         if (skill == null)
             return null;
+
+        // The guide's reference is one large file: a single section of it, by its heading.
+        if (part is not null && part.StartsWith("docs/", StringComparison.OrdinalIgnoreCase) && skill.Name == "mux-guide")
+            return DocsSection(File.ReadAllText(Path.Combine(PlatformContext.ContextDirectory, "DOCS.md")), part["docs/".Length..]) is { } section ? TokenInjector.InjectTokens(section) : null;
+
+        if (part is not null && Extensions.ExtensionWeb.ResolveInside(skill.Location, part) is var file)
+            return file is null || new FileInfo(file).Length > 256 * 1024 ? null : TokenInjector.InjectTokens(File.ReadAllText(file));
 
         var skillMdPath = Path.Combine(skill.Location, "SKILL.md");
         if (!File.Exists(skillMdPath))
@@ -169,6 +179,28 @@ public static class SkillLoader
         }
 
         return content;
+    }
+
+    /// <summary>The section of a Markdown text whose heading starts with <paramref name="heading"/> (or else contains it),
+    /// up to the next heading of the same or a higher level. Headings inside code blocks do not count.</summary>
+    internal static string? DocsSection(string text, string heading)
+    {
+        var lines = text.ReplaceLineEndings("\n").Split('\n');
+        var heads = new List<(int Line, int Level, string Title)>();
+        bool code = false;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (lines[i].StartsWith("```", StringComparison.Ordinal)) code = !code;
+            int level = code ? 0 : lines[i].TakeWhile(c => c == '#').Count();
+            if (level is >= 1 and <= 4 && lines[i].Length > level && lines[i][level] == ' ') heads.Add((i, level, lines[i][level..].Replace("`", "").Trim()));
+        }
+        heading = heading.Trim('#', ' ').Replace("`", "");
+        if (heading.Length == 0) return null;
+        int at = heads.FindIndex(h => h.Title.StartsWith(heading, StringComparison.OrdinalIgnoreCase));
+        if (at < 0) at = heads.FindIndex(h => h.Title.Contains(heading, StringComparison.OrdinalIgnoreCase));
+        if (at < 0) return null;
+        int next = heads.FindIndex(at + 1, h => h.Level <= heads[at].Level);
+        return string.Join('\n', lines[heads[at].Line..(next < 0 ? lines.Length : heads[next].Line)]);
     }
 
     private static SkillManifestEntry? ParseSkillManifest(string skillMdPath, string skillDir)

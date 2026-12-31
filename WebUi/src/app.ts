@@ -42,6 +42,12 @@ export function toast(text: string, from?: string) {
   setTimeout(() => { toasts.value = toasts.peek().map((x) => (x.id === t.id ? { ...x, leaving: true } : x)); }, 5200);
   setTimeout(() => { toasts.value = toasts.peek().filter((x) => x.id !== t.id); }, 5500);
 }
+/** One quiet notice about a change the agent made, with a way back. A later one takes its place. */
+export function notice(text: string, label: string, run: () => void) {
+  const id = ++toastId, drop = () => { toasts.value = toasts.peek().filter((x) => x.id !== id); };
+  toasts.value = [...toasts.peek().filter((x) => !x.act), { id, text, act: { label, run: () => { drop(); run(); } } }];
+  setTimeout(drop, 15000);
+}
 const fail = (e: any) => toast(String(e?.message || e));
 
 export function send(line: string, s: Session = cur()): boolean {

@@ -183,6 +183,17 @@ def watch():
             changed(names, "disk")
 
 
+def choose(path, by):
+    d = Path(path).expanduser() if path else None
+    if d and not (d.is_absolute() and d.is_dir()):
+        raise ValueError("Give the full path of a folder that exists.")
+    with m.exclusive():
+        m.save("settings.json", {"folder": str(d)} if d else {})
+        seen["now"] = files()
+    shown.update(note=None, find="")
+    changed([], by)
+
+
 def call(p):
     name, a = p["method"], p.get("params") or {}
     if name == "read":
@@ -192,21 +203,20 @@ def call(p):
     if name == "search":
         return {"hits": search(a.get("query", ""))}
     if name == "folder":
-        d = Path(a["path"]).expanduser() if a.get("path") else None
-        if d and not (d.is_absolute() and d.is_dir()):
-            raise ValueError("Give the full path of a folder that exists.")
-        with m.exclusive():
-            m.save("settings.json", {"folder": str(d)} if d else {})
-            seen["now"] = files()
-        shown.update(note=None, find="")
-        changed([], "you")
+        choose(a.get("path"), "you")
     return overview()
 
 
 def tool(p):
     name, a = p["name"], p.get("arguments") or {}
+    if name == "folder":
+        d = Path(a["path"]).expanduser().resolve()
+        if not any(d.is_relative_to(Path(f).resolve()) for f in m.FOLDERS):
+            return {"content": "Not changed: that folder is outside the ones you may work in. The user can choose it in the panel, under Folder."}
+        choose(str(d), "the agent")
+        return {"content": f"The panel shows {d} now: {len(files())} notes."}
     if name == "list":
-        return {"content": f"folder: {folder()}\n" + "\n".join(sorted(files()))}
+        return {"content": f"folder: {folder()}{' (sample notes, not the notes of the user)' if overview()['sample'] else ''}\n" + "\n".join(sorted(files()))}
     if name == "search":
         return {"content": "\n".join(f"{h['note']}:{h['line']} {h['text']}" for h in search(a.get("query", ""))) or "no match"}
     if name == "read":

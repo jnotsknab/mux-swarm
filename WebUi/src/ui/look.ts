@@ -1,15 +1,17 @@
 // Theme, light or dark, custom colours and motion. Motion is "full" unless the user chooses otherwise in the app.
 // The theme choice is kept under the old page's keys (mux-theme-state, mux-theme-variant.<id>), so it carries over.
 import { html, signal, effect } from 'mux';
-import { stored } from '../app.js';
+import { stored, toast } from '../app.js';
 import { api } from '../api.js';
-import { exts } from './ext.js';
+import { exts, extInfo } from './ext.js';
+import { SAFE, harm } from './lookguard.js';
 import { COLOUR_THEMES } from './themes.js';
 
 const read = (key: string): string | null => { try { return localStorage.getItem(key); } catch { return null; } };
 const write = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* storage blocked */ } };
 const renamed = (id: string) => (id === 'broadsheet' ? 'gazette' : id);
 function savedTheme(): { id: string; overrides: Record<string, string> } {
+  if (SAFE) return { id: 'gazette', overrides: {} };
   try {
     const s = JSON.parse(read('mux-theme-state') || 'null');
     if (s?.id) return { id: renamed(String(s.id)), overrides: s.overrides || {} };
@@ -23,10 +25,13 @@ export const theme = signal(first.id), overrides = signal<Record<string, string>
 export const scheme = stored('scheme', read('mux-theme-variant.' + first.id) || 'system'), motion = stored('motion', 'full');
 /** Choosing a theme drops the custom colours, and brings back the light or dark choice made for it. */
 export function chooseTheme(id: string) {
+  // A theme of an app or extension can go away again: remember what was on before it.
+  if (ownerOf(renamed(id)) && !ownerOf(theme.peek())) before.value = { id: theme.peek(), overrides: overrides.peek(), scheme: scheme.peek() };
+  else if (!ownerOf(renamed(id))) before.value = null;
   overrides.value = {};
   theme.value = renamed(id);
   // The choice made for this theme before, or the one its author asks for.
-  const v = read('mux-theme-variant.' + theme.peek()) || listed.peek()[theme.peek()]?.defaultVariant;
+  const v = read('mux-theme-variant.' + theme.peek()) || entry(theme.peek())?.defaultVariant;
   if (v) scheme.value = v;
 }
 const BUILT_IN: [string, string][] = [['gazette', 'Gazette'], ['bench', 'Bench'], ...COLOUR_THEMES.map((t): [string, string] => [t.id, t.name])];
@@ -39,6 +44,11 @@ dark.onchange = less.onchange = () => { sys.value++; };
 // ---- extension themes. With "api": 1 the extension's own stylesheet does the work under its plain id. Older ones
 // bring colour variables for the classic page, which map to the tokens used here.
 const listed = signal<Record<string, any>>({});
+const before = stored<{ id: string; overrides: Record<string, string>; scheme: string } | null>('themeBefore', null);
+/** What /api/themes says about a theme; with "api": 1 it is listed under its plain id here. */
+const entry = (id: string): any => listed.value[id] || listed.value['ext-' + id];
+/** The extension or mini app a theme comes from, when it was made for this page. */
+export const ownerOf = (id: string) => (BUILT_IN.some(([b]) => b === id) ? undefined : exts.value.find((x) => x.state === 'on' && x.api === 1 && entry(id)?.source === 'extension:' + x.name));
 const SAME = ['--text', '--muted', '--accent', '--green', '--amber', '--red', '--blue'];
 const rgb = (c: string): number[] | null => {
   const h = /^#([0-9a-f]{6})$/i.exec(c), f = /^rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:[ ,/]+([\d.]+))?/i.exec(c);
@@ -59,29 +69,73 @@ function legible(c: string, text: string, on: string): string {
   }
   return text;
 }
-function tokens(v: Record<string, string>): string {
-  const bg = v['--bg'], out: Record<string, string> = {};
+/** Themes made for this page may set every token by its own name; what they leave out is derived. */
+function tokens(v: Record<string, string>, own = false): string {
+  const bg = v['--bg'], out: Record<string, string> = {}, card = (own && v['--card']) || v['--bg-card'];
   if (!bg) return '';
   for (const k of SAME) if (v[k]) out[k] = v[k];
-  out['--bg'] = solid(bg, bg); out['--card'] = solid(v['--bg-card'] || bg, bg); out['--input'] = solid(v['--bg-input'] || v['--bg-card'] || bg, bg);
-  if (v['--muted'] && v['--text']) out['--muted'] = legible(v['--muted'], v['--text'], v['--bg-card'] ? hex(out['--card']) : bg);
+  out['--bg'] = solid(bg, bg); out['--card'] = solid(card || bg, bg); out['--input'] = solid(v['--bg-input'] || card || bg, bg);
+  if (v['--muted'] && v['--text']) out['--muted'] = legible(v['--muted'], v['--text'], card ? hex(out['--card']) : bg);
   if (v['--border']) out['--border'] = v['--border'];
   out['--edge'] = 'color-mix(in srgb, var(--text) 28%, transparent)'; out['--tint'] = 'color-mix(in srgb, var(--text) 7%, transparent)';
   if (v['--accent']) out['--on-accent'] = light(v['--accent']) ? '#14161a' : '#ffffff';
+  if (own) { const { '--muted': _, ...rest } = v; Object.assign(out, rest); }
   return `:root{${Object.entries(out).map(([k, x]) => k + ':' + x).join(';')}}`;
 }
 let last = '';
+/** The set of extensions the theme list was last read for. */
+const loaded = signal('');
+export async function loadThemes() {
+  const key = last;
+  try { const r = await api('/api/themes'); listed.value = Object.fromEntries((r.items || []).map((t: any) => [t.id, t])); loaded.value = key; } catch { /* the list before stays */ }
+}
+/** Back to what was on before an app's theme. */
+export function leaveTheme(why: string) {
+  const b = before.peek();
+  problem.value = why;
+  chooseTheme(b?.id || 'gazette');
+  if (b) { overrides.value = b.overrides || {}; scheme.value = b.scheme || 'system'; }
+  before.value = null;
+  toast(why);
+}
+/** Why the page last took a theme off by itself; the agent's look tool reports it once. */
+export const problem = signal('');
+let seen = '';
 export function startThemes(on: (fn: (s: any, e: any) => void) => void) {
-  const load = () => api('/api/themes').then((r) => { listed.value = Object.fromEntries((r.items || []).map((t: any) => [t.id, t])); }, () => {});
+  const load = loadThemes;
   on((s, e) => { if (e.type === 'ui_themes_changed' && s.id === '') void load(); });
   effect(() => {
-    const own = exts.value.filter((x) => x.state === 'on' && x.themes.length > 0), key = own.map((x) => x.name + x.rev).join();
-    if (key !== last) { last = key; void load(); }
-    const mine = own.filter((x) => x.api === 1).flatMap((x) => x.themes.map((t): [string, string] => [t.id, t.name]));
+    const own = exts.value.filter((x) => x.state === 'on' && x.themes.length > 0), key = 'for:' + own.map((x) => x.name + x.rev).join();
+    if (extInfo.value.ready && key !== last) { last = key; void load(); }
+    const mine = own.filter((x) => x.api === 1).flatMap((x) => x.themes.map((t): [string, string] => [BUILT_IN.some(([b]) => b === t.id) ? 'ext-' + t.id : t.id, t.name]));
     // An extension often brings terminal themes next to its web theme (claude-dark, claude-light, Claude): the web theme covers them.
     const web = Object.values(listed.value).filter((t: any) => t.source).map((t: any) => t.id + '-');
-    const older = Object.values(listed.value).filter((t: any) => t.source || !web.some((w) => t.id.startsWith(w))).filter((t: any) => !mine.some(([id]) => 'ext-' + id === t.id)).map((t: any): [string, string] => [t.id, t.name]);
+    const older = Object.values(listed.value).filter((t: any) => t.source || !web.some((w) => t.id.startsWith(w))).filter((t: any) => !mine.some(([id]) => id === t.id || 'ext-' + id === t.id)).map((t: any): [string, string] => [t.id, t.name]);
     themes.value = [...BUILT_IN, ...[...mine, ...older].filter(([id]) => !BUILT_IN.some(([b]) => b === id))];
+    // Its app was closed or deleted: the look from before comes back.
+    const id = theme.value;
+    if (themes.peek().some(([t]) => t === id)) seen = id;
+    else if (extInfo.value.ready && extInfo.value.enabled && loaded.value === key && (seen === id || before.peek())) leaveTheme('The theme is gone with its app. The look from before is back.');
+  });
+}
+
+// ---- the style sheet of a theme is on the page only while the theme is on. It stands outside the layers, after
+// everything else, so it wins without !important; the user's own size, font and colour choices win over it.
+let sheets: HTMLLinkElement[] = [], wanted = '';
+let settled: Promise<string> = Promise.resolve('');
+/** Resolves when the theme on now is fully loaded: '' or why it was taken off again. */
+export const themeSettled = () => settled;
+function wear(id: string, urls: string[]) {
+  const key = id + urls.join();
+  if (key === wanted) return;
+  wanted = key;
+  const old = sheets, mine = sheets = urls.map((u) => Object.assign(document.createElement('link'), { rel: 'stylesheet', href: u }));
+  settled = Promise.all(mine.map((l) => new Promise((done) => { l.onload = l.onerror = done; document.head.append(l); }))).then(() => {
+    for (const l of old) l.remove();
+    if (wanted !== key || !mine.length) return '';
+    const why = harm(mine);
+    if (why) leaveTheme(`The theme ${id} was taken off: ${why}.`);
+    return why;
   });
 }
 
@@ -91,7 +145,7 @@ function custom(o: Record<string, string>): string {
   if (o['--bg']) out.push(`--bg:${o['--bg']}`, '--card:color-mix(in srgb, var(--bg) 94%, var(--text))', `--input:color-mix(in srgb, var(--bg) 90%, var(--text))`);
   if (o['--text']) out.push(`--text:${o['--text']}`);
   if (o['--accent']) out.push(`--accent:${o['--accent']}`, `--on-accent:${light(o['--accent']) ? '#14161a' : '#ffffff'}`);
-  return out.length ? `:root:root{${out.join(';')}}` : '';
+  return out.length ? `:root:root:root:root{${out.join(';')}}` : '';
 }
 const COLOR = /^#[0-9a-f]{6}$/i;
 export function applyLook() {
@@ -100,7 +154,9 @@ export function applyLook() {
   effect(() => {
     sys.value;
     const root = document.documentElement, id = theme.value, want = scheme.value === 'system' ? (dark.matches ? 'dark' : 'light') : scheme.value;
-    const plain = COLOUR_THEMES.find((t) => t.id === id), old = plain ? null : listed.value[id];
+    const plain = COLOUR_THEMES.find((t) => t.id === id), owner = ownerOf(id), told = plain ? null : owner ? entry(id) : listed.value[id];
+    // A theme that only brings a style sheet has no palette here and follows light and dark by itself.
+    const old = owner && !told.variants && !told.vars?.['--bg'] ? null : told;
     const v = plain || (old && (old.variants?.[want] || Object.values(old.variants || {})[0] as any || old));
     const fixed = !!plain || (!!old && !old.variants?.[want]);
     fixedScheme.value = fixed;
@@ -108,15 +164,20 @@ export function applyLook() {
     root.dataset.scheme = fixed ? (plain ? (light(plain.vars['--bg']) ? 'light' : 'dark') : old.isLight ? 'light' : 'dark') : want;
     root.dataset.theme = id;
     root.dataset.motion = motion.value === 'system' ? (less.matches ? 'less' : 'full') : motion.value;
-    const faces = (old?.fonts || []).filter((f: any) => /^\/ext\/[a-z0-9-]+\//.test(f.url))
-      .map((f: any) => `@font-face{font-family:'${String(f.family).replace(/['\\\n\r]/g, '')}';src:url('${String(f.url).replace(/['\\\n\r]/g, '')}');font-weight:${parseInt(f.weight, 10) || 400};font-display:swap}`).join('');
-    sheet.textContent = faces + (v ? tokens(v.vars || {}) : '') + custom(own);
+    const at = (u: string) => (owner ? String(u).replace(/^\/ext\/[^/]+\/(@[^/]+\/)?/, `/ext/${owner.name}/@${owner.rev}/`) : String(u));
+    wear(id, owner ? (told.css || []).map(at) : []);
+    const faces = (told?.fonts || []).filter((f: any) => /^\/ext\/[a-z0-9-]+\//.test(f.url))
+      .map((f: any) => `@font-face{font-family:'${String(f.family).replace(/['\\\n\r]/g, '')}';src:url('${at(f.url).replace(/['\\\n\r]/g, '')}');font-weight:${parseInt(f.weight, 10) || 400};font-display:swap}`).join('');
+    sheet.textContent = faces + (v ? tokens(v.vars || {}, !!owner) : '') + custom(own);
     const detail = { id, scheme: root.dataset.scheme, bg: getComputedStyle(root).getPropertyValue('--bg').trim(), changed: was !== id + root.dataset.scheme };
     was = id + root.dataset.scheme;
     dispatchEvent(new CustomEvent('mux:theme-changed', { detail }));
   });
-  effect(() => { write('mux-theme-state', JSON.stringify({ id: theme.value, overrides: overrides.value })); write('muxui.theme', JSON.stringify(theme.value)); });
-  effect(() => { write('mux-theme-variant.' + theme.peek(), scheme.value); });
+  // Safe mode shows the standard look without forgetting the chosen one; a choice made there is kept.
+  let keep = !SAFE;
+  effect(() => { const s = JSON.stringify({ id: theme.value, overrides: overrides.value }), t = JSON.stringify(theme.value); if (keep) { write('mux-theme-state', s); write('muxui.theme', t); } });
+  effect(() => { const v = scheme.value; if (keep) write('mux-theme-variant.' + theme.peek(), v); });
+  keep = true;
 }
 const Choice = ({ label, value, pick, options }: any) => html`<fieldset class="seg"><legend>${label}</legend>${options.map(([v, t]: any) => html`<button key=${v} type="button" aria-pressed=${value === v} onClick=${() => pick(v)}>${t}</button>`)}</fieldset>`;
 export const SCHEMES: [string, string][] = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']];

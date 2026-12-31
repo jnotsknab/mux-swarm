@@ -94,6 +94,25 @@ public sealed class ExtensionGalleryAppTests : IDisposable
         Assert.DoesNotContain("Try moving this card", File.ReadAllText(path));
     }
 
+    /// <summary>"Put my notes next to the chat": the agent shows the user's own folder, but only one it may work in itself.</summary>
+    [Fact]
+    public async Task TheAgentChoosesTheNotesFolder_InsideItsOwnFoldersOnly()
+    {
+        var mine = Directory.CreateDirectory(Path.Combine(_root, "box", "notes")).FullName;
+        var other = Directory.CreateDirectory(Path.Combine(_root, "private")).FullName;
+        File.WriteAllText(Path.Combine(mine, "trip.md"), "# Trip");
+        _config.Filesystem.SandboxPath = Path.Combine(_root, "box");
+        var app = await Open("vault");
+        async Task<string> Tool(string name, object arguments) => (await Ask(app, "tool/call", new { name, arguments })).GetProperty("content").GetString()!;
+        Assert.Contains("sample notes", await Tool("list", new { }));
+        Assert.StartsWith("Not changed", await Tool("folder", new { path = other }));
+        Assert.StartsWith("Not changed", await Tool("folder", new { path = Path.Combine(mine, "..", "..", "private") }));
+        Assert.Contains("1 notes", await Tool("folder", new { path = mine }));
+        var list = await Tool("list", new { });
+        Assert.Contains("trip.md", list);
+        Assert.DoesNotContain("sample", list);
+    }
+
     private static string Panel(string app) => ExtensionPanels.Get(app, "view")?.View.ToString() ?? "";
 
     [Fact]

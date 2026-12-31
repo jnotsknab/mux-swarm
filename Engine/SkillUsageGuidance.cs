@@ -17,7 +17,7 @@ internal static class SkillUsageGuidance
 
     /// <summary>A skill name from context is sufficient to load its definition without rediscovery.</summary>
     internal const string SkillNameDescription =
-        "Name of the relevant skill to load. Use a name already in context directly; discover names only when unknown.";
+        "Name of the relevant skill to load, or name/references/file.md for a part a skill points to. Use a name already in context directly; discover names only when unknown.";
 
     /// <summary>Retries should reconsider relevant guidance without reflexively listing skills again.</summary>
     internal const string RetryHint =
