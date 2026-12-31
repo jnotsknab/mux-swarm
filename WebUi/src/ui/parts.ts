@@ -10,6 +10,7 @@ export function register(name: string, comp: any) {
   return (props: any) => html`<${Part} name=${name} props=${props}/>`;
 }
 export function claim(name: string, comp: any, from = 'extension') { claims.value = { ...claims.value, [name]: { comp, from } }; }
+export function release(name: string, from: string) { if (claims.peek()[name]?.from === from) { const { [name]: _, ...rest } = claims.peek(); claims.value = rest; } }
 export const partNames = () => Object.keys(stock);
 
 class Guard extends Component<{ fallback: any; children?: any; name: string }, { failed: boolean }> {

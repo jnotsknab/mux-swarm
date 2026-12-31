@@ -1,18 +1,59 @@
 // Theme, light or dark, and motion. Motion is "full" unless the user chooses otherwise in the app.
 import { html, signal, effect } from 'mux';
 import { stored } from '../app.js';
+import { api } from '../api.js';
+import { exts } from './ext.js';
 
 export const scheme = stored('scheme', 'system'), theme = stored('theme', 'gazette'), motion = stored('motion', 'full');
-export const themes = signal<[string, string][]>([['gazette', 'Gazette'], ['bench', 'Bench']]);
+const BUILT_IN: [string, string][] = [['gazette', 'Gazette'], ['bench', 'Bench']];
+export const themes = signal<[string, string][]>(BUILT_IN);
 const dark = matchMedia('(prefers-color-scheme: dark)'), less = matchMedia('(prefers-reduced-motion: reduce)'), sys = signal(0);
 dark.onchange = less.onchange = () => { sys.value++; };
+
+// ---- extension themes. With "api": 1 the extension's own stylesheet does the work under its plain id. Older ones
+// bring colour variables for the classic page, which map to the tokens used here.
+const listed = signal<Record<string, any>>({});
+const SAME = ['--text', '--muted', '--accent', '--green', '--amber', '--red', '--blue'];
+const rgb = (c: string): number[] | null => {
+  const h = /^#([0-9a-f]{6})$/i.exec(c), f = /^rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:[ ,/]+([\d.]+))?/i.exec(c);
+  return h ? [0, 2, 4].map((i) => parseInt(h[1].slice(i, i + 2), 16)).concat(1) : f ? [+f[1], +f[2], +f[3], f[4] === undefined ? 1 : +f[4]] : null;
+};
+/** Panels lie over each other, so a see-through colour is laid on the page colour first. */
+const solid = (c: string, under: string) => { const a = rgb(c), b = rgb(under); return a && b && a[3] < 1 ? `rgb(${[0, 1, 2].map((i) => Math.round(a[i] * a[3] + b[i] * (1 - a[3]))).join(' ')})` : c; };
+const light = (c: string) => { const v = rgb(c); return !!v && (0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2]) / 255 > 0.55; };
+function tokens(v: Record<string, string>): string {
+  const bg = v['--bg'], out: Record<string, string> = {};
+  if (!bg) return '';
+  for (const k of SAME) if (v[k]) out[k] = v[k];
+  out['--bg'] = solid(bg, bg); out['--card'] = solid(v['--bg-card'] || bg, bg); out['--input'] = solid(v['--bg-input'] || v['--bg-card'] || bg, bg);
+  if (v['--border']) out['--border'] = v['--border'];
+  out['--edge'] = 'color-mix(in srgb, var(--text) 28%, transparent)'; out['--tint'] = 'color-mix(in srgb, var(--text) 7%, transparent)';
+  if (v['--accent']) out['--on-accent'] = light(v['--accent']) ? '#14161a' : '#ffffff';
+  return `:root{${Object.entries(out).map(([k, x]) => k + ':' + x).join(';')}}`;
+}
+let last = '';
+export function startThemes(on: (fn: (s: any, e: any) => void) => void) {
+  const load = () => api('/api/themes').then((r) => { listed.value = Object.fromEntries((r.items || []).map((t: any) => [t.id, t])); }, () => {});
+  on((s, e) => { if (e.type === 'ui_themes_changed' && s.id === '') void load(); });
+  effect(() => {
+    const own = exts.value.filter((x) => x.state === 'on' && x.themes.length > 0), key = own.map((x) => x.name + x.rev).join();
+    if (key !== last) { last = key; void load(); }
+    const mine = own.filter((x) => x.api === 1).flatMap((x) => x.themes.map((t): [string, string] => [t.id, t.name]));
+    const older = Object.values(listed.value).filter((t: any) => !mine.some(([id]) => 'ext-' + id === t.id)).map((t: any): [string, string] => [t.id, t.name]);
+    themes.value = [...BUILT_IN, ...[...mine, ...older].filter(([id]) => !BUILT_IN.some(([b]) => b === id))];
+  });
+}
+
 export function applyLook() {
+  const sheet = document.head.appendChild(document.createElement('style'));
   effect(() => {
     sys.value;
-    const root = document.documentElement;
-    root.dataset.scheme = scheme.value === 'system' ? (dark.matches ? 'dark' : 'light') : scheme.value;
+    const root = document.documentElement, want = scheme.value === 'system' ? (dark.matches ? 'dark' : 'light') : scheme.value, old = listed.value[theme.value];
+    const v = old && (old.variants?.[want] || Object.values(old.variants || {})[0] as any || old);
+    root.dataset.scheme = v && !old.variants?.[want] ? (old.isLight ? 'light' : 'dark') : want;
     root.dataset.theme = theme.value;
     root.dataset.motion = motion.value === 'system' ? (less.matches ? 'less' : 'full') : motion.value;
+    sheet.textContent = v ? tokens(v.vars || {}) : '';
   });
 }
 const Choice = ({ label, s, options }: any) => html`<fieldset class="seg"><legend>${label}</legend>${options.map(([v, t]: any) => html`<button key=${v} type="button" aria-pressed=${s.value === v} onClick=${() => { s.value = v; }}>${t}</button>`)}</fieldset>`;

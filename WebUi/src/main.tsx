@@ -9,7 +9,8 @@ import { Workspace, lay, ws, act, verb, openPanel, closePanel, catalog, toggleSi
 import { restartServe, checkUpdate } from './ui/panels.js';
 import { RowMenu, needs, sidebarHooks } from './ui/sidebar.js';
 import { viewing } from './ui/chat.js';
-import { applyLook, scheme, LookSettings } from './ui/look.js';
+import { applyLook, startThemes, scheme, LookSettings } from './ui/look.js';
+import { Slot, startExts } from './ui/ext.js';
 import { rects, panelsOf, leaves, clone } from './core/layout.js';
 
 const LABELS = { connecting: 'connecting', connected: 'connected', offline: 'disconnected', signin: 'sign in' };
@@ -152,6 +153,7 @@ function StockHeader() {
     <nav class="spaces" aria-label="Workspaces">${s.ws.map((w, i) => html`<button key=${i} aria-current=${i === s.cur} class=${leaves(w.root).length || w.floats.length ? 'used' : ''} title=${`Workspace ${i + 1} (Alt+${i + 1})`} onClick=${() => act('workspace', i)}>${i + 1}</button>`)}</nav>
     ${isPhone() ? html`<span class="grow where">${viewing.value?.title || threads.value.find((t) => t.id === current.value)?.name || cur().title.value || (current.value ? 'New thread' : 'Main')}</span>` : html`<span class="grow"></span>`}
     <span class=${'conn' + (st === 'connected' ? ' sr' : '')} role="status" data-mux="connection" data-state=${st}>${LABELS[st]}</span>
+    <${Slot} name="header.actions"/>
     <button class="hb" title="Search everything (Ctrl+K)" aria-label="Search everything" onClick=${() => { paletteOpen.value = true; }}><${Icon} name="search"/></button>
     <${Menu} id="m-panels" icon="plus" title="Open a panel">${() => html`<${PanelMenu}/>`}<//>
     <${Menu} id="m-layout" icon="layout" title="Layout">${() => html`<${LayoutMenu}/>`}<//>
@@ -172,6 +174,8 @@ function App() {
 }
 
 applyLook();
+startThemes(onEvent);
+startExts();
 render(h(App, null), document.getElementById('app')!);
 start();
 onEvent((s, e) => { if (s.id !== current.peek() && (e.type === 'select_request' || e.type === 'confirm_request' || e.type === 'multiselect_request' || e.type === 'input_request')) toast('A thread needs your answer. See the sidebar.'); });

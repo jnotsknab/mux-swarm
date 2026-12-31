@@ -1,13 +1,14 @@
 // The built-in panels. Features that are not ported yet open today's page inside a panel, so nothing is a dead end.
 import { html, useEffect, useRef, useState } from 'mux';
 import { Icon } from './icons.js';
-import { register, partNames } from './parts.js';
+import { register } from './parts.js';
+import { Extensions, Source } from './apps.js';
 import { Chat } from './chat.js';
 import { SidebarPanel } from './sidebar.js';
 import { Markdown } from './md.js';
 import { LookSettings } from './look.js';
 import { api, withThread } from '../api.js';
-import { cur, send, commands, health, config, toast } from '../app.js';
+import { cur, commands, health, config, toast } from '../app.js';
 
 export interface Panel { id: string; title: string; icon: string; from?: string; C: any; hidden?: boolean }
 
@@ -35,15 +36,6 @@ function Files() {
 const Catalog = ({ path, title }: { path: string; title: string }) => html`<div class="pad scroll"><h2>${title}</h2><${Loaded} path=${path}>${(d: any) => html`<ul class="catalog">${d.items.map((t: any) => html`<li key=${t.name}><b>${t.name}</b><small>${t.server || ''}</small><p title=${t.description}>${t.description}</p></li>`)}</ul>`}<//></div>`;
 const Tools = () => html`<${Catalog} path="/api/tools" title="Tools"/>`;
 const Skills = () => html`<${Catalog} path="/api/skills" title="Skills"/>`;
-
-function Extensions() {
-  const session = cur(), decl = session.decl.value;
-  const run = (c: string) => { send(c, session); toast('Sent ' + c + '. The reply appears in the chat.'); };
-  return html`<div class="pad scroll"><h2>Extensions</h2>
-    <div class="row wrap"><button class="btn" onClick=${() => run('/extensions')}>List extensions</button><button class="btn" onClick=${() => run('/refresh')}>Reload</button></div>
-    <h3>Open extension panels</h3>${Object.keys(decl).length ? html`<ul class="plain">${Object.entries(decl).map(([id, d]: any) => html`<li key=${id}><button class="link" onClick=${() => dispatchEvent(new CustomEvent('mux:open-panel', { detail: id }))}>${d.title || id}</button></li>`)}</ul>` : html`<p class="muted">None right now. A panel opened by an extension appears here and in the panel menu.</p>`}
-    <h3>Parts an extension can replace</h3><p class="muted">${partNames().join(', ')}</p></div>`;
-}
 
 function Settings() {
   const h = health.value, c = config.value;
@@ -85,7 +77,8 @@ export const panels: Panel[] = [
   own('tools', 'Tools', 'terminal', Tools),
   own('skills', 'Skills', 'book', Skills),
   own('extensions', 'Extensions', 'puzzle', Extensions),
-  own('commands', 'Commands', 'code', Commands),
+  own('source', 'Extension source', 'code', Source),
+  own('commands', 'Commands', 'terminal', Commands),
   own('settings', 'Look and settings', 'sun', Settings),
   classic('workspace', 'File editor and workspace', 'edit', click('sidebarToggle')),
   classic('graph', 'Node graph and runtimes', 'grid', (w) => w.MuxNodeGraph.open()),

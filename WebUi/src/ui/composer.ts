@@ -2,6 +2,7 @@
 import { html, signal, useEffect, useLayoutEffect, useRef, useState } from 'mux';
 import { Icon } from './icons.js';
 import { register } from './parts.js';
+import { Slot } from './ext.js';
 import { api } from '../api.js';
 import { send, agents, commands, status, toast } from '../app.js';
 import type { Session } from '../session.js';
@@ -207,7 +208,7 @@ function StockComposer({ session }: { session: Session }) {
     <div class="row" data-mux="composer-actions">
       <input ref=${pick} type="file" multiple hidden onChange=${(e: any) => { upload(session, e.target.files); e.target.value = ''; }}/>
       <button class="ib" title="Attach files" aria-label="Attach files" onClick=${() => pick.current.click()}><${Icon} name="paperclip"/></button>
-      <${Toolbar} session=${session}/><span class="grow"></span>
+      <${Toolbar} session=${session}/><span class="grow"></span><${Slot} name="composer.actions"/>
       ${working && html`<button class="btn" onClick=${() => session.stop()}><${Icon} name="stop" size=${14}/> Stop</button>`}
       ${(!working || v.trim() || session.files.value.length > 0) && html`<button class="btn main" disabled=${(!v.trim() && !session.files.value.length) || session.conn.value !== 'open'} onClick=${() => submit(session)}><${Icon} name="send" size=${14}/> ${working ? 'Steer' : 'Send'}</button>`}</div></div>`;
 }

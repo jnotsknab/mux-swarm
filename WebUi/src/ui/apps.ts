@@ -1,0 +1,88 @@
+// The Extensions panel (what is installed, mini apps, start a new one) and the Source panel that edits them while they run.
+import { html, signal, useEffect, useRef, useState } from 'mux';
+import { api } from '../api.js';
+import { toast, cur } from '../app.js';
+import { Icon } from './icons.js';
+import { partNames } from './parts.js';
+import { submit } from './composer.js';
+import { exts, extInfo, openPanel, post, tell, compose, type Ext } from './ext.js';
+
+const STATE: Record<string, string> = { on: 'On', disabled: 'Off', untrusted: 'Not trusted', closed: 'Not opened', waiting: 'Waits for you', error: 'Error' };
+const TEMPLATE: Record<string, string> = { blank: 'Blank', checklist: 'Checklist (browser and terminal)', timer: 'Focus timer' };
+const chosen = signal(''), editing = signal<{ name: string; path?: string } | null>(null);
+const failing = (x: Ext) => x.state === 'error' || Object.values(x.reports).some((r) => !r.ok) || (x.state === 'on' && x.errors.length > 0);
+export function edit(name: string, path?: string) { editing.value = { name, path }; openPanel('source'); }
+
+function NewApp() {
+  const [name, setName] = useState(''), [tpl, setTpl] = useState('blank');
+  const make = async (e: any) => {
+    e.preventDefault();
+    const n = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    if (!n) { toast('Give the app a name.'); return; }
+    if (await tell(post('/api/apps', { name: n, template: tpl }))) { chosen.value = n; setName(''); }
+  };
+  return html`<form class="new-app" onSubmit=${make}><h3>New mini app</h3>
+    <button type="button" class="btn main" onClick=${() => compose('Build a mini app that ')}>Ask the agent to build one</button>
+    <input class="field" aria-label="App name" placeholder="Or start one yourself: name" value=${name} onInput=${(e: any) => setName(e.target.value)}/>
+    <div class="row"><select class="field" aria-label="Start from" value=${tpl} onChange=${(e: any) => setTpl(e.target.value)}>${extInfo.value.templates.map((t) => html`<option key=${t} value=${t}>${TEMPLATE[t] || t}</option>`)}</select><button class="btn">Create</button></div></form>`;
+}
+
+function Detail({ x }: { x: Ext }) {
+  const app = x.kind === 'app', n = x.name, on = x.state === 'on';
+  const enable = (value: boolean, trust = false) => tell(post(`/api/ext/${n}/enable`, { on: value, trust }));
+  const facts: [string, any][] = [
+    ...x.components.map((c): [string, any] => [c.slot || 'replaces', html`${c.title}${c.match ? ' for ' + c.match.join(', ') : c.replaces ? ': ' + c.replaces : ''} ${c.slot === 'panel' && on && html`<button class="link" onClick=${() => openPanel(`${n}/${c.id}`)}>open</button>`}`]),
+    ...x.themes.map((t): [string, any] => ['theme', t.name]), ...x.commands.map((c): [string, any] => ['command', html`<code>/${c.name}</code> ${c.description}`]),
+    ...x.tools.map((t): [string, any] => ['agent tool', html`<code>${n}_${t}</code>`]), ...(x.process ? [['process', x.pid ? `running (${x.pid})` : 'not running'] as [string, any]] : []),
+  ];
+  return html`<div class="ext-main"><h2>${n}</h2><p>${x.description || 'No description.'}</p>
+    ${x.errors.map((e) => html`<pre class="bad" key=${e}>${e}</pre>`)}
+    ${Object.entries(x.reports).filter(([, r]) => !r.ok).map(([c, r]) => html`<pre class="bad" key=${c}>${c}: ${r.message}</pre>`)}
+    <div class="row wrap">
+      ${app && (x.state === 'closed' || x.state === 'waiting') && html`<button class="btn main" onClick=${() => tell(post(`/api/apps/${n}/open`))}>Open</button>`}
+      ${app && on && html`<button class="btn main" onClick=${async () => { if (await tell(post(`/api/apps/${n}/keep`))) toast(`Kept. ${n} is now an extension.`); }}><${Icon} name="bookmark" size=${14}/> Keep</button>`}
+      ${x.state === 'untrusted' && html`<button class="btn main" onClick=${() => enable(true, true)}>Trust and turn on</button>`}
+      ${x.state === 'disabled' && html`<button class="btn main" onClick=${() => enable(true)}>Turn on</button>`}
+      <button class="btn" onClick=${() => edit(n)}><${Icon} name="edit" size=${14}/> Source</button>
+      ${on && html`<button class="btn" onClick=${() => (app ? tell(post(`/api/apps/${n}/close`)) : enable(false))}>${app ? 'Close' : 'Turn off'}</button>`}
+      ${app && html`<button class="btn quiet" onClick=${async () => { if (confirm(`Delete ${n}? Its folder moves to apps/.trash.`) && await tell(api(`/api/apps/${n}`, { method: 'DELETE' }))) toast(`${n} moved to apps/.trash.`); }}><${Icon} name="trash" size=${14}/> Delete</button>`}</div>
+    ${x.state === 'untrusted' && html`<p class="muted">It runs code on this computer. Trust it only if you know where it comes from.</p>`}
+    ${x.css.length > 0 && x.api !== 1 && html`<p class="muted">Its stylesheet was written for the classic page and is not used here.</p>`}
+    ${facts.length > 0 && html`<dl>${facts.map(([k, v], i) => html`<dt key=${'t' + i}>${k}</dt><dd key=${'d' + i}>${v}</dd>`)}</dl>`}
+    ${x.log.length > 0 && html`<h3>Process output</h3><pre>${x.log.join('\n')}</pre>`}</div>`;
+}
+
+export function Extensions() {
+  const list = exts.value, x = list.find((e) => e.name === chosen.value) || list[0];
+  if (extInfo.value.ready && !extInfo.value.enabled) {
+    const run = (line: string) => { cur().draft.value = line; void submit(cur()); };
+    return html`<div class="pad scroll"><h2>Extensions</h2><p>Extensions are off. They add panels, tools, commands and looks, and let the agent build small apps for this page.</p>
+      <div class="row"><button class="btn main" onClick=${() => run('/set extensions.enabled on')}>Turn extensions on</button><button class="btn" onClick=${() => run('/refresh')}>Reload</button></div></div>`;
+  }
+  const group = (kind: string, title: string, none: string) => {
+    const l = list.filter((e) => e.kind === kind);
+    return html`<h3>${title}</h3>${l.length ? html`<ul class="ext-list">${l.map((e) => html`<li key=${e.name}><button aria-current=${e === x} onClick=${() => { chosen.value = e.name; }}><span class=${'mark ' + (failing(e) ? 'bad' : e.state === 'on' ? 'ok' : e.state === 'waiting' ? 'wait' : '')}></span><b>${e.name}</b><small>${STATE[e.state] || e.state}</small></button></li>`)}</ul>` : html`<p class="muted">${none}</p>`}`;
+  };
+  return html`<div class="ext scroll"><div class="ext-side">${group('extension', 'Extensions', 'None installed.')}${group('app', 'Mini apps', 'None yet.')}<${NewApp}/></div>
+    ${x ? html`<${Detail} key=${x.name} x=${x}/>` : html`<div class="ext-main"><h2>Nothing here yet</h2><p>Ask the agent for the view you are missing. It writes a mini app and opens it as a panel.</p><p class="muted">An extension can also replace these parts: ${partNames().join(', ')}.</p></div>`}</div>`;
+}
+
+export function Source() {
+  const e = editing.value, x = e && exts.value.find((i) => i.name === e.name), [files, setFiles] = useState<string[]>([]), [text, setText] = useState(''), [saved, setSaved] = useState(''), undo = useRef<string[]>([]);
+  const path = e?.path && files.includes(e.path) ? e.path : files.find((f) => f.endsWith('.js')) || files[0];
+  const at = (p: string) => `/api/ext/${e!.name}/file?path=${encodeURIComponent(p)}`, error = (er: any) => toast(er.message);
+  useEffect(() => { setFiles([]); if (e) api(`/api/ext/${e.name}/files`).then((l) => setFiles(l.filter((f: string) => /\.(m?js|css|json|py|md|txt|html|svg|sh|toml|ya?ml)$/i.test(f)).slice(0, 60)), error); }, [e?.name]);
+  useEffect(() => { undo.current = []; setText(''); setSaved(''); if (e && path) api(at(path)).then((t) => { const s = typeof t === 'string' ? t : JSON.stringify(t, null, 2); setText(s); setSaved(s); }, error); }, [e?.name, path]);
+  if (!x || !e) return html`<div class="blank"><p>Pick something to edit in Extensions.</p><div class="row"><button class="btn" onClick=${() => openPanel('extensions')}>Open extensions</button></div></div>`;
+  const put = async (t: string, back = false) => { if (!await tell(api(at(path), { method: 'PUT', body: t }))) return; if (!back) undo.current.push(saved); setText(t); setSaved(t); };
+  const bad = Object.values(x.reports).find((r) => !r.ok)?.message || x.errors[0];
+  const key = (k: any) => {
+    if ((k.ctrlKey || k.metaKey) && k.key === 's') { k.preventDefault(); void put(text); }
+    if (k.key === 'Tab' && !k.shiftKey) { k.preventDefault(); k.target.setRangeText('  ', k.target.selectionStart, k.target.selectionEnd, 'end'); setText(k.target.value); }
+  };
+  return html`<div class="source"><div class="row wrap bar2"><b>${x.kind === 'app' ? 'apps' : 'extensions'}/${x.name}</b>${files.map((f) => html`<button key=${f} class="chip" aria-pressed=${f === path} onClick=${() => { if (text === saved || confirm('Discard the changes in this file?')) editing.value = { name: e.name, path: f }; }}>${f}</button>`)}</div>
+    <textarea spellcheck="false" aria-label=${'Source of ' + path} value=${text} onInput=${(k: any) => setText(k.target.value)} onKeyDown=${key}></textarea>
+    ${bad && html`<pre class="bad" role="alert">${bad}</pre>`}
+    <div class="row wrap bar2"><button class="btn main" disabled=${text === saved} onClick=${() => put(text)}>Save</button><button class="btn" disabled=${!undo.current.length} onClick=${() => put(undo.current.pop()!, true)}>Undo last save</button>
+      <span class="muted">${text === saved ? 'Saved. Changes load as soon as you save.' : 'Not saved'}</span></div></div>`;
+}

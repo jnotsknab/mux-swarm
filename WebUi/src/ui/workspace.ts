@@ -6,6 +6,8 @@ import { register, Part } from './parts.js';
 import { panels, type Panel } from './panels.js';
 import { SidebarPanel, collapsed, sidebarHooks } from './sidebar.js';
 import { DeclView } from './decl.js';
+import { ExtPanel, exts, layoutHook } from './ext.js';
+import { api } from '../api.js';
 import { empty, ops, read, rects, go, leaves, panelsOf, floatOf, dockOf, clone, SIDES, DOCK_MIN, type Layout, type Side } from '../core/layout.js';
 import { cur, stored } from '../app.js';
 
@@ -95,17 +97,64 @@ addEventListener('mux:open-panel', (e: any) => openPanel(e.detail));
 /** Everything that can be opened: built-in panels and the extension panels of the current thread. */
 export function catalog(): Panel[] {
   const out = panels.slice();
-  for (const [id, d] of Object.entries<any>(cur().decl.value)) out.push({ id, title: d.title || d.id, icon: 'puzzle', from: d.extension, C: () => html`<${DeclView} panel=${d}/>` });
+  for (const x of exts.value) if (x.state === 'on') for (const c of x.components) if (c.slot === 'panel') out.push({ id: `${x.name}/${c.id}`, title: c.title, icon: c.icon || 'puzzle', from: x.name, C: viewOf(`${x.name}/${c.id}`) });
+  for (const [id, d] of Object.entries<any>(cur().decl.value)) if (!out.some((p) => p.id === id)) out.push({ id, title: d.title || d.id, icon: 'puzzle', from: d.extension, C: viewOf(id) });
   return out;
+}
+/** One component per panel id, kept: a new function each time would rebuild the panel and lose what was typed in it. */
+const views = new Map<string, any>();
+function viewOf(id: string) {
+  if (!views.has(id)) views.set(id, () => {
+    const [name, part] = id.split('/'), d = cur().decl.value[id];
+    return d && !exts.value.find((x) => x.name === name)?.components.some((c) => c.id === part) ? html`<${DeclView} panel=${d}/>` : html`<${ExtPanel} id=${id}/>`;
+  });
+  return views.get(id);
 }
 export const titleOf = (id: string): Panel => catalog().find((c) => c.id === id) || { id, title: id.split('/').pop()!, icon: 'puzzle', C: null };
 
 function Body({ id, rail }: { id: string; rail?: boolean }) {
   if (id === 'sessions') return html`<${SidebarPanel} rail=${rail}/>`;
   const p = catalog().find((c) => c.id === id);
-  if (p) return html`<${p.C}/>`;
-  return html`<div class="blank"><p>${id.split('/')[0]} has no panel open right now.</p><div class="row"><button class="btn quiet" onClick=${() => closePanel(id)}>Close panel</button></div></div>`;
+  const C = p ? p.C : id.includes('/') ? viewOf(id) : null;
+  if (C) return html`<${C}/>`;
+  return html`<div class="blank"><p>This panel no longer exists.</p><div class="row"><button class="btn" onClick=${() => closePanel(id)}>Close it</button></div></div>`;
 }
+
+// ---- layout operations from extensions, their processes and the agent. A panel may stand for the tile it is in.
+const leafId = (s: Layout, v: any): string | null => { const ls = leaves(s.ws[s.cur].root); return (ls.find((l) => l.id === v) || ls.find((l) => l.tabs.includes(v)))?.id || null; };
+const DO: Record<string, (s: Layout, o: any) => Layout> = {
+  open: (s, o) => { const n = ops.open(s, o.panel, o.side === 'bottom' ? 'bottom' : 'right'), at = leafId(n, o.target ?? s.ws[s.cur].focus); return (o.target || o.side) && !dockOf(n, o.panel) && at && at !== leafId(n, o.panel) ? ops.move(n, o.panel, at, o.side || 'right') : n; },
+  close: (s, o) => ops.close(s, o.panel), focus: (s, o) => ops.open(s, o.panel), max: (s, o) => (s.ws[s.cur].max === o.panel ? s : ops.max(s, o.panel)),
+  float: (s, o) => (floatOf(s.ws[s.cur], o.panel) ? (o.box ? ops.floatBox(s, o.panel, o.box) : s) : ops.float(ops.open(s, o.panel), o.panel, o.box)),
+  move: (s, o) => ops.move(s, o.panel, leafId(s, o.target), o.where || 'center'),
+  swap: (s, o) => ops.swap(s, leafId(s, o.a), leafId(s, o.b)),
+  resize: (s, o) => {
+    if (o.path) return ops.resize(s, o.path, o.index, o.delta);
+    const side = dockOf(s, o.panel);
+    if (side) return ops.dockSize(s, side, o.size);
+    let found: any = null;
+    const walk = (n: any, path: number[]) => { if (n?.kids) n.kids.forEach((k: any, i: number) => { if (k.tabs?.includes(o.panel)) found = { path, i, n }; else walk(k, [...path, i]); }); };
+    walk(s.ws[s.cur].root, []);
+    if (!found) return s;
+    const { path, i, n } = found, last = i === n.kids.length - 1;
+    return ops.resize(s, path, last ? i - 1 : i, (o.size - n.sizes[i]) * (last ? -1 : 1));
+  },
+  dock: (s, o) => ops.dock(s, o.panel, o.side), toggleDock: (s, o) => ops.dockToggle(s, o.side, o.open), dockSize: (s, o) => ops.dockSize(s, o.side, o.size),
+  workspace: (s, o) => ops.workspace(s, o.n), send: (s, o) => ops.send(s, o.panel, o.n), arrange: (s, o) => ops.arrange(s, o.preset),
+  apply: (s, o) => (o.layout ? read(o.layout) || s : ops.apply(s, o.space)),
+};
+layoutHook.read = () => lay.peek();
+layoutHook.apply = (list) => {
+  let s = lay.peek();
+  // One bad operation must not lose the others or leave a broken layout behind.
+  for (const o of list) try { const n = DO[o.op]?.(s, o); if (n && read(n)) s = n; } catch (e) { console.warn('layout', o, e); }
+  lay.value = s;
+};
+let saving: any;
+lay.subscribe(() => {
+  clearTimeout(saving);
+  saving = setTimeout(() => { const body = { layout: lay.peek(), panels: catalog().map((c) => ({ id: c.id, title: c.title })) }; for (const t of new Set(['', cur().id])) api('/api/layout/state', { json: body }, t).catch(() => {}); }, 600);
+});
 
 const px = (r: any) => `left:${r.x}px;top:${r.y}px;width:${Math.max(0, r.w)}px;height:${Math.max(0, r.h)}px;`;
 const within = (r: any, x: number, y: number) => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;

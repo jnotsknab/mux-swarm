@@ -68,6 +68,8 @@ export async function refreshStatus() {
 }
 export async function refreshSessions() { sessions.value = (await api('/api/sessions')).items || []; }
 
+export async function refreshCommands() { try { commands.value = (await api('/api/commands')).items || []; } catch { /* older server */ } }
+
 export async function newThread(agent?: string) {
   try {
     const r = await api('/api/threads', { method: 'POST', json: agent ? { agent } : {} });
@@ -111,7 +113,7 @@ let timer: any;
 export function start() {
   const load = () => {
     api('/api/agents').then((a) => { if (Array.isArray(a)) agents.value = a; }).catch(() => {});
-    api('/api/commands').then((c) => { commands.value = c.items || []; }).catch(() => {});
+    void refreshCommands();
     api('/api/config').then((c) => { config.value = c; }).catch(() => {});
     api('/api/health').then((c) => { health.value = c; }).catch(() => {});
     refreshThreads().catch(() => {});

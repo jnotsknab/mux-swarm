@@ -5,6 +5,7 @@ import { Markdown } from './md.js';
 import { register } from './parts.js';
 import { Composer, submit } from './composer.js';
 import { targetOf, type Session, type Item } from '../session.js';
+import { Above, Mount, toolCard } from './ext.js';
 import { cur, send, resume, threads, maxThreads } from '../app.js';
 
 /** The saved session being read (from the sidebar), or null. */
@@ -40,6 +41,11 @@ const Tool = register('tool.card', function StockTool({ tool, args, result, sub 
       ${open && r && html`<pre class=${'out' + (r.error ? ' bad' : '')}>${text.length > 20000 ? text.slice(0, 20000) + '\n... ' + (text.length - 20000) + ' more characters' : text}</pre>`}<//></div>`;
 });
 
+/** An extension's card for this tool if there is one; it receives the stock card and can put it anywhere. */
+function ToolCard(props: any) {
+  const e = toolCard(props.tool), Stock = (p: any) => html`<${Tool} ...${props} ...${p}/>`, stock = useRef<any>(Stock);
+  return e ? html`<${Mount} entry=${e} props=${{ ...props, state: !props.result ? 'running' : props.result.error ? 'failed' : 'done', Stock: stock.current }} fallback=${html`<${Tool} ...${props}/>`}/>` : html`<${Tool} ...${props}/>`;
+}
 const Reasoning = register('message.reasoning', function StockReasoning({ it }: { it: Item }) {
   const [pick, set] = useState<boolean | null>(null), done = it.done.value, open = pick ?? !done;
   return html`<div class="reasoning" data-mux="thinking"><button class="tool-row" aria-expanded=${open} onClick=${() => set(!open)}><b>${done ? 'Reasoning' : 'Thinking'}</b><${Icon} name="chevron" size=${14}/></button>
@@ -100,7 +106,7 @@ function View({ it, session, lead }: { it: any; session?: Session; lead?: string
     case 'text': return html`<${AgentMessage} it=${it}/>`;
     case 'reasoning': return html`<${Reasoning} it=${it}/>`;
     // The question card says it all; only a failed ask is worth a row. A saved session has no card, so it keeps the row.
-    case 'tool': if (it.tool === 'ask_user' && it.at && !it.result.value?.error) return null; return html`<${Tool} tool=${it.tool} args=${it.args} result=${it.result.value} sub=${it.agent && lead && it.agent !== lead ? it.agent : ''}/>`;
+    case 'tool': if (it.tool === 'ask_user' && it.at && !it.result.value?.error) return null; return html`<${ToolCard} tool=${it.tool} args=${it.args} result=${it.result.value} sub=${it.agent && lead && it.agent !== lead ? it.agent : ''}/>`;
     case 'ask': return html`<${Ask} it=${it} session=${session}/>`;
     case 'note': return html`<p class=${'note ' + it.level}>${it.text}</p>`;
     case 'divider': return html`<p class="divider"><span>${it.text}</span></p>`;
@@ -172,5 +178,5 @@ const Body = register('transcript', Transcript);
 export function Chat() {
   if (viewing.value) return html`<${Saved}/>`;
   const session = cur();
-  return html`<div class="chat" key=${session.id}><${Body} key=${session.id}/><${Composer} session=${session}/></div>`;
+  return html`<div class="chat" key=${session.id}><${Body} key=${session.id}/><div class="above"><${Above}/></div><${Composer} session=${session}/></div>`;
 }
