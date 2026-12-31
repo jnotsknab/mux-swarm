@@ -17404,7 +17404,7 @@ body.mux-xp-docked .input-area { --composer-right-inset: var(--mux-xp-dock); }
   // A failed request keeps the current state; the re-check covers a server restarted under an open page.
   // The empty thread= asks the main server, not a thread's loopback child, also on a ?thread= page.
   function check(){
-    fetch('/api/health?thread=').then(function(r){ return r.ok ? r.json() : null; })
+    fetch('/api/health?thread=').then(function(r){ return r.status === 401 ? { exposed: false } : r.ok ? r.json() : null; })
       .then(function(h){ if (h) show(h.exposed === true); }).catch(function(){});
   }
   // A thread frame sits below its parent's strip and needs none of its own.
