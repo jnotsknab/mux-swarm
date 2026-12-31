@@ -258,4 +258,43 @@ public sealed class WebNextGuardTests(BrowserFixture browser) : IClassFixture<Br
             Assert.Equal(["one:mine", "one:mine two", "one:mine"], puts);
         }, ui => Sources(ui, files, puts, () => 0));
     }
+
+    [BrowserFact]
+    public async Task TheConfigEditor_DoesNotUndoAChangeMadeSinceItWasOpened()
+    {
+        var disk = """{"model":"a"}""";
+        var puts = new List<string>();
+        await Run(async ui =>
+        {
+            await ui.Panel("settings");
+            await ui.Page.GetByRole(AriaRole.Searchbox, new() { Name = "Search settings" }).FillAsync("config.json");
+            var text = ui.Page.Locator("textarea.cfg-text").First;
+            await Expect(text).ToHaveValueAsync(disk);
+            disk = """{"model":"b"}""";
+            await text.FillAsync("""{"model":"a","mine":1}""");
+            await text.PressAsync("Control+s");
+            var conflict = ui.Page.Locator(".cfg [role=alert]").First;
+            await Expect(conflict).ToContainTextAsync("changed on disk");
+            Assert.Empty(puts);
+            await conflict.GetByRole(AriaRole.Button, new() { Name = "Load from disk" }).ClickAsync();
+            await ui.Page.Locator("dialog").GetByRole(AriaRole.Button, new() { Name = "Load from disk" }).ClickAsync();
+            await Expect(text).ToHaveValueAsync("""{"model":"b"}""");
+            await text.FillAsync("""{"model":"b","mine":1}""");
+            await text.PressAsync("Control+s");
+            await Expect(ui.Page.Locator(".toasts")).ToContainTextAsync("saved");
+            Assert.Equal(["""{"model":"b","mine":1}"""], puts);
+        }, async ui =>
+        {
+            await ui.Json("**/api/config", () => """{"serve":{"configExposed":true,"editable":true}}""");
+            await ui.Page.RouteAsync("**/api/config-files/*", route =>
+            {
+                if (route.Request.Method == "PUT")
+                {
+                    disk = JsonDocument.Parse(route.Request.PostData!).RootElement.GetProperty("content").GetString()!;
+                    puts.Add(disk);
+                }
+                return route.FulfillAsync(new() { ContentType = "application/json", Body = JsonSerializer.Serialize(new { exists = true, content = disk }) });
+            });
+        });
+    }
 }
