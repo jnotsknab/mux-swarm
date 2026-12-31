@@ -26,7 +26,7 @@ const gist = (buf: string) => {
 };
 const plain = (s: string) => String(s || '').replace(/\[\/?[a-z0-9 #_]*\]/gi, '');
 /** Serve's own start-up lines: true on a terminal, noise at the top of every conversation here. */
-const NOISE = /^(Web UI available at |\S+ has \d+ tools available$|Exited from .* interface successfully|Loaded session: |\[Daemon(:[^\]]+)?\] )/;
+const NOISE = /^(Web UI available at |\S+ has \d+ tools available$|Exited from .* interface successfully|Loaded session: |\[Daemon(:[^\]]+)?\] |Daemon starting \d+ trigger)/;
 const MODES = ['/agent', '/swarm', '/pswarm', '/stateless'];
 
 export class Session {

@@ -49,6 +49,8 @@ export function ScriptEditor({ run, rerun }: { run: string; rerun: () => void })
         if (gone) return;
         ed.current = m.editor.create(host.current, { value: text, language: 'python', automaticLayout: true, theme: document.documentElement.dataset.scheme === 'dark' ? 'vs-dark' : 'vs', fontSize: 13, scrollBeyondLastLine: false, minimap: { enabled: innerWidth > 760 } });
         saved.current = ed.current.getValue();
+        // The editor keeps Escape to itself; close when none of its own popups or selections wants it.
+        ed.current.addCommand(m.KeyCode.Escape, close, '!suggestWidgetVisible && !findWidgetVisible && !editorHasSelection && !parameterHintsVisible && !renameInputVisible');
       } catch { if (!gone) setPlain(text); }
     })();
     return () => { gone = true; ed.current?.dispose(); ed.current = null; };
