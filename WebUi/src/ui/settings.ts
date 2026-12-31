@@ -9,6 +9,7 @@ import { fontError, installed, type Font } from './apply.js';
 import { ConfigEditor } from './config-edit.js';
 import { Updates, checkForUpdate } from './update.js';
 import { config, health, commands, toast, cur } from '../app.js';
+import { Access } from './access.js';
 
 // ---- controls of their own
 const Seg = ({ label, value, pick, options }: any) => html`<div class="seg" role="group" aria-label=${label}>${options.map(([v, t]: any) => html`<button key=${v} type="button" aria-pressed=${value === v} onClick=${() => pick(v)}>${t}</button>`)}</div>`;
@@ -86,7 +87,8 @@ function Server() {
   const h = health.value, serve = config.value.serve || {};
   const restart = () => import('./panels.js').then((m) => m.restartServe());
   return html`<div class="server"><p>Version ${h.version || '?'} · port ${serve.port || h.port || '?'} · sign-in ${serve.authRequired ? 'on' : 'off'} · sandbox files ${serve.editable ? 'editable' : 'read only'}</p>
-    <span class="row wrap"><button type="button" class="btn" onClick=${() => cur().connect()}>Reconnect this thread</button><button type="button" class="btn" onClick=${restart}>Restart serve</button></span></div>`;
+    <span class="row wrap"><button type="button" class="btn" onClick=${() => cur().connect()}>Reconnect this thread</button><button type="button" class="btn" onClick=${restart}>Restart serve</button></span>
+    <${Access} kind="editable" off=${true}/><${Access} kind="configExposed" off=${true}/></div>`;
 }
 
 // ---- the rows
@@ -149,9 +151,9 @@ addSettings('sessions', 'Sessions', 90, [
   { key: 'warnSessionSwitch', label: 'Ask before a session is ended', hint: 'When a command or a mode change has to end the open session first. It is always saved.', def: true },
 ]);
 addSettings('engine', 'Server and updates', 100, [
-  { key: 'server', label: 'This server', words: 'version port restart auth', C: Server, wide: true },
+  { key: 'server', label: 'This server', words: 'version port restart auth editing editable read only turn on config editing configExposed', C: Server, wide: true },
   { key: 'updates', label: 'Updates', words: 'upgrade version', C: Updates, wide: true },
-  { key: 'files', label: 'Config.json and Swarm.json', words: 'configuration agents models editor', C: ConfigEditor, wide: true },
+  { key: 'files', label: 'Config.json and Swarm.json', words: 'configuration agents models editor config editing configExposed turn on', C: ConfigEditor, wide: true },
 ]);
 
 // ---- the panel
