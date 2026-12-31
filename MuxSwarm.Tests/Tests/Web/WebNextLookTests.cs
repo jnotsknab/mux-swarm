@@ -119,6 +119,7 @@ public class WebNextLookTests(BrowserFixture browser) : IClassFixture<BrowserFix
         Task Json(string url, object json) => page.RouteAsync(url, route => route.FulfillAsync(new() { ContentType = "application/json", Body = JsonSerializer.Serialize(json) }));
         await Json("**/api/threads", new { max = 5, items = Threads.Select(t => new { id = t.Id, agent = "CodeAgent", name = t.Name }) });
         await Json("**/api/sessions", new { items = new[] { new { name = "2026-01-02_10-00-00", mtime = "2026-01-02T10:00:00Z", turnCount = 2, sizeBytes = 9999999, tag = "Old talk" } } });
+        await Json("**/api/download/sessions/**", new { stateBag = new { InMemoryChatHistoryProvider = new { messages = Array.Empty<object>() } } });
         await page.GotoAsync(serve.Url + "/?ui=next");
         await Expect(page.Locator("[data-mux=connection]")).ToHaveTextAsync("connected");
         await Expect(page.Locator(".thr")).ToHaveCountAsync(Threads.Length + 1);
