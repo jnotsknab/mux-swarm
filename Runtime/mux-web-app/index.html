@@ -11077,19 +11077,18 @@ const icons = {
   const PACKS = { phosphor };
 
   // Cache the original Lucide HTML on first run so we can restore on theme switch.
-  function cacheOriginals(){
-    document.querySelectorAll('svg[data-icon]').forEach(svg => {
-      if (svg.dataset.iconOriginal === undefined) {
-        svg.dataset.iconOriginal = svg.innerHTML;
-        svg.dataset.iconOrigVb   = svg.getAttribute('viewBox') || '0 0 24 24';
-      }
-    });
+  function cacheOriginal(svg){
+    if (svg.dataset.iconOriginal === undefined) {
+      svg.dataset.iconOriginal = svg.innerHTML;
+      svg.dataset.iconOrigVb   = svg.getAttribute('viewBox') || '0 0 24 24';
+    }
   }
 
-  function applyPack(packName){
-    cacheOriginals();
+  // Without `icons` this repaints the whole page (theme or pack change).
+  function applyPack(packName, icons){
     const pack = packName ? PACKS[packName] : null;
-    document.querySelectorAll('svg[data-icon]').forEach(svg => {
+    (icons || document.querySelectorAll('svg[data-icon]')).forEach(svg => {
+      cacheOriginal(svg);
       const name = svg.getAttribute('data-icon');
       if (pack && pack.paths[name]) {
         svg.setAttribute('viewBox', pack.viewBox);
@@ -11109,8 +11108,8 @@ const icons = {
     return document.body.dataset.themePreset || 'zinc';
   }
 
-  function syncToTheme(){
-    applyPack(PRESET_PACK[currentPreset()] || null);
+  function syncToTheme(icons){
+    applyPack(PRESET_PACK[currentPreset()] || null, icons);
   }
 
   // Run on boot + whenever themePreset changes
@@ -11125,24 +11124,24 @@ const icons = {
   });
   obs.observe(document.body, { attributes: true, attributeFilter: ['data-theme-preset'] });
 
-  // Watch for newly-added SVGs (e.g. injected by other modules) — re-apply pack to those.
+  // Watch for newly-added SVGs (e.g. injected by other modules) and apply the pack to those only:
+  // repainting the whole page here makes every new message cost more as the transcript grows.
   const dom = new MutationObserver(muts => {
-    let dirty = false;
+    const added = [];
     for (const m of muts) {
       for (const n of m.addedNodes) {
         if (n.nodeType !== 1) continue;
-        if (n.matches && n.matches('svg[data-icon]')) { dirty = true; break; }
-        if (n.querySelector && n.querySelector('svg[data-icon]')) { dirty = true; break; }
+        if (n.matches('svg[data-icon]')) added.push(n);
+        n.querySelectorAll('svg[data-icon]').forEach(svg => added.push(svg));
       }
-      if (dirty) break;
     }
-    if (dirty) syncToTheme();
+    if (added.length) syncToTheme(added);
   });
   dom.observe(document.body, { childList: true, subtree: true });
 
   // Public API for future expansion
   window.MuxIcons = {
-    setPack: applyPack,
+    setPack: name => applyPack(name),
     registerPack(name, def){ PACKS[name] = def; if (currentPreset() && PRESET_PACK[currentPreset()] === name) syncToTheme(); },
     mapPresetToPack(preset, pack){ PRESET_PACK[preset] = pack; if (currentPreset() === preset) syncToTheme(); }
   };
