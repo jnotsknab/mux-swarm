@@ -139,6 +139,8 @@ public class WebNextLookTests(BrowserFixture browser) : IClassFixture<BrowserFix
     [BrowserFact]
     public Task EveryThreadHasItsOwnFace_AndKeepsIt() => Run(async (page, _) =>
     {
+        // A thread that has said nothing yet has one line; its face still fits in the row.
+        Assert.True(await page.EvaluateAsync<bool>("() => [...document.querySelectorAll('.thr')].every((e) => e.querySelector('.face').getBoundingClientRect().bottom < e.getBoundingClientRect().bottom)"));
         var first = await Faces(page);
         Assert.Equal(first.Length, first.Select(f => f.Split(' ')[1]).Distinct().Count());
 
