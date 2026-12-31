@@ -7,6 +7,7 @@ import { Popover, Menu, ask, overlayOpen } from './pop.js';
 import { Pickers, ContextGauge, atMenu, leave, sure } from './pickers.js';
 import { copy } from './fold.js';
 import { api } from '../api.js';
+import { prefs } from '../prefs.js';
 import { send, agents, commands, toast, cur } from '../app.js';
 import { opt, onEvent, type Session } from '../session.js';
 
@@ -108,6 +109,14 @@ export async function upload(session: Session, list: FileList | File[]) {
   }
 }
 
+/** Attach a file of the workspace. The engine reads an absolute path, which serve knows. */
+async function attach(session: Session, c: Suggestion) {
+  session.draft.value = c.value.slice(0, c.value.length - c.label.length - 1);
+  let path = c.key, name = c.key.split(/[\\/]/).pop() || c.key;
+  try { const m = await api('/api/file/meta?path=' + encodeURIComponent(c.key), {}, session.id); path = m.path || path; name = m.name || name; } catch { /* the relative path still says which file */ }
+  if (!session.files.peek().some((f) => f.path === path)) session.files.value = [...session.files.peek(), { path, name }];
+}
+
 // ---- suggestions
 let skills: any[] | null = null;
 /** How well typed letters match a name: the start of the word counts most, then letters that follow each other. */
@@ -157,7 +166,7 @@ const ACTION_NAMES: Record<string, string> = { '/compact': 'Compact', '/prune': 
 export const DEFAULT_ACTIONS = ['/compact', '/prune', '/undo', '/retry', '/copy'];
 function Actions({ session }: { session: Session }) {
   const inside = !!session.mode.value || (!!session.info.value.mode && session.info.value.mode !== 'interactive');
-  const chosen = stored('muxSettings.v1', {}).composerActions, list: string[] = Array.isArray(chosen) ? chosen : DEFAULT_ACTIONS;
+  const chosen = prefs.value.composerActions, list: string[] = Array.isArray(chosen) ? chosen : DEFAULT_ACTIONS;
   return html`<${Popover} class="pick actions" label="Session actions" title="Session actions" button=${html`<${Icon} name="more" size=${16}/>`}>${(close: any) => html`<div class="pop-head">Actions</div>
     <${Menu} label="Actions" empty="No actions. Choose some in Settings." items=${[...list.map((cmd) => {
       const c = commands.value.find((x) => x.cmd === cmd), off = c?.scope === 'session' && !inside;
@@ -176,7 +185,11 @@ function StockComposer({ session }: { session: Session }) {
   const at = list.length ? sel % list.length : 0;
   const ctrl = opt('sendOnEnter', 'enter') === 'ctrl';
   useLayoutEffect(() => { const t = el.current; if (!t || small) return; t.style.height = '0'; t.style.height = Math.min(t.scrollHeight, 220) + 'px'; }, [v, small]);
-  const take = (c: Suggestion) => { session.draft.value = c.value; setSel(0); moved.current = false; setDismissed(c.value.endsWith('/') ? '' : c.value); el.current.focus(); };
+  const take = (c: Suggestion) => {
+    session.draft.value = c.value; setSel(0); moved.current = false; setDismissed(c.value.endsWith('/') ? '' : c.value); el.current.focus();
+    // A picked file is attached like an upload, so the message carries its [file: ...] reference.
+    if (c.file && !c.key.endsWith('/') && !c.value.endsWith('/')) void attach(session, c);
+  };
   const recall = (e: any, step: number) => {
     const h = history(), s = hist.current;
     if (v.includes('\n') || !h.length || (step > 0 && s.at < 0)) return;

@@ -493,5 +493,7 @@ header .hb .sign { margin-left: 3px; }
 .log-line.error b, .log-line.error span { color: var(--red); } .log-line.warning b { color: var(--amber); } .log-line.debug span { color: var(--muted); }
 @container (max-width: 460px) { .log-line { grid-template-columns: 8ch 1fr; } .log-line span { grid-column: 1 / -1; } }
 :root[data-motion="less"] .clip-box { transition: none; }
+/* Notices stay clear of the message box and its Send button. */
+.toasts { bottom: auto; top: 58px; }
 .latest { opacity: .96; } @container (max-width: 560px) { .latest-at { justify-items: end; } .latest { right: 10px; font-size: 0; min-width: 36px; justify-content: center; } }
 }

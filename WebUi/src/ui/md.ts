@@ -40,6 +40,14 @@ export function blocks(src: string) {
   return out;
 }
 
+interface Entry { depth: number; ordered: boolean; text: string }
+/** Items that are indented further belong to the item above them. */
+function list(items: Entry[]): any {
+  const out: { it: Entry; sub: Entry[] }[] = [];
+  for (const it of items) { if (out.length && it.depth > out[0].it.depth) out[out.length - 1].sub.push(it); else out.push({ it, sub: [] }); }
+  const L = items[0].ordered ? 'ol' : 'ul';
+  return html`<${L}>${out.map((o) => html`<li>${inline(o.it.text)}${o.sub.length > 0 && list(o.sub)}</li>`)}</${L}>`;
+}
 const cells = (l: string) => l.trim().replace(/^\||\|$/g, '').split('|').map((c: string) => c.trim());
 function block(t: string): any {
   if (t.startsWith('```')) {
@@ -56,10 +64,9 @@ function block(t: string): any {
       <tbody>${lines.slice(2).map((l: string) => html`<tr>${cells(l).map((c: string) => html`<td>${inline(c)}</td>`)}</tr>`)}</tbody></table></div>`;
   }
   if (/^\s*([-*]|\d+[.)])\s+/.test(lines[0])) {
-    const items: string[] = [];
-    for (const l of lines) { const m = /^\s*([-*]|\d+[.)])\s+(.*)$/.exec(l); if (m) items.push(m[2]); else items[items.length - 1] += ' ' + l.trim(); }
-    const L = /^\s*\d/.test(lines[0]) ? 'ol' : 'ul';
-    return html`<${L}>${items.map((i: string) => html`<li>${inline(i)}</li>`)}</${L}>`;
+    const items: Entry[] = [];
+    for (const l of lines) { const m = /^(\s*)([-*]|\d+[.)])\s+(.*)$/.exec(l); if (m) items.push({ depth: m[1].replace(/\t/g, '  ').length, ordered: /\d/.test(m[2]), text: m[3] }); else items[items.length - 1].text += ' ' + l.trim(); }
+    return list(items);
   }
   if (lines[0].startsWith('>')) return html`<blockquote>${inline(lines.map((l: string) => l.replace(/^>\s?/, '')).join(' '))}</blockquote>`;
   if (/^(---+|\*\*\*+)$/.test(t.trim())) return html`<hr/>`;
