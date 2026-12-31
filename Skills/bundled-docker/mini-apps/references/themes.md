@@ -27,7 +27,8 @@ files under `web/`. A font from the web font service needs no file: `ui_look {"c
   --ui: var(--mono); --prose: var(--mono);            /* everything in the code font */
   --radius: 0px; --lift: 0 0 24px rgba(255, 176, 46, .18);
 }
-.prose, .thr .name, .logo { text-shadow: 0 0 6px color-mix(in srgb, currentColor 45%, transparent); }
+.prose, .logo { text-shadow: 0 0 6px color-mix(in srgb, currentColor 35%, transparent); }
+.prose :is(strong, code, small) { text-shadow: none; }
 [data-mux="msg-user"] { border: 1px dashed var(--edge); padding: 8px 12px; }
 [data-mux="msg-user"]::before { content: "> "; color: var(--accent); }
 .dateline { text-transform: uppercase; letter-spacing: .12em; }
@@ -59,6 +60,8 @@ between versions: `.logo`, `.frame` (a tile) and `.frame.focused`, `.bar` (its t
 - Make it a real design, not a recolour: type, one characteristic detail, and restraint everywhere else. No coloured bar at the
   left edge of rows, cards or notes, ever.
 - Text needs a contrast of 4.5 to 1 in every variant you ship. Glow and scan lines stay faint: people read here for hours.
+  No glow on bold or small text, it smears. Small text (`--small`, times, session names) must stay readable too: a narrow pixel font needs
+  `fontSize` 16 or more.
 - Movement only inside `:root:not([data-motion="less"])`, slow, and never on text that is being read.
 - Never hide or cover the top bar or the message box. The page checks this and takes such a theme off by itself. `?safe=1`
   behind the address opens the page in the standard look.
