@@ -3,7 +3,7 @@ import { html, signal, useEffect, useLayoutEffect, useRef, useState } from 'mux'
 import { Icon } from './icons.js';
 import { Markdown } from './md.js';
 import { register } from './parts.js';
-import { Composer } from './composer.js';
+import { Composer, submit } from './composer.js';
 import { targetOf, type Session, type Item } from '../session.js';
 import { cur, send, resume, threads, maxThreads } from '../app.js';
 
@@ -115,7 +115,7 @@ const STARTERS = [['What is in this workspace?', 'The agent reads the folder and
 function Welcome({ session }: { session: Session }) {
   return html`<div class="welcome" data-mux="splash"><h1 data-mux="splash-title">What are we working on?</h1>
     <p>${session.mode.value ? 'This session is ready.' : 'Type a message to start a session with the lead agent, or pick a mode below the box.'}</p>
-    <div class="starters">${STARTERS.map(([t, s]) => html`<button key=${t} onClick=${() => { if (!session.mode.peek() && session.info.peek().mode === 'interactive') send('/agent', session); send(t, session); }}><b>${t}</b><small>${s}</small></button>`)}</div></div>`;
+    <div class="starters">${STARTERS.map(([t, s]) => html`<button key=${t} onClick=${() => { session.draft.value = t; submit(session); }}><b>${t}</b><small>${s}</small></button>`)}</div></div>`;
 }
 
 function Saved() {
@@ -144,11 +144,13 @@ function Transcript() {
   };
   const items = session.items.value, n = items.length;
   useLayoutEffect(() => { if (items[n - 1]?.kind === 'user') { stick.current = true; box.current.scrollTop = box.current.scrollHeight; setAway(false); } }, [n]);
+  // The engine's start-up notices are not a conversation: until one starts, show the welcome.
+  const fresh = !items.some((i) => i.kind !== 'note' || (i.level !== 'info' && i.level !== 'success'));
   const from = Math.max(0, n - shown), lead = session.agent.value;
   return html`<div class="transcript" ref=${box} onScroll=${scroll} role="log" aria-label="Conversation" data-mux="transcript"><div class="column" ref=${col}>
-      ${n === 0 && html`<${Welcome} session=${session}/>`}
+      ${fresh && html`<${Welcome} session=${session}/>`}
       ${from > 0 && html`<button class="btn quiet" onClick=${() => { stick.current = false; setShown(shown + PAGE); }}>Show ${Math.min(PAGE, from)} earlier items</button>`}
-      ${items.slice(from).map((it) => html`<${Row} key=${it.key} it=${it} session=${session} lead=${lead}/>`)}
+      ${!fresh && items.slice(from).map((it) => html`<${Row} key=${it.key} it=${it} session=${session} lead=${lead}/>`)}
       ${session.working.value && html`<p class="status" role="status"><span class="mark run"></span>${session.status.value || 'Working'}</p>`}
     </div></div>
     ${away && html`<button class="btn latest" onClick=${() => { stick.current = true; box.current.scrollTo({ top: box.current.scrollHeight }); }}>Jump to latest</button>`}`;

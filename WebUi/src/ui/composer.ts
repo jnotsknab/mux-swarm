@@ -43,7 +43,15 @@ function local(session: Session, text: string): 'done' | 'wait' | null {
   return null;
 }
 
-export function submit(session: Session): boolean {
+/** True when serve is at its main menu, so a plain message needs a session started first. */
+async function atMenu(session: Session): Promise<boolean> {
+  if (session.ask.peek()) return false;
+  try { return (await api('/api/status', {}, session.id)).mode === 'interactive'; } catch { return false; }
+}
+
+let sending = false;
+export async function submit(session: Session): Promise<boolean> {
+  if (sending) return false;
   const text = session.draft.peek().trim();
   const files = session.files.peek();
   if (!text && !files.length) return false;
@@ -56,8 +64,9 @@ export function submit(session: Session): boolean {
   let ok: boolean;
   if (session.working.peek()) ok = send('__STEER__ ' + full, session);
   else {
-    const idle = (session.info.peek().mode || 'interactive') === 'interactive' && !session.mode.peek() && !session.ask.peek();
-    if (idle && !text.startsWith('/')) send('/agent', session);
+    sending = true;
+    if (!text.startsWith('/') && await atMenu(session)) send('/agent', session);
+    sending = false;
     ok = send(full, session);
   }
   if (ok) {
@@ -127,7 +136,9 @@ function Toolbar({ session }: { session: Session }) {
     <select aria-label="Reasoning effort" title="Reasoning effort" value=${String(s.effort || '').toLowerCase()} onChange=${(e: any) => send('/effort ' + e.target.value, session)}>
       <option value="">effort</option>${['low', 'medium', 'high', 'max'].map((v) => html`<option key=${v} value=${v}>${v}</option>`)}
       ${s.effort && !['low', 'medium', 'high', 'max'].includes(String(s.effort).toLowerCase()) && html`<option value=${String(s.effort).toLowerCase()}>${s.effort}</option>`}</select>
-    ${TOGGLES.map(([k, t]) => html`<button type="button" key=${k} class="chip wide" aria-pressed=${!!s[k]} title=${'Toggle ' + t} onClick=${() => send('/' + k, session)}>${t}</button>`)}
+    <button type="button" class="chip modes" popovertarget="m-modes" data-on=${TOGGLES.some(([k]) => s[k])} title="Plan, ultra, giga and sub-agent modes">${TOGGLES.filter(([k]) => s[k]).map(([, t]) => t).join(' + ') || 'Modes'}</button>
+    <div id="m-modes" popover class="menu modes-menu" onToggle=${(e: any) => { if (e.newState !== 'open') return; const b = (e.target.previousElementSibling as HTMLElement).getBoundingClientRect(), m = e.target; m.style.top = Math.max(8, b.top - m.offsetHeight - 6) + 'px'; m.style.left = Math.max(8, Math.min(b.left, innerWidth - m.offsetWidth - 8)) + 'px'; }}>
+      ${TOGGLES.map(([k, t]) => html`<label key=${k}><input type="checkbox" checked=${!!s[k]} onClick=${(e: any) => { e.preventDefault(); send('/' + k, session); }}/> ${t}</label>`)}</div>
     ${s.tokenThreshold > 0 && html`<span class=${'ctx' + (pct >= 75 ? ' full' : '')} title=${`${s.tokens} of ${s.tokenThreshold} tokens before compaction`}><i><b style=${`width:${pct}%`}></b></i>${Math.round(pct)}%</span>`}
   </div>`;
 }

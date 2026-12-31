@@ -62,6 +62,8 @@ export function openPanel(id: string) {
   const side = dockOf(lay.value, id);
   if (side) { if (id === 'sessions') collapsed.value = false; if (isPhone()) drawer.value = side; }
   else drawer.value = null;
+  // Today's page needs room: it opens filling the workspace.
+  if (id.startsWith('classic:') && ws().max !== id && !side) act('max', id);
   grab(id);
 }
 export function closePanel(id: string) {

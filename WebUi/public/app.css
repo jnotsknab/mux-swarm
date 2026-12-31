@@ -148,10 +148,10 @@ progress { appearance: none; width: 100%; height: 5px; border: 0; border-radius:
 .dock-scroll > .threads { flex: 0 1 auto; } .dock-scroll > .prev { flex: 1 1 0; min-height: 150px; padding-bottom: 12px; }
 .dock-scroll h2 { position: sticky; top: 0; z-index: 2; background: var(--bg); padding-top: 4px; }
 @media (max-height: 620px) { .dock-scroll { display: block; overflow: hidden auto; } .dock-scroll > section { overflow: visible; max-height: none; } }
-.dock h2 { display: flex; align-items: baseline; gap: 8px; margin: 8px 10px 0; padding: 0 0 4px; font-size: var(--ui-size); font-weight: 600; border-bottom: 3px double color-mix(in srgb, var(--text) 30%, transparent); }
-.dock h2 small { margin-left: auto; font-weight: 400; font-variant-numeric: tabular-nums; } .dock h2 em { font-weight: 600; font-style: italic; font-size: var(--small); color: var(--amber); }
-.dock h3 { display: flex; align-items: center; gap: 5px; margin: 12px 10px 2px; font-size: var(--small); font-weight: 400; font-style: italic; color: var(--muted); }
-.dock .empty { margin: 10px 12px; color: var(--muted); font-size: var(--small); }
+.dock-in h2 { display: flex; align-items: baseline; gap: 8px; margin: 8px 10px 0; padding: 0 0 4px; font-size: var(--ui-size); font-weight: 600; border-bottom: 3px double color-mix(in srgb, var(--text) 30%, transparent); }
+.dock-in h2 small { margin-left: auto; font-weight: 400; font-variant-numeric: tabular-nums; } .dock-in h2 em { font-weight: 600; font-style: italic; font-size: var(--small); color: var(--amber); }
+.dock-in h3 { display: flex; align-items: center; gap: 5px; margin: 12px 10px 2px; font-size: var(--small); font-weight: 400; font-style: italic; color: var(--muted); }
+.dock-in .empty { margin: 10px 12px; color: var(--muted); font-size: var(--small); }
 .ram { display: flex; align-items: center; gap: 6px; margin: 6px 10px 0; font-size: var(--small); color: var(--amber); } .ram span { flex: 1; } .ram button { width: 28px; height: 24px; display: grid; place-items: center; color: var(--muted); }
 
 /* state signs: the shape carries the meaning, colour only helps */
@@ -344,3 +344,19 @@ button.chan.free { padding-top: 5px; padding-bottom: 5px; }
 .pane.docked .dock-in { width: 100%; }
 footer .link { font-size: var(--small); }
 header .hb .sign { margin-left: 3px; }
+.composer .row { align-items: center; flex-wrap: nowrap; }
+.toolbar { flex: 0 1 auto; min-width: 0; flex-wrap: nowrap; gap: 2px; }
+.toolbar select { min-width: 0; flex: 0 1 auto; field-sizing: content; }
+.toolbar .modes { white-space: nowrap; }
+.toolbar .modes[data-on="true"] { color: var(--accent); border-color: var(--accent); }
+.menu.modes-menu { min-width: 220px; } .menu.modes-menu label { display: flex; gap: 8px; align-items: center; padding: 5px 4px; cursor: pointer; }
+.diff { margin: 6px 0 10px; }
+.diff .add { background: color-mix(in srgb, var(--green) 22%, var(--card)); } .diff .del { background: color-mix(in srgb, var(--red) 20%, var(--card)); }
+.dock-in h2 small { padding-left: 10px; }
+.dock-in .empty { padding-top: 4px; }
+@media (max-width: 720px) { .composer .row { gap: 4px; } .toolbar select[aria-label="Reasoning effort"] { display: none; } .toolbar select { max-width: 104px; } .ctx i { display: none; } }
+.composer { container-type: inline-size; }
+.composer .row { flex-wrap: wrap; row-gap: 2px; }
+.toolbar select { flex: 0 0 auto; max-width: 200px; text-overflow: ellipsis; }
+@container (max-width: 700px) { .composer .row > .toolbar { order: 9; flex: 1 0 100%; flex-wrap: wrap; } }
+@media (max-width: 720px) { .toolbar select { max-width: 150px; } .toolbar select[aria-label="Reasoning effort"] { display: inline-block; } }

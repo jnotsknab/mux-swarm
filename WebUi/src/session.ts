@@ -10,7 +10,13 @@ export interface Item { kind: string; key: number; fresh: boolean; [k: string]: 
 const listeners = new Set<(s: Session, e: any) => void>();
 export const onEvent = (fn: (s: Session, e: any) => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 
-export const targetOf = (a: any): string => String((a && (a.path || a.command || a.code || a.filter || a.pattern || a.name || a.query || a.url || a.to || a.agentName || a.goal)) || '').split('\n')[0].slice(0, 160);
+export const targetOf = (a: any): string => short(String((a && (a.path || a.command || a.code || a.filter || a.pattern || a.name || a.query || a.url || a.to || a.agentName || a.goal)) || '').split('\n')[0].slice(0, 160));
+/** A long path keeps its end: that is the part that tells files apart. */
+function short(t: string): string {
+  if (!/^([a-z]:[\\/]|\/)/i.test(t)) return t;
+  const parts = t.split(/[\\/]/).filter(Boolean);
+  return parts.length > 3 ? '…/' + parts.slice(-2).join('/') : t;
+}
 const plain = (s: string) => String(s || '').replace(/\[\/?[a-z0-9 #_]*\]/gi, '');
 const MODES = ['/agent', '/swarm', '/pswarm', '/stateless'];
 
