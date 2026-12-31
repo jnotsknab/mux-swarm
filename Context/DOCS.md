@@ -253,7 +253,7 @@ runtime **zero-auth-by-design** behind an nginx perimeter.
 | `browser.homePage` | `"https://duckduckgo.com"` | Address new tabs (and the Home button) open. A bare host such as `example.com` becomes https; empty = blank page. |
 | `browser.profileDir` | `""` | Profile directory (cookies, logins). Empty = `BrowserProfiles/<engine>` in the install folder (`managed` for the downloaded build). Keep profiles out of `Sessions`. |
 | `threads.max` | `4` | Most [threads](#threads) (extra agent sessions, each its own Mux process) running at once; `0` turns threads off and hides the web UI's Threads list. Starting one more returns `409`. |
-| `auth.enabled` | `false` | Master switch for app-level bearer auth. When false, behaves exactly as before (open). |
+| `auth.enabled` | `false` | Master switch for app-level bearer auth. When false, behaves exactly as before (open). Also covers the telemetry dashboard (`--telemetry`, `/telemetry`): its `/api/telemetry/*` routes need the same token. |
 | `auth.token` | `""` | Literal token, or an env-var reference: `{VAR}`, `${VAR}`, or `$VAR` (resolved at startup). |
 | `auth.scheme` | `"bearer"` | Auth scheme. |
 | `editor.autoFetch` | `true` | When true, the Monaco editor assets are fetched on first web-UI load. |
@@ -1046,7 +1046,7 @@ Pass-through for provider-specific parameters not covered by standard fields:
 --stdio                    Machine-readable NDJSON output
 --serve [port]             Start web UI (default 6723)
 --bind <addr>              Listen address for --serve/--telemetry this run (overrides serveAddress; not saved)
---telemetry [port]         Standalone telemetry dashboard (default 6725)
+--telemetry [port]         Standalone telemetry dashboard (default 6725; `/api/*` needs the serve.auth token when auth is on)
 --selftest [checks]        Run built-in end-to-end checks against this binary, exit 0/1 (CI harness)
 --daemon                   Enable daemon triggers
 --join <link>              Join a shared session as a guest (no config/provider needed), then exit

@@ -188,6 +188,33 @@ td.msg { font-family:var(--font-sans); font-size:.82rem; white-space:pre-wrap; w
   </div>
 </main>
 <script>
+// serve.auth: the data routes need the same token as the web UI. A refused request asks for it; kept per tab.
+const TOKEN_KEY = 'mux.auth.token';
+const rawFetch = window.fetch.bind(window);
+window.fetch = async (url) => {
+  const token = sessionStorage.getItem(TOKEN_KEY);
+  const res = await rawFetch(url, token ? { headers: { Authorization: 'Bearer ' + token } } : {});
+  if (res.status === 401) { askToken(!!token); throw new Error('unauthorized'); }
+  return res;
+};
+function askToken(rejected) {
+  if (document.getElementById('authForm')) return;
+  const form = document.createElement('form');
+  form.id = 'authForm';
+  form.style.cssText = 'position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;background:var(--bg);color:var(--text)';
+  form.innerHTML = '<label for="authToken">This Mux-Swarm server requires an access token.</label>'
+    + '<input id="authToken" type="password" placeholder="Access token" autocomplete="current-password" required style="width:min(320px,80vw);padding:8px 10px;font:inherit;background:var(--bg-input);color:var(--text);border:1px solid var(--border);border-radius:8px">'
+    + '<button type="submit" style="padding:8px 16px;font:inherit;cursor:pointer;background:var(--bg-input);color:var(--text);border:1px solid var(--border);border-radius:8px">Connect</button>'
+    + '<div role="status" style="color:var(--red);min-height:1.4em">' + (rejected ? 'Invalid token.' : '') + '</div>';
+  form.onsubmit = e => {
+    e.preventDefault();
+    sessionStorage.setItem(TOKEN_KEY, form.querySelector('input').value.trim());
+    form.remove();
+    refresh();
+  };
+  document.body.appendChild(form);
+  form.querySelector('input').focus();
+}
 // Theme presets: same ids/palettes as the main web UI so the choice feels continuous.
 const themes = [
   { id:'zinc', name:'Zinc', dot:'#09090b', vars:{ '--bg':'#09090b','--bg-card':'rgba(24,24,27,.6)','--bg-input':'rgba(39,39,42,.5)','--border':'rgba(63,63,70,.4)','--text':'#fafafa','--muted':'#a1a1aa','--accent':'#64B4DC','--accent-rgb':'100,180,220','--green':'#10b981','--blue':'#3b82f6','--amber':'#f59e0b','--red':'#ef4444','--agent':'#8b5cf6' } },

@@ -752,12 +752,14 @@ public static partial class ServeMode
     /// Opt-in auth gate (D2/D3). When enabled, every /api/* request and the /ws upgrade must carry the bearer
     /// token. Static assets stay open so the web app can load and present its token prompt. No-op when auth is off.
     /// Registered before every route, thread forwarding included.
+    /// A host that runs without the web UI (telemetry) passes the <paramref name="token"/> to require.
     /// </summary>
-    internal static void UseAuthGate(WebApplication app)
+    internal static void UseAuthGate(WebApplication app, string? token = null)
     {
         app.Use(async (context, next) =>
         {
-            if (_authEnabled && RequiresAuth(context) && !IsAuthorized(context))
+            var expected = token ?? (_authEnabled ? _authToken : null);
+            if (expected is not null && RequiresAuth(context) && !Presents(context, expected))
             {
                 if (context.WebSockets.IsWebSocketRequest)
                 {
@@ -797,10 +799,11 @@ public static partial class ServeMode
     /// <c>Authorization: Bearer &lt;token&gt;</c>, WS <c>?token=</c> query param, or
     /// the <c>Sec-WebSocket-Protocol</c> header value <c>bearer,&lt;token&gt;</c>.
     /// </summary>
-    private static bool IsAuthorized(HttpContext context)
-    {
-        if (!_authEnabled) return true;
+    private static bool IsAuthorized(HttpContext context) => !_authEnabled || Presents(context, _authToken);
 
+    /// <summary>Whether the request carries <paramref name="token"/> in one of the accepted places.</summary>
+    private static bool Presents(HttpContext context, string token)
+    {
         string? presented = null;
 
         var authHeader = context.Request.Headers.Authorization.ToString();
@@ -825,7 +828,7 @@ public static partial class ServeMode
         if (string.IsNullOrEmpty(presented)) return false;
 
         var a = Encoding.UTF8.GetBytes(presented);
-        var b = Encoding.UTF8.GetBytes(_authToken);
+        var b = Encoding.UTF8.GetBytes(token);
         return System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(a, b);
     }
 
