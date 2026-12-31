@@ -13,6 +13,9 @@ internal static class ExtensionPanels
     /// <summary>Element types a tree may use.</summary>
     internal static readonly string[] Types = ["box", "text", "button", "input", "list", "markdown", "code", "progress"];
 
+    /// <summary>Element types drawn by the terminal UI only so far: <c>table</c>, <c>spark</c> and <c>canvas</c>.</summary>
+    internal static readonly string[] DrawnTypes = ["table", "spark", "canvas"];
+
     /// <summary>Theme roles a <c>color</c> may name.</summary>
     internal static readonly string[] Colors = ["text", "muted", "accent", "success", "warning", "error", "info"];
 
@@ -29,17 +32,31 @@ internal static class ExtensionPanels
         ["markdown"] = ["text"],
         ["code"] = ["text"],
         ["progress"] = ["value", "label"],
+        ["table"] = ["columns", "rows"],
+        ["spark"] = ["values", "label", "color"],
+        ["canvas"] = ["key", "rows"],
     };
+
+    /// <summary>A run of cells with one style in a <c>canvas</c> row. Colors are a theme role or <c>#rrggbb</c>.</summary>
+    internal sealed record Run(string Text, string? Fg = null, string? Bg = null, bool Bold = false);
 
     /// <summary>One validated element. Unused fields stay at their defaults.</summary>
     internal sealed record Node(string Type, string? Key = null, string Text = "", string? Color = null, bool Bold = false,
         bool Dim = false, string Dir = "col", int Gap = 0, string Border = "none", char? Hotkey = null, string? Placeholder = null,
         double Value = 0, string? Selected = null, IReadOnlyList<Item>? Items = null, IReadOnlyList<Node>? Children = null)
     {
+        /// <summary><c>table</c>: the header (may be empty) and the body cells.</summary>
+        internal IReadOnlyList<string> Columns { get; init; } = [];
+        internal IReadOnlyList<IReadOnlyList<string>> Cells { get; init; } = [];
+        /// <summary><c>spark</c> values.</summary>
+        internal IReadOnlyList<double> Values { get; init; } = [];
+        /// <summary><c>canvas</c> rows.</summary>
+        internal IReadOnlyList<IReadOnlyList<Run>> Lines { get; init; } = [];
+
         internal IReadOnlyList<Item> ItemList => Items ?? [];
         internal IReadOnlyList<Node> Kids => Children ?? [];
-        /// <summary>Buttons, inputs and lists take keyboard focus.</summary>
-        internal bool Focusable => Type is "button" or "input" or "list";
+        /// <summary>Buttons, inputs, lists and canvases take keyboard focus.</summary>
+        internal bool Focusable => Type is "button" or "input" or "list" or "canvas";
     }
 
     /// <summary>One <c>list</c> row: <c>value</c> is sent back on select.</summary>
@@ -179,7 +196,7 @@ internal static class ExtensionPanels
         if (e.ValueKind != JsonValueKind.Object) throw new FormatException($"{path}: must be an element object");
         string type = e.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString()! : "";
         if (!Props.TryGetValue(type, out var allowed))
-            throw new FormatException($"{path}: unknown element type '{type}' (use {string.Join(", ", Types)})");
+            throw new FormatException($"{path}: unknown element type '{type}' (use {string.Join(", ", Types.Concat(DrawnTypes))})");
         foreach (var prop in e.EnumerateObject())
             if (prop.Name != "type" && !allowed.Contains(prop.Name))
                 throw new FormatException($"{path}: {type} has no prop '{prop.Name}'");
@@ -262,6 +279,63 @@ internal static class ExtensionPanels
             case "markdown":
             case "code":
                 return new Node(type, Text: Text("text", MaxTextChars));
+            case "table":
+            {
+                string Cell(JsonElement c)
+                {
+                    string s = c.ValueKind == JsonValueKind.String ? c.GetString()! : c.ValueKind is JsonValueKind.Null ? "" : c.GetRawText();
+                    s = StripControl(s.Length > 200 ? s[..200] : s);
+                    if ((b.Chars += s.Length) > MaxTextChars) throw new FormatException($"the tree has more than {MaxTextChars} characters of text");
+                    if (++b.Nodes > MaxNodes) throw new FormatException($"the tree has more than {MaxNodes} elements");
+                    return s;
+                }
+                var columns = Array(e, "columns", path).Select(Cell).ToList();
+                var cells = new List<IReadOnlyList<string>>();
+                foreach (var row in Array(e, "rows", path))
+                {
+                    if (row.ValueKind != JsonValueKind.Array) throw new FormatException($"{path}.rows[{cells.Count}] must be an array of cells");
+                    cells.Add(row.EnumerateArray().Select(Cell).ToList());
+                }
+                return new Node("table") { Columns = columns, Cells = cells };
+            }
+            case "spark":
+            {
+                var color = Str("color", 16);
+                if (color is not null && !Colors.Contains(color)) throw new FormatException($"{path}.color must be one of {string.Join(", ", Colors)}");
+                var values = new List<double>();
+                foreach (var v in Array(e, "values", path))
+                {
+                    if (v.ValueKind != JsonValueKind.Number || !v.TryGetDouble(out var d) || !double.IsFinite(d)) throw new FormatException($"{path}.values must be numbers");
+                    if (++b.Nodes > MaxNodes) throw new FormatException($"the tree has more than {MaxNodes} elements");
+                    values.Add(d);
+                }
+                return new Node("spark", Color: color, Text: Clean(Text("label", 80), 80) ?? "") { Values = values };
+            }
+            case "canvas":
+            {
+                var key = Key();
+                var lines = new List<IReadOnlyList<Run>>();
+                foreach (var row in Array(e, "rows", path))
+                {
+                    var runs = new List<Run>();
+                    foreach (var cell in row.ValueKind == JsonValueKind.Array ? row.EnumerateArray().ToArray() : [row])
+                    {
+                        if (++b.Nodes > MaxNodes) throw new FormatException($"the tree has more than {MaxNodes} elements");
+                        string? Prop(string name) => cell.ValueKind == JsonValueKind.Object && cell.TryGetProperty(name, out var v)
+                            && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+                        string? Paint(string name) => Prop(name) is not { } c ? null
+                            : Colors.Contains(c) || (c.Length == 7 && c[0] == '#' && c.Skip(1).All(char.IsAsciiHexDigit)) ? c
+                            : throw new FormatException($"{path}.rows[{lines.Count}]: {name} must be a color role or #rrggbb");
+                        string text = cell.ValueKind == JsonValueKind.String ? cell.GetString()!
+                            : Prop("t") ?? throw new FormatException($"{path}.rows[{lines.Count}]: a run is a string or an object with 't'");
+                        text = StripControl(text.Length > 500 ? text[..500] : text);
+                        if ((b.Chars += text.Length) > MaxTextChars) throw new FormatException($"the tree has more than {MaxTextChars} characters of text");
+                        runs.Add(new Run(text, Paint("fg"), Paint("bg"), cell.ValueKind == JsonValueKind.Object && cell.TryGetProperty("bold", out var bo) && bo.ValueKind == JsonValueKind.True));
+                    }
+                    lines.Add(runs);
+                }
+                return new Node("canvas", key) { Lines = lines };
+            }
             default: // progress
             {
                 double value = e.TryGetProperty("value", out var v) && v.TryGetDouble(out var dv) ? Math.Clamp(dv, 0, 1) : 0;
@@ -269,6 +343,20 @@ internal static class ExtensionPanels
             }
         }
     }
+
+    private static IEnumerable<JsonElement> Array(JsonElement e, string name, string path)
+    {
+        if (!e.TryGetProperty(name, out var v) || v.ValueKind == JsonValueKind.Null) return [];
+        return v.ValueKind == JsonValueKind.Array ? v.EnumerateArray().ToArray() : throw new FormatException($"{path}.{name} must be an array");
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex EscapeSequences = new(
+        "\u001b(\\[[0-?]*[ -/]*[@-~]|\\][^\u0007\u001b]*(\u0007|\u001b\\\\)?|[ -/]*[0-~])?",
+        System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>One line of text for a terminal cell run: escape sequences are removed whole, other control characters dropped.</summary>
+    internal static string StripControl(string text) =>
+        !text.Any(char.IsControl) ? text : new string(EscapeSequences.Replace(text, "").Where(c => !char.IsControl(c)).ToArray());
 
     // Multi-line text (text/code/markdown/input value): keeps line breaks, tabs become spaces, every
     // other control character is dropped so an extension cannot emit a live terminal escape (ESC/BEL).

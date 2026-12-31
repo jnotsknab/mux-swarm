@@ -78,6 +78,13 @@ internal sealed class ExtensionPanelView
     {
         var f = Focused;
         bool shift = k.Modifiers.HasFlag(ConsoleModifiers.Shift);
+        // A canvas gets every key but Esc and Tab, so the process can drive it.
+        if (f?.Type == "canvas" && k.Key is not (ConsoleKey.Escape or ConsoleKey.Tab))
+        {
+            string name = k.KeyChar > ' ' && !char.IsControl(k.KeyChar) && (k.Modifiers & (ConsoleModifiers.Control | ConsoleModifiers.Alt)) == 0
+                ? k.KeyChar.ToString() : new KeyChord(k.Key, k.Modifiers).ToString();
+            return new(false, f.Key, "key", name);
+        }
         switch (k.Key)
         {
             case ConsoleKey.Escape: return new(true);
@@ -116,11 +123,12 @@ internal sealed class ExtensionPanelView
     internal void Scroll(int rows) => _scroll = Math.Max(0, _scroll + rows);
 
     /// <summary>A click on control <paramref name="index"/> (hit payload); a list row click passes <paramref name="row"/>.</summary>
-    internal Outcome Click(int index, int row = -1)
+    internal Outcome Click(int index, int row = -1, int col = 0)
     {
         if (index < 0 || index >= _focusables.Count) return Outcome.None;
         _focus = index;
         var f = _focusables[index];
+        if (f.Type == "canvas" && row >= 0) return new(false, f.Key, "click", $"{Math.Max(0, col)},{row}");   // cell column,row
         if (f.Type == "list" && row >= 0 && row < f.ItemList.Count) { _listSel[f.Key!] = row; return Activate(); }
         return f.Type == "button" ? Activate() : Outcome.None;
     }
@@ -220,6 +228,53 @@ internal sealed class ExtensionPanelView
                     string detail = it.Detail is { Length: > 0 } d ? $"  [{TuiComponents.Muted}]{Esc(d)}[/]" : "";
                     hits.Add((rows.Count, col, w, fi, i));
                     rows.Add(TuiMarkup.TruncateMarkup($"{marker} {label}{detail}", w, "\u2026"));
+                }
+                break;
+            }
+            case "table":
+            {
+                int cols = Math.Max(n.Columns.Count, n.Cells.Count == 0 ? 0 : n.Cells.Max(r => r.Count));
+                if (cols == 0) break;
+                string At(IReadOnlyList<string> r, int i) => i < r.Count ? r[i] : "";
+                var widths = Enumerable.Range(0, cols)
+                    .Select(i => Math.Max(1, n.Cells.Select(r => TuiMarkup.Width(At(r, i))).Append(TuiMarkup.Width(At(n.Columns, i))).Max())).ToArray();
+                while (widths.Sum() + 2 * (cols - 1) > w && widths.Max() > 1) widths[System.Array.IndexOf(widths, widths.Max())]--;
+                string Line(IReadOnlyList<string> r, string style)
+                {
+                    string line = string.Join("  ", widths.Select((cw, i) =>
+                    {
+                        string cell = TuiMarkup.TruncatePlain(At(r, i), cw);
+                        return cell + new string(' ', Math.Max(0, cw - TuiMarkup.Width(cell)));
+                    }));
+                    return $"[{style}]{Esc(TuiMarkup.TruncatePlain(line, w))}[/]";
+                }
+                if (n.Columns.Count > 0) rows.Add(Line(n.Columns, TuiComponents.Muted + " bold"));
+                rows.AddRange(n.Cells.Select(r => Line(r, TuiComponents.Text)));
+                break;
+            }
+            case "spark":
+            {
+                string label = n.Text.Length > 0 ? TuiMarkup.TruncatePlain(n.Text, Math.Max(1, w / 2)) + " " : "";
+                var values = n.Values.TakeLast(Math.Max(1, w - TuiMarkup.Width(label))).ToList();
+                double min = values.DefaultIfEmpty().Min(), span = values.DefaultIfEmpty().Max() - min;
+                string bars = new(values.Select(v => (char)('\u2581' + (span <= 0 ? 0 : (int)Math.Round((v - min) / span * 7)))).ToArray());
+                rows.Add($"[{TuiComponents.Muted}]{Esc(label)}[/][{(n.Color is null ? TuiComponents.Accent : Role(n.Color))}]{bars}[/]");
+                break;
+            }
+            case "canvas":
+            {
+                string Paint(string c) => c[0] == '#' ? c : Role(c);
+                for (int y = 0; y < n.Lines.Count; y++)
+                {
+                    var sb = new System.Text.StringBuilder();
+                    foreach (var run in n.Lines[y])
+                    {
+                        string style = (run.Fg is { } fg ? Paint(fg) : TuiComponents.Text) + (run.Bold ? " bold" : "")
+                            + (run.Bg is { } bg ? " on " + Paint(bg) : "");
+                        sb.Append($"[{style}]{Esc(run.Text)}[/]");
+                    }
+                    hits.Add((rows.Count, col, w, fi, y));
+                    rows.Add(TuiMarkup.TruncateMarkup(sb.ToString(), w, ""));
                 }
                 break;
             }
