@@ -32,9 +32,13 @@ public sealed class ProcessCleanup : IDisposable
     /// <summary>Runs once at the start of <see cref="Shutdown"/> or <see cref="Dispose"/>, before tracked PIDs are killed.</summary>
     internal static Action? BeforeShutdown;
 
+    /// <summary>This process is ending: its children stop because of that, not because of a fault of their own.</summary>
+    internal static bool Ending { get; set; }
+
     /// <summary>Owners that stop their children more carefully than a single-PID kill (whole trees) go first. Once only.</summary>
     private static void RunBeforeStopHook()
     {
+        Ending = true;
         var before = Interlocked.Exchange(ref BeforeShutdown, null);
         try { before?.Invoke(); } catch (Exception ex) { Debug.WriteLine($"[CLEANUP] before-stop hook failed: {ex.Message}"); }
     }

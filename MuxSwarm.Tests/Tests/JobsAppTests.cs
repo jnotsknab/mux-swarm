@@ -164,6 +164,37 @@ public sealed class JobsAppTests : IDisposable
         await Until(second, "done");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnAppThatStopsTogetherWithMuxIsNoError(bool ending)
+    {
+        await Open();
+        string log = Path.Combine(_root, "apps", "jobs", "errors.log");
+        int pid = ExtensionHub.Find("jobs")!.Pid!.Value;
+        ProcessCleanup.Ending = ending;
+        try
+        {
+            var app = Jobs;
+            System.Diagnostics.Process.GetProcessById(pid).Kill();
+            for (int i = 0; i < 100 && (app.IsRunning || (!ending && !File.Exists(log))); i++) await Task.Delay(50);
+            Assert.False(app.IsRunning);
+            await Task.Delay(300);
+            Assert.Equal(!ending, File.Exists(log));
+        }
+        finally { ProcessCleanup.Ending = false; }
+    }
+
+    [Fact]
+    public async Task TheCommandOpensTheListInTheTerminal()
+    {
+        await Open();
+        await Ask("command/run", new { name = "jobs", args = "add the washing" });
+        await Ask("command/run", new { name = "jobs", args = "" });
+        for (int i = 0; i < 100 && ExtensionPanels.Get("jobs", "view")?.View.ToString().Contains("the washing") != true; i++) await Task.Delay(100);
+        Assert.Contains("the washing", ExtensionPanels.Get("jobs", "view")?.View.ToString());
+    }
+
     [Fact]
     public void TheCommandForAnotherMuxNamesThisConfigAndWorkspace()
     {

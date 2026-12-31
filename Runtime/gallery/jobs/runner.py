@@ -162,7 +162,7 @@ class Run:
         if end.get("stopReason") == "cancelled" or mux.get("outcome") == "interrupted":
             return "stopped", ""
         if mux.get("outcome") in ("failed", "timeout"):
-            return "failed", str(mux.get("error") or "The turn did not finish.")[:600]
+            return "failed", " ".join(str(mux.get("error") or "The turn did not finish.").split())[:600]
         return "done", ""
 
     def _errors(self):

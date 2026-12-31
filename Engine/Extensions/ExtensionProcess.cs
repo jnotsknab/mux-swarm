@@ -378,6 +378,7 @@ internal sealed class ExtensionProcess : IDisposable
     {
         if (!IsRunning) return;
         IsRunning = false;
+        if (ProcessCleanup.Ending) { _exited.TrySetResult(); return; }   // stopped together with Mux: nothing to report
         _ = FrameProxy.CloseAsync(Name);
         _outbox.Writer.TryComplete();
         _rpc.CancelAll();

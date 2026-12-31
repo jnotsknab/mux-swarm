@@ -2,6 +2,7 @@
 .jb { container-type: inline-size; } .jb h3 { margin: 0; font-size: var(--ui-size); font-weight: 600; }
 .jb-new { display: grid; gap: 8px; } .jb-new textarea { resize: vertical; min-height: 58px; padding: 7px 9px; font: inherit; line-height: 1.4; }
 .jb-limit { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; } .jb-limit select { width: auto; }
+.jb section > .row { min-height: 30px; } .jb section > .row .btn.quiet { margin-right: -12px; } .jb-ask .btn.quiet { margin-left: 0; }
 .jb-list { list-style: none; margin: 4px 0 0; padding: 0; } .jb-job { padding: 10px 0 11px; border-top: 1px solid var(--border); } .jb-job > * + * { margin-top: 8px; }
 .jb-line { display: flex; align-items: flex-start; gap: 10px; }
 .jb-name { flex: 1; min-width: 0; display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 1px 8px; text-align: left; min-height: 30px; }

@@ -289,8 +289,8 @@ def clock(job):
 def view(state):
     jobs = list(reversed(state["jobs"]))
     job = next((j for j in jobs if j["id"] == shown["job"]), None)
-    rows = [m.box({"type": "input", "key": f"add_{shown['rev']}", "placeholder": "a task for the background, in plain words"}, m.button("clear", "Clear finished", "c"),
-                  m.button("limit", f"At once: {state['limit']}", "n"), row=True)]
+    rows = [m.text("New task for the background, in plain words:", "muted"), {"type": "input", "key": f"add_{shown['rev']}", "placeholder": "what should be done?"},
+            m.box(m.button("clear", "Clear finished", "c"), m.button("limit", f"At once: {state['limit']}", "n"), row=True)]
     if shown["message"]:
         rows.append(m.text(shown["message"], "warning"))
     if not jobs:
@@ -389,7 +389,7 @@ def command(p):
     if word:
         raise ValueError("use /jobs, /jobs add <task>, /jobs stop <number> or /jobs clear")
     m.terminal.open = False
-    publish()
+    m.terminal("Jobs", view(snapshot()))
 
 
 def tool(p):
