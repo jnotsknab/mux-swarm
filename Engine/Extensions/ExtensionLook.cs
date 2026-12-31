@@ -26,7 +26,7 @@ internal static class ExtensionLook
             return (ok ? "OK" : "FAILED") + (string.IsNullOrEmpty(message) ? "" : ": " + message)
                 + (reply.TryGetProperty("look", out var look) ? "\n" + look.GetRawText() : "");
         }
-        catch (TimeoutException) { return "FAILED: the open page did not answer. The classic page has no look tool; the current one is at /?ui=next."; }
+        catch (TimeoutException) { return "FAILED: the open page did not answer. The classic page has no look tool; the current page is the one at / without ?ui=classic."; }
         finally { Waiting.TryRemove(id, out _); }
     }
 

@@ -126,7 +126,7 @@ public sealed class ExtensionLookTests : IDisposable
         Assert.Equal("Usage", await AppsInTerminal.ApplyAsync(Json("""[ {"op":"arrange","preset":"x"}, {"op":"close","panel":"chat"} ]"""), default));
         Assert.Equal("open needs a panel", await AppsInTerminal.ApplyAsync(Json("""[ {"op":"open"} ]"""), default));
         ran.Clear();
-        Assert.Contains("does not exist", await AppsInTerminal.ApplyAsync(Json("""[ {"op":"open","panel":"kanban"} ]"""), default));
+        Assert.Contains("does not exist", await AppsInTerminal.ApplyAsync(Json("""[ {"op":"open","panel":"no-such-app"} ]"""), default));
         Assert.Empty(ran);                                                            // /tiles would start it as if the user had asked
         Assert.Contains("only in the web UI", await AppsInTerminal.ApplyAsync(Json("""[ {"op":"apply"} ]"""), default));
     }
