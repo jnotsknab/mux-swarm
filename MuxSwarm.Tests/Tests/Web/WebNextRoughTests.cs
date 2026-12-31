@@ -183,4 +183,67 @@ public class WebNextRoughTests(BrowserFixture browser) : IClassFixture<BrowserFi
 
         Assert.StartsWith("Georgia", family.Trim('"'));
     }
+
+    [BrowserFact]
+    public async Task OnAPhone_ControlsAreLargeEnough_TheTextHasFewSizes_AndTheBoxNamesTheBang()
+    {
+        await using var serve = await WebNextServe.StartAsync();
+        await using var context = await browser.Browser.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true, IsMobile = true });
+        var page = await context.NewPageAsync();
+        IWebSocketRoute? live = null;
+        await page.RouteWebSocketAsync(url => url.Contains("replay=all"), socket =>
+        {
+            live = socket;
+            socket.Send("""{"type":"replay_start"}""");
+            socket.Send("""{"type":"replay_end"}""");
+        });
+        await page.GotoAsync(serve.Url + "/?ui=next");
+        await Expect(page.Locator("[data-mux=connection]")).ToHaveTextAsync("connected");
+        await Expect(page.Locator("[data-mux=composer-input]")).ToHaveAttributeAsync("placeholder", new System.Text.RegularExpressions.Regex("! runs a command"));
+        for (var i = 0; i < 100 && live is null; i++) await page.WaitForTimeoutAsync(50);
+        foreach (var e in new object[] { new { type = "user_input", text = "hi" }, new { type = "agent_turn_start", agent = "MuxAgent" },
+            new { type = "stream", agent = "MuxAgent", text = "## Head\n\nText with `code` in it.\n\n```js\nrun();\n```" }, new { type = "stream_end", agent = "MuxAgent" },
+            new { type = "agent_turn_end", tokens = 1200 }, new { type = "debug", message = "[AGENT SESSION] Saved to /box/Sessions/2026-01-02_10-00-00" }, new { type = "prompt" } })
+            live!.Send(JsonSerializer.Serialize(e));
+        await Expect(page.Locator(".turn-end .saved")).ToBeVisibleAsync();
+
+        var small = await page.EvaluateAsync<string[]>("""() => [...document.querySelectorAll('button, a[href], input, select, textarea')].filter((e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && +s.opacity > 0 && !e.closest('[inert]') && (r.width < 24 || r.height < 24); }).map((e) => e.className + ' ' + (e.getAttribute('aria-label') || e.textContent))""");
+        var sizes = await page.EvaluateAsync<string[]>("""() => [...new Set([...document.querySelectorAll('body *')].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && e.getBoundingClientRect().width > 0 && getComputedStyle(e).visibility !== 'hidden').map((e) => getComputedStyle(e).fontSize))]""");
+
+        Assert.Empty(small);
+        Assert.True(sizes.Length <= 6, string.Join(" ", sizes));
+    }
+
+    [BrowserFact]
+    public Task Files_ANewFileIsCreated_AndAHandEditCanBeCompared() => Run(async (page, _, _) =>
+    {
+        var saved = new List<string>();
+        await page.RouteAsync("**/api/file/meta?path=new.md", route => route.FulfillAsync(new() { Status = 404 }));
+        await page.RouteAsync("**/api/save/sandbox/new.md", route => { saved.Add(route.Request.PostData ?? ""); return route.FulfillAsync(new() { ContentType = "application/json", Body = """{"sizeBytes":0}""" }); });
+        await page.RouteAsync("**/api/read/sandbox/notes.md", route => route.FulfillAsync(new() { ContentType = "application/json", Body = """{"content":"abc"}""" }));
+        await page.RouteAsync("**/api/file?*", route => route.FulfillAsync(new() { ContentType = "text/markdown", Body = "abc" }));
+        await page.RouteAsync("**/api/sandbox-path*", route => route.FulfillAsync(new() { ContentType = "application/json", Body = """{"rel":"notes.md"}""" }));
+        await Open(page, "files");
+        await page.GetByRole(AriaRole.Button, new() { Name = "New file" }).ClickAsync();
+        await page.GetByRole(AriaRole.Textbox, new() { Name = "File name" }).FillAsync("new.md");
+        await page.GetByRole(AriaRole.Textbox, new() { Name = "File name" }).PressAsync("Enter");
+        for (var i = 0; i < 60 && saved.Count == 0; i++) await page.WaitForTimeoutAsync(50);
+        Assert.Equal(["""{"content":""}"""], saved);
+
+        // A change made by hand and not saved (kept by the browser) offers Compare.
+        await page.EvaluateAsync("localStorage.setItem('muxui.draft:/box/notes.md', JSON.stringify({ text: 'abcx', base: 'abc', rel: 'notes.md' }))");
+        await page.ReloadAsync();
+        await Expect(page.Locator("[data-mux=connection]")).ToHaveTextAsync("connected");
+        await Open(page, "files");
+        await page.Locator(".f-row[data-path='notes.md']").HoverAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Open notes.md in the editor" }).ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Compare" })).ToBeVisibleAsync();
+    });
+
+    [BrowserFact]
+    public Task AMessageWithoutASession_IsSaidToBeUndelivered() => Run(async (page, emit, _) =>
+    {
+        await emit([new { type = "body", message = "This is the main menu - text here isn't sent to an agent. /agent starts a session." }]);
+        await Expect(page.Locator("[data-mux=transcript]")).ToContainTextAsync("Not delivered to an agent");
+    });
 }
