@@ -16,16 +16,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [v0.16.0-nightly.20261231] - 2026-12-31
 
 ### Added
-- **A new web page for `--serve`.** Conversation, files, settings, tools and apps are panels to put next to each other, float, dock or save as a layout.
+- **A new web page for `--serve`.** Conversation, files, settings, tools and extensions are panels to put next to each other, float, dock or save as a layout.
   Threads have faces that show their state; themes, colours, fonts and sizes are in Settings; `?safe=1` opens the standard look.
-- **Tiles in the terminal** (`/tiles`): apps, files, the log and saved sessions next to the conversation. Nothing changes until the first tile is opened.
-- **Ready-made apps** (`/apps`, or Extensions in the web page), and small apps the agent writes. An update keeps saved data and own changes.
+- **Tiles in the terminal** (`/tiles`): extensions, files, the log and saved sessions next to the conversation. Nothing changes until the first tile is opened.
+- **Extensions that come with Mux, and new ones the agent writes** (`/extensions`, or Extensions in the web page). One list: open now, installed, included with Mux.
+  `/extensions` opens, closes, updates, turns on and makes them. An update keeps saved data and own changes.
 - **Agents can change how the web UI looks** (`ui_look`): theme, light or dark, colours, fonts and sizes, live and with Undo. They can also write a whole
-  theme as a mini app; it leaves with its app, and one that hides the message box, the top bar, a question or the way back is taken off again.
-- **Ready-made apps open by name for agents**, and at the terminal an agent puts an app next to the conversation.
-- **`/apps on`** gives an agent of an existing setup these tools. New setups have them, with extensions turned on.
-- **A guide for loose wishes** in the `mux-guide` skill, and tested recipes in `mini-apps`: a video beside the chat, processor load, a theme.
-- **Jobs**, a ready-made app: give the agent tasks for the background. Each runs in its own session beside the conversation, shows its output and result, asks you
+  theme as an extension; it leaves with it, and one that hides the message box, the top bar, a question or the way back is taken off again.
+- **Agents open the included extensions by name**, and at the terminal put them next to the conversation.
+- **`/extensions on`** gives an agent of an existing setup these tools (`"Extensions"` in its `mcpServers`). New setups have them, with extensions turned on.
+- **A guide for loose wishes** in the `mux-guide` skill, which also explains the kinds of extensions, and tested recipes in the `extensions` skill: a video beside the chat, processor load, a theme.
+- **Jobs**, an extension that comes with Mux: give the agent tasks for the background. Each runs in its own session beside the conversation, shows its output and result, asks you
   when it needs you, and can be stopped. In the web page, in the terminal (`/jobs`) and as tools for the agent.
 
 ### Changed
@@ -39,15 +40,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Only a clear yes confirms.** `y`, `yes` or the button; any other text is not a yes and reaches the agent.
 - **"Ready" and "Session saved" are off in the web page.** Settings brings them back; an earlier choice is kept.
 - **`/puppet` asks before it turns on live voice**, and the default answer is No.
-- **Extensions are on in new setups.** Existing ones stay as they are; `/apps on` turns them on.
+- **Extensions are on in new setups.** Existing ones stay as they are; `/extensions on` turns them on.
+- **One name: extensions.** What an earlier build of this nightly called mini apps and ready-made apps are extensions. Saved layouts, opened and kept ones, `"Apps"` in
+  `mcpServers`, `/api/apps`, the folder `apps` and the `/apps` command keep working; the bundled skill `mini-apps` is now `extensions`.
 
 ### Fixed
 - Messages and Stop reach the conversation, not a scheduled job that runs at the same time; a job no longer makes the agent forget it after a compaction.
 - Saving settings no longer damages `Config.json` on a full disk or overwrites a change made elsewhere; "Restart serve" accepts comments in `Swarm.json`.
 - In the web page a double click answers one question only, and text typed while a message is being sent is kept.
 - `--serve` ends on SIGTERM on Linux, together with its threads.
-- An unreadable data file of an app is kept instead of being replaced by sample data.
-- Styles of apps cannot hide or cover the sign-in form, a question of the agent or the way back to the normal look.
+- An unreadable data file of an extension is kept instead of being replaced by sample data.
+- Styles of extensions cannot hide or cover the sign-in form, a question of the agent or the way back to the normal look.
 
 ## [v0.15.6-alpha]
 
