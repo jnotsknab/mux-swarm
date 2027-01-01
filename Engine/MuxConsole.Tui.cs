@@ -1275,12 +1275,12 @@ internal static void TuiForceRedraw() { if (ViaDriver) lock (ConsoleLock) { _dri
     /// </summary>
     internal static PromptModalResult? TuiPromptModal(
         PromptModalView.Kind kind, string question, IReadOnlyList<string>? choices,
-        string? defaultValue = null, bool secret = false, int initialSel = 0)
+        string? defaultValue = null, bool secret = false, int initialSel = 0, IReadOnlyList<string>? exact = null)
     {
         if (!ViaDriver || !FrameEngineEnabled) return null;
         if (InputOverride != Console.In) return null;   // scripted input owns the prompt
         lock (ConsoleLock) { StopActiveIndicator_NoLock(); }
-        var res = _driver!.RunPromptModal(kind, question, choices, defaultValue, secret, initialSel);
+        var res = _driver!.RunPromptModal(kind, question, choices, defaultValue, secret, initialSel, exact: exact);
         if (res is null) return null;
         string q = TuiMarkup.TruncatePlain(question.Replace("\r", " ").Replace("\n", " "), 60);
         string a = res.Cancelled ? "cancelled"

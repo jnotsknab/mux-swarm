@@ -1113,7 +1113,7 @@ public static class CliCmdUtils
     /// <c>/onboard</c>: back up Config.json, Swarm.json, BRAIN.md and MEMORY.md, then run the onboarding session
     /// (ONBOARD.md as the system prompt), which may apply the setup the user confirms. <c>/onboard &lt;wish&gt;</c> starts it
     /// with that wish instead of the questions about the user ("profile" stands for those). <c>/onboard undo</c>
-    /// restores the newest backup and takes away what that session made.
+    /// takes that session back: what it changed and made, and nothing that was changed since.
     /// </summary>
     public static async Task HandleOnboard(
         Func<string, IChatClient> chatClientFactory,
@@ -1243,35 +1243,45 @@ public static class CliCmdUtils
             MuxConsole.WriteMuted("No onboarding backup found.");
             return;
         }
-        var made = OnboardSnapshot.WorkOf(latest).Made.Select(p => Path.GetFileName(p)).ToList();
-        if (!MuxConsole.Confirm($"Restore your config and profile from {Path.GetFileName(latest)}? Later changes to those files go too; a copy is kept."
-                + (made.Count == 0 ? "" : $" What was made then goes away: {string.Join(", ", made)}."), defaultValue: false))
+        OnboardSnapshot.Plan plan;
+        List<string> failed;
+        try
         {
-            MuxConsole.WriteMuted("Undo cancelled.");
-            return;
+            plan = OnboardSnapshot.Look(latest);
+            var question = "Take the last setup back?" + (plan.Recorded ? "" : " Mux ended before that setup was finished, so only the saved files go back, also what was changed in them since. Nothing is taken away.")
+                + " The present files are kept as a copy in the folder named last.";
+            if (!MuxConsole.ConfirmExact(question, [.. plan.Describe(), ExactText.Visible(plan.Aside)]))
+            {
+                MuxConsole.WriteMuted("Undo cancelled.");
+                return;
+            }
+            failed = OnboardSnapshot.Undo(plan, TakeAway);
         }
-        int restored;
-        List<string> left;
-        try { (restored, left) = OnboardSnapshot.Undo(latest, TakeAway); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // A locked or unreadable file must not take Mux down; files restored before it stay restored.
-            MuxConsole.WriteError($"Could not restore from {latest}: {ex.Message}. Close whatever holds the file and run /onboard undo again.");
+            // Nothing has changed yet: the copies of the present files come first.
+            MuxConsole.WriteError($"Nothing was changed: {ex.Message}. Close whatever holds the file and run /onboard undo again.");
             return;
         }
 
         var servers = JsonSerializer.Serialize(App.Config.McpServers);
-        App.Config = LoadConfig(App.ConfigPath);
-        App.SwarmConfig = LoadSwarm();
-        MuxSwarm.State.HookWorker.Replace(App.SwarmConfig?.Hooks ?? []);
+        try
+        {
+            App.Config = LoadConfig(App.ConfigPath);
+            App.SwarmConfig = LoadSwarm();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { MuxConsole.WriteError($"The settings could not be loaded: {ex.Message}"); }
+        if (MuxSwarm.State.HookWorker.Follow(App.SwarmConfig?.Hooks ?? [], MuxSwarm.State.HookWorker.Question) is { } hooks) MuxConsole.WriteInfo(hooks);
         ReloadSkills();
         App.LoadExtensions(announce: false);
         if (JsonSerializer.Serialize(App.Config.McpServers) != servers) await ReloadMcpServersAsync(App.InitMcpServersAsync, App.ConfigPath);
-        ServeMode.EmitTransient(new { type = "onboard", state = "undone", id = Path.GetFileName(latest), made });
+        if (failed.Count == 0) ServeMode.EmitTransient(new { type = "onboard", state = "undone", id = Path.GetFileName(latest) });
         Extensions.ExtensionHub.Emit(new { type = "ui_apps_changed" });
 
-        foreach (var l in left) MuxConsole.WriteWarning("Not taken away: " + l);
-        MuxConsole.WriteSuccess($"Restored {restored} file(s)" + (made.Count == 0 ? "." : $" and took away {made.Count - left.Count} of {made.Count} thing(s) made then.") + " It is in effect now.");
+        foreach (var s in plan.Stays) MuxConsole.WriteWarning("Stays: " + s);
+        foreach (var f in failed) MuxConsole.WriteWarning("Not taken back: " + f);
+        if (failed.Count > 0) MuxConsole.WriteWarning($"Run /onboard undo again for the rest. Copies of the files from before are in {latest}.");
+        else MuxConsole.WriteSuccess($"The last setup is taken back: {plan.Files.Count + plan.Back.Count} file(s) restored, {plan.Take.Count} thing(s) taken away. It is in effect now. Copies: {plan.Aside}");
     }
 
     // Off the disk's place, not deleted. An extension is stopped first; one in the apps folder goes to its trash.
@@ -2364,7 +2374,9 @@ public static class CliCmdUtils
             return null;
         }
         bool process = (parts & Extensions.ExtensionScaffold.ProcessParts) != 0;
-        if (process && MuxConsole.Confirm($"[approve] Trust '{name}' so its process starts? It runs with your user permissions.", true))
+        var program = Extensions.ExtensionHub.ReadManifest(dir, out _)?.Process;
+        if (process && MuxConsole.ConfirmExact($"[approve] Trust '{name}' so its process starts? It runs with your user permissions.",
+                program is null ? [] : [ExactText.Program(program.Command, program.Args)], true))
             Extensions.ExtensionCatalog.SetTrusted(cfg, name, true);
         SaveExtensionsConfig();
         App.LoadExtensions(announce: false, quiet: true);

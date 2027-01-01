@@ -31,6 +31,10 @@ const Reasoning = register('message.reasoning', function StockReasoning({ it }: 
     <div class="fold" data-open=${open}><div inert=${!open}><div class="think">${open ? html`<${Markdown} text=${text}/>` : null}</div></div></div></div>`;
 });
 
+/** A question; what it allows (a program, files) as plain text, letter by letter, never as Markdown. Long ones fold, and say so. */
+const Question = ({ ev, chips }: { ev: any; chips?: boolean }) => !Array.isArray(ev.exact) ? html`<${Markdown} text=${ev.prompt || ''} chips=${chips}/>`
+  : html`<div class="exact"><p>${ev.question}</p>${ev.exact.map((t: any, i: number) => html`<${Clamp} key=${i} lines=${14} fold=${true} more=${`Show all of it (${String(t).length} characters)`}><pre>${String(t)}</pre><//>`)}</div>`;
+
 const Ask = register('prompt.card', function StockAsk({ it, session }: { it: Item; session: Session }) {
   const { type, prompt, choices = [], bailout, secret, delimiter } = it.ev, a = it.answer.value, sent = it.sent.value;
   const el = useRef<any>(null), [text, setText] = useState(''), [picked, setPicked] = useState<number[]>([]);
@@ -54,7 +58,7 @@ const Ask = register('prompt.card', function StockAsk({ it, session }: { it: Ite
   if (a != null) {
     const label = a === '(closed)' ? 'Closed without an answer' : a === 'cancel' ? 'Cancelled' : type === 'confirm_request' ? (({ y: 'Yes', n: 'No' } as any)[a] || a)
       : secret ? '(hidden)' : opts.length ? a.split(',').map((n: string) => (/^\d+$/.test(n) ? opts[+n - 1] || n : n.replace(/^=/, ''))).join(', ') : a.replace(/^=/, '');
-    return html`<div class="ask done"><${Markdown} text=${prompt || ''} chips=${opt('fileChips', true)}/><p class="answer"><${Icon} name=${a === '(closed)' || a === 'cancel' ? 'x' : 'check'} size=${14}/> ${label}</p></div>`;
+    return html`<div class="ask done"><${Question} ev=${it.ev} chips=${opt('fileChips', true)}/><p class="answer"><${Icon} name=${a === '(closed)' || a === 'cancel' ? 'x' : 'check'} size=${14}/> ${label}</p></div>`;
   }
   const key = (e: any) => {
     if (e.target.matches('input,textarea') || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
@@ -64,7 +68,7 @@ const Ask = register('prompt.card', function StockAsk({ it, session }: { it: Ite
     else if (e.key === 'Escape' && bailout) { e.preventDefault(); e.stopPropagation(); reply('cancel'); }
   };
   const free = type === 'input_request' || (bailout && type !== 'confirm_request');
-  return html`<div class="ask" ref=${el} tabindex="-1" role="group" aria-label="The agent has a question" data-mux="ask" onKeyDown=${key}><${Markdown} text=${prompt || 'The agent needs an answer.'}/>
+  return html`<div class="ask" ref=${el} tabindex="-1" role="group" aria-label="The agent has a question" data-mux="ask" onKeyDown=${key}><${Question} ev=${prompt ? it.ev : { prompt: 'The agent needs an answer.' }}/>
     ${opts.length > 0 && html`<div class="opts">${opts.map((o, i) => html`<button type="button" key=${i} class="opt" aria-pressed=${multi ? picked.includes(i + 1) : undefined} disabled=${sent} onClick=${() => choose(i)}>${i < 9 && html`<kbd>${i + 1}</kbd>`}<span>${o}</span></button>`)}</div>`}
     <div class="row wrap">${multi && html`<button type="button" class="btn main" disabled=${sent} onClick=${submitMulti}>Send ${picked.length} selected</button>`}
       ${free && html`<form class="row grow" onSubmit=${(e: any) => { e.preventDefault(); custom(); }}>

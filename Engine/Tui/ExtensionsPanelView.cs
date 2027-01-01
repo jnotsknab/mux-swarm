@@ -116,7 +116,7 @@ internal sealed class ExtensionsPanelView
         if (sel.FromApps) { Message = $"'{sel.Name}' may run its code while it is open. Space {(sel.Closed ? "opens" : "closes")} it."; return Action.None; }
         if (sel.Trusted || _trustArmed == sel.Name) { _trustArmed = null; return Action.Trust; }
         _trustArmed = sel.Name;   // arming names the extension, so a click or search that moves the selection can't trust another
-        Message = $"Trusting '{sel.Name}' lets its process run with your user permissions. Press t again to trust it.";
+        Message = $"Trusting '{sel.Name}' lets its program (\"runs:\" in the details) run with your user permissions. Press t again to trust it.";
         return Action.None;
     }
 
@@ -211,6 +211,7 @@ internal sealed class ExtensionsPanelView
         foreach (var c in it.Contributes) rows.Add($"[{TuiComponents.Text}]{Esc(c)}[/]");
         if (it.HasProcess)
             rows.Add($"[{TuiComponents.Text}]process: {Esc(it.Process)}[/]" + (it.Trusted || it.FromApps ? "" : $"[{TuiComponents.Muted}] (t trusts it)[/]"));
+        if (it.Program is { } program) rows.AddRange($"runs: {program}".Split('\n').Select(l => $"[{TuiComponents.Text}]{Esc(l)}[/]"));
         if (it.Conflicts.Count > 0)
         {
             rows.Add("");

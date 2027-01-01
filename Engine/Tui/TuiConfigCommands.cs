@@ -1222,6 +1222,7 @@ internal static partial class TuiConfigCommands
             };
             swarm.Hooks.Add(hook);
             SaveSwarm(swarm);
+            MuxSwarm.State.HookTrust.Accept(hook);
             if (draft is { } d && spawnScriptHelper is not null)
             {
                 try { spawnScriptHelper(d.Path, HookBrief(d.Path, d.Purpose, hook)); }

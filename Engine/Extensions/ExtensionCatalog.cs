@@ -18,6 +18,9 @@ internal static class ExtensionCatalog
         /// <summary>The heading it is listed under.</summary>
         internal string Group { get; init; } = Installed;
 
+        /// <summary>The program it starts, exactly as it runs.</summary>
+        internal string? Program { get; init; }
+
         /// <summary>It lives in the apps folder: opening it is what lets it run, closing it ends that.</summary>
         internal bool FromApps { get; init; }
 
@@ -41,7 +44,7 @@ internal static class ExtensionCatalog
         foreach (var row in ExtensionHub.List().Where(r => r.Kind == "app" && all.All(i => i.Name != r.Name)))
             all.Add(new Item(row.Name, row.Version, row.Description, row.Dir, false, row.Process, false, "", [], [], row.Errors, [])
             {
-                FromApps = true, Closed = true, Group = shipped.Any(s => s.Name == row.Name) ? Included : Installed, Update = shipped.Any(s => s.Name == row.Name && s.Update),
+                Program = row.Program, FromApps = true, Closed = true, Group = shipped.Any(s => s.Name == row.Name) ? Included : Installed, Update = shipped.Any(s => s.Name == row.Name && s.Update),
             });
         foreach (var s in shipped.Where(s => all.All(i => i.Name != s.Name)))
             all.Add(new Item(s.Name, null, s.Description + (s.Needs is null ? "" : $" Needs {s.Needs}."), "", false, false, false, "", [], [], [], []) { FromApps = true, Closed = true, Group = Included });
@@ -72,7 +75,7 @@ internal static class ExtensionCatalog
                 contributes.Insert(0, "agents: " + string.Join(", ", scope.Order(StringComparer.OrdinalIgnoreCase)));
             items.Add(new Item(ext.Name, ext.Version, ext.Description, ext.Dir, true, ext.Process is not null, trust, state,
                 contributes, loaded.Conflicts.Where(c => c.Winner == ext.Name || c.Loser == ext.Name).ToList(),
-                Strip(all, ext.Name), proc?.StderrTail.TakeLast(5).ToList() ?? []));
+                Strip(all, ext.Name), proc?.StderrTail.TakeLast(5).ToList() ?? []) { Program = ext.Process is { } p ? ExactText.Program(p.Command, p.Args) : null });
         }
         foreach (var ext in loaded.Disabled)
             items.Add(new Item(ext.Name, ext.Version, ext.Description, ext.Dir, false, false, trusted.Contains(ext.Name), "",

@@ -711,9 +711,11 @@ setup they confirm**, instead of only writing notes. `/setup` offers it at the e
 - **Backup first:** before the session starts, Mux copies Config.json, Swarm.json, BRAIN.md and MEMORY.md to `Configs/.onboard-backup-<utc timestamp>/` and notes what is in the folders for skills, agent
   prompts, hooks (`Hooks/` and `<sandbox>/hooks/`) and extensions (`Extensions/`, `<sandbox>/apps/`), with a copy of their files up to 1 MB each and 64 MB in all. If the backup fails, onboarding does not start. A
   session that changed nothing leaves no backup.
-- **The way back:** `/onboard undo` names what was made and asks. It restores changed files, takes away what the session made, and is in effect at once (settings, hooks, skills, extensions, tool servers; an open
-  web page also returns to the look from before, unless you chose another one since). Nothing is deleted: extensions go to `apps/.trash`, the rest stays in `Configs/.onboard-undone-<timestamp>/taken`. Later changes to
-  the four files go too. What you made after the session stays. Running it again goes one session further back. What a hook or program wrote, and packages it installed, are not part of it.
+- **The way back:** `/onboard undo` takes back only what it can prove the setup made or changed. It names every file and setting first and asks. What was changed since the end of the
+  setup, or replaced by another one of the same name, stays and is named with the reason. In Config.json and Swarm.json single settings go back; one that you changed since keeps your value, and sign-in, the address, the sandbox, the
+  list of trusted extensions and similar settings are never made less safe. BRAIN.md and MEMORY.md go back as a whole. The present files are copied first, to `Configs/.onboard-undone-<timestamp>/before-undo-<n>/`; if that fails nothing
+  is changed. Extensions go to `apps/.trash`, nothing is deleted. If Mux ended before the setup was finished, only the four files go back and nothing is taken away. An open web page also returns to the look from before, unless you
+  chose another one since. Running it again goes one session further back. What a hook or program wrote, packages it installed and files over 1 MB are not part of it.
 - **`/onboard <wish>`** skips the questions about you and builds what you ask for: an extension, a look, a hook, a skill, a tool server, an agent, a schedule, a bridge. What runs a program or changes settings is shown in
   full and needs your yes. `/onboard profile` is the whole session from the web page.
 - **In the web page** `/onboard` opens **Get started**, an included extension (`/extensions open onboarding`, palette, Extensions panel): "Make it yours", a tour, and what is new. It always works in the main conversation, also
@@ -2991,7 +2993,8 @@ script, starts a normal `/agent` session (your model and settings) whose first m
 - Hook stdout/stderr are captured, not inherited (stdout is the protocol under `--stdio`/`--acp`, and would draw over the TUI). Each line is surfaced as a muted/debug line `[Hook:<id>] ...` (`[Hook:<id>:stderr] ...`).
 - A crashed persistent hook is restarted on its next event; repeated crashes back off 1s, 2s, 4s ... up to 60s (events for it are skipped meanwhile). Staying up 60s resets the backoff.
 - **New hooks start without a restart.** After `/refresh` or an agent's `mux_refresh`, Mux shows each new or changed hook with its full command and asks before it runs. Where nobody can answer (sub-agents,
-  daemon runs, `--stdio`, ACP) it waits for the next start. Removed hooks end at once.
+  daemon runs, `--stdio`, ACP) it waits until you are asked. Removed hooks end at once. A hook you did not say yes to never runs,
+  also not after a restart; Mux remembers the accepted ones (as hashes in `Extensions/hooks.state.json`). Hooks that were there before this version count as accepted.
 - Payload: `tool_call` carries `args` (call arguments as JSON), `tool_result` carries `tool` and the result text in `summary`, and every event carries `goalId` when the run has one (`--goal-id`, or the id a continuous run generates).
 
 On an interactive start with hooks configured, Mux warns and asks "Proceed with hooks enabled?" (no = hooks muted for

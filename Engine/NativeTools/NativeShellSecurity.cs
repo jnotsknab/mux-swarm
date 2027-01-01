@@ -20,13 +20,13 @@ internal static class NativeShellSecurity
         switch (Mode)
         {
             case "prompt":
-                return NativeToolSecurity.Elevate($"{label}: {Trim(command)}")
+                return NativeToolSecurity.Elevate(label, command)
                     ? null
                     : NativeToolSecurity.DenyMessage($"{label}: {Trim(command)}");
 
             case "allowlist":
                 if (IsAllowlisted(command)) return null;
-                return NativeToolSecurity.Elevate($"{label} (not allowlisted): {Trim(command)}")
+                return NativeToolSecurity.Elevate($"{label} (not allowlisted)", command)
                     ? null
                     : NativeToolSecurity.DenyMessage($"{label}: {Trim(command)}");
 

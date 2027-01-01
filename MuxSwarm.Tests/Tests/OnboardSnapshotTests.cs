@@ -25,8 +25,10 @@ public sealed class OnboardSnapshotTests : IDisposable
         try { Directory.Delete(_root, recursive: true); } catch { /* best effort */ }
     }
 
+    private static List<string> Undo(string backup) => OnboardSnapshot.Undo(OnboardSnapshot.Look(backup), MoveAway);
+
     [Fact]
-    public void TakeThenRestore_PutsEditedFilesBack()
+    public void TakeThenUndo_PutsEditedFilesBack()
     {
         File.WriteAllText(Cfg, "{\"a\":1}");
         File.WriteAllText(Swarm, "{\"s\":1}");
@@ -42,8 +44,7 @@ public sealed class OnboardSnapshotTests : IDisposable
         File.WriteAllText(Path.Combine(Ctx, "BRAIN.md"), "brain v2");
         File.WriteAllText(Path.Combine(Ctx, "MEMORY.md"), "new");
 
-        var restored = OnboardSnapshot.Restore(OnboardSnapshot.Latest(BackupRoot)!);
-        Assert.Equal(3, restored.Count);
+        Assert.Empty(Undo(OnboardSnapshot.Latest(BackupRoot)!));
         Assert.Equal("{\"a\":1}", File.ReadAllText(Cfg));
         Assert.Equal("{\"s\":1}", File.ReadAllText(Swarm));
         Assert.Equal("brain v1", File.ReadAllText(Path.Combine(Ctx, "BRAIN.md")));
@@ -53,14 +54,14 @@ public sealed class OnboardSnapshotTests : IDisposable
     [Fact]
     public void Latest_PicksTheNewestBackup()
     {
-        File.WriteAllText(Cfg, "old");
+        File.WriteAllText(Cfg, "{\"n\":0}");
         OnboardSnapshot.Take(OnboardSnapshot.Files(Cfg, Swarm, Ctx), BackupRoot, new DateTime(2026, 10, 27, 0, 0, 0, DateTimeKind.Utc));
-        File.WriteAllText(Cfg, "newer");
+        File.WriteAllText(Cfg, "{\"n\":1}");
         var second = OnboardSnapshot.Take(OnboardSnapshot.Files(Cfg, Swarm, Ctx), BackupRoot, new DateTime(2026, 10, 28, 0, 0, 0, DateTimeKind.Utc));
         Assert.Equal(second, OnboardSnapshot.Latest(BackupRoot));
-        File.WriteAllText(Cfg, "edited");
-        OnboardSnapshot.Restore(second!);
-        Assert.Equal("newer", File.ReadAllText(Cfg));
+        File.WriteAllText(Cfg, "{\"n\":2}");
+        Assert.Empty(Undo(second!));
+        Assert.Equal("{\"n\":1}", File.ReadAllText(Cfg));
     }
 
     [Fact]
@@ -133,12 +134,12 @@ public sealed class OnboardSnapshotTests : IDisposable
     public void Undo_TakesAwayWhatTheSessionMade_AndOnlyThat()
     {
         string skills = Path.Combine(_root, "Skills"), apps = Path.Combine(_root, "apps");
-        Write(Cfg, "before");
+        Write(Cfg, "{\"v\":\"before\"}");
         Write(Path.Combine(skills, "mine", "SKILL.md"), "my skill");
         Write(Path.Combine(apps, "board", "web", "view.js"), "v1");
         var backup = OnboardSnapshot.Take(OnboardSnapshot.Files(Cfg, Swarm, Ctx), BackupRoot, DateTime.UtcNow, [skills, apps])!;
 
-        Write(Cfg, "after");
+        Write(Cfg, "{\"v\":\"after\"}");
         Write(Path.Combine(Ctx, "MEMORY.md"), "new memory");
         Write(Path.Combine(skills, "mine", "SKILL.md"), "changed");
         Write(Path.Combine(skills, "weekly", "SKILL.md"), "made");
@@ -148,19 +149,160 @@ public sealed class OnboardSnapshotTests : IDisposable
         OnboardSnapshot.Close(backup);
         Write(Path.Combine(skills, "later", "SKILL.md"), "made by the user afterwards");
 
-        Assert.Equal(new[] { "MEMORY.md", "clock", "weekly" }, OnboardSnapshot.WorkOf(backup).Made.Select(Path.GetFileName).Order(StringComparer.Ordinal));
-        var (restored, left) = OnboardSnapshot.Undo(backup, MoveAway);
+        var plan = OnboardSnapshot.Look(backup);
+        Assert.Equal(new[] { "MEMORY.md", "clock", "weekly" }, plan.Take.Select(t => Path.GetFileName(t.Path)).Order(StringComparer.Ordinal));
+        // The question names everything, and where the copies are.
+        var said = string.Join("\n", plan.Describe());
+        foreach (var name in new[] { "Config.json: v", "MEMORY.md", "clock", "weekly", "view.js", Path.Combine("mine", "SKILL.md") }) Assert.Contains(name, said);
+        Assert.DoesNotContain("later", said);
 
-        Assert.Empty(left);
-        Assert.Equal(3, restored);
-        Assert.Equal(("before", "my skill", "v1"), (File.ReadAllText(Cfg), File.ReadAllText(Path.Combine(skills, "mine", "SKILL.md")), File.ReadAllText(Path.Combine(apps, "board", "web", "view.js"))));
+        Assert.Empty(OnboardSnapshot.Undo(plan, MoveAway));
+        Assert.Equal(("{\"v\":\"before\"}", "my skill", "v1"), (File.ReadAllText(Cfg), File.ReadAllText(Path.Combine(skills, "mine", "SKILL.md")), File.ReadAllText(Path.Combine(apps, "board", "web", "view.js"))));
         Assert.False(Path.Exists(Path.Combine(skills, "weekly")) || Path.Exists(Path.Combine(apps, "clock")) || File.Exists(Path.Combine(Ctx, "MEMORY.md")));
         Assert.True(File.Exists(Path.Combine(skills, "later", "SKILL.md")) && File.Exists(Path.Combine(apps, "board", "state.json")));
         // Nothing is lost, and the next undo goes one session further back.
-        var aside = Assert.Single(Directory.GetDirectories(BackupRoot, ".onboard-undone-*"));
-        Assert.Equal("after", File.ReadAllText(Path.Combine(aside, "taken", "0-Config.json")));
-        Assert.Contains(Directory.GetFiles(Path.Combine(aside, "taken"), "*", SearchOption.AllDirectories), f => File.ReadAllText(f) == "made");
+        Assert.Equal(plan.Aside, Assert.Single(Directory.GetDirectories(BackupRoot, ".onboard-undone-*")));
+        var kept = Directory.GetFiles(plan.Aside, "*", SearchOption.AllDirectories).Select(File.ReadAllText).ToList();
+        foreach (var text in new[] { "{\"v\":\"after\"}", "made", "v2", "changed" }) Assert.Contains(text, kept);
         Assert.Null(OnboardSnapshot.Latest(BackupRoot));
+    }
+
+    /// <summary>A session that made and changed things, closed or not.</summary>
+    private (string Backup, string Skills, string Apps) Session(bool close = true)
+    {
+        string skills = Path.Combine(_root, "Skills"), apps = Path.Combine(_root, "apps");
+        Write(Cfg, "{\"v\":1}");
+        Write(Swarm, "{\"s\":1}");
+        Write(Path.Combine(skills, "mine", "SKILL.md"), "my skill");
+        var backup = OnboardSnapshot.Take(OnboardSnapshot.Files(Cfg, Swarm, Ctx), BackupRoot, DateTime.UtcNow, [skills, apps])!;
+        Write(Cfg, "{\"v\":2}");
+        Write(Swarm, "{\"s\":2}");
+        Write(Path.Combine(skills, "mine", "SKILL.md"), "by the setup");
+        Write(Path.Combine(apps, "clock", "extension.json"), "{}");
+        Write(Path.Combine(apps, "clock", "web", "view.js"), "clock");
+        if (close) OnboardSnapshot.Close(backup);
+        return (backup, skills, apps);
+    }
+
+    [Fact]
+    public void Undo_LeavesWhatTheUserChangedOrReplacedSince()
+    {
+        var (backup, skills, apps) = Session();
+        Directory.Delete(Path.Combine(apps, "clock"), true);
+        Write(Path.Combine(apps, "clock", "extension.json"), "{\"mine\":true}");        // his own, of the same name
+        Write(Path.Combine(skills, "mine", "SKILL.md"), "edited by the user afterwards");
+
+        var plan = OnboardSnapshot.Look(backup);
+        Assert.Empty(plan.Take);
+        Assert.Empty(plan.Back);
+        Assert.Equal(2, plan.Stays.Count(s => s.Contains("changed since then")));
+        Assert.Empty(OnboardSnapshot.Undo(plan, MoveAway));
+        Assert.Equal("{\"mine\":true}", File.ReadAllText(Path.Combine(apps, "clock", "extension.json")));
+        Assert.Equal("edited by the user afterwards", File.ReadAllText(Path.Combine(skills, "mine", "SKILL.md")));
+        Assert.Equal("{\"v\":1}", File.ReadAllText(Cfg));
+    }
+
+    [Fact]
+    public void ASessionThatNeverEnded_GivesTheSavedFilesBack_AndTakesNothingAway()
+    {
+        var (backup, skills, apps) = Session(close: false);
+        Write(Path.Combine(apps, "own", "extension.json"), "by the user");
+
+        var plan = OnboardSnapshot.Look(backup);
+        Assert.False(plan.Recorded);
+        Assert.Empty(plan.Take);
+        Assert.Empty(plan.Back);
+        Assert.Contains(plan.Stays, s => s.Contains("own") && s.Contains("not recorded"));
+        Assert.Empty(OnboardSnapshot.Undo(plan, MoveAway));
+        Assert.Equal(("{\"v\":1}", "{\"s\":1}"), (File.ReadAllText(Cfg), File.ReadAllText(Swarm)));
+        Assert.True(File.Exists(Path.Combine(apps, "own", "extension.json")) && File.Exists(Path.Combine(apps, "clock", "extension.json")));
+        Assert.Equal("by the setup", File.ReadAllText(Path.Combine(skills, "mine", "SKILL.md")));
+    }
+
+    [Fact]
+    public void AnUndoThatFailsHalfWay_CanBeTriedAgain_AndKeepsTheLaterText()
+    {
+        var (backup, _, _) = Session();
+        string brain = Path.Combine(Ctx, "BRAIN.md");
+        Write(Cfg, "{\"v\":2,\"later\":\"LATER CHANGE\"}");
+
+        static void Locked(string path, byte[] data)
+        {
+            if (Path.GetFileName(path) == "Swarm.json") throw new UnauthorizedAccessException("in use");
+            File.WriteAllBytes(path, data);
+        }
+        for (int i = 0; i < 2; i++) Assert.Contains("Swarm.json", Assert.Single(OnboardSnapshot.Undo(OnboardSnapshot.Look(backup), MoveAway, Locked)));
+        Assert.Equal(backup, OnboardSnapshot.Latest(BackupRoot));
+        Assert.Contains("LATER CHANGE", File.ReadAllText(Cfg));                                    // his key stays in place too
+        Assert.Empty(Undo(backup));
+        Assert.Equal("{\"s\":1}", File.ReadAllText(Swarm));
+        var aside = Assert.Single(Directory.GetDirectories(BackupRoot, ".onboard-undone-*"));
+        Assert.Equal("{\"v\":2,\"later\":\"LATER CHANGE\"}", File.ReadAllText(Path.Combine(aside, "before-undo-1", "0-Config.json")));
+        Assert.Equal(3, Directory.GetDirectories(aside, "before-undo-*").Length);                 // each try its own folder
+        Assert.False(File.Exists(brain));
+    }
+
+    [Fact]
+    public void WhenTheCopyCannotBeMade_NothingIsReplaced()
+    {
+        var (backup, _, apps) = Session();
+        var plan = OnboardSnapshot.Look(backup);
+        // The place of the copies is taken by a file.
+        using (new FileStream(Swarm, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            if (PlatformContext.IsWindows) Assert.ThrowsAny<IOException>(() => OnboardSnapshot.Undo(plan, MoveAway)); else return;   // only there a lock keeps others out
+        Assert.Equal("{\"v\":2}", File.ReadAllText(Cfg));
+        Assert.True(Directory.Exists(Path.Combine(apps, "clock")));
+    }
+
+    private static string TakeBack(string start, string end, string now, out ConfigMerge.Result result)
+    {
+        static System.Text.Json.Nodes.JsonObject Of(string s) => ConfigMerge.Parse(System.Text.Encoding.UTF8.GetBytes(s))!;
+        result = ConfigMerge.TakeBack(Of(start), Of(end), Of(now))!;
+        return result.Node.ToJsonString();
+    }
+
+    [Fact]
+    public void Settings_GoBackOneByOne_AndAKeyChangedSinceKeepsItsValue()
+    {
+        var back = TakeBack("""{"model":"a","mcpServers":{"Files":{"command":"f"}},"hooks":[{"id":"old","command":"o"}]}""",
+            """{"model":"b","theme":"x","mcpServers":{"Files":{"command":"f"},"Cal":{"command":"c"}},"hooks":[{"id":"old","command":"o"},{"id":"bell","command":"b"}]}""",
+            """{"model":"mine","theme":"x","mcpServers":{"Files":{"command":"f"},"Cal":{"command":"c"},"Own":{"command":"u"}},"hooks":[{"id":"old","command":"o"},{"id":"bell","command":"b"},{"id":"own","command":"w"}]}""", out var r);
+        Assert.Equal("""{"model":"mine","mcpServers":{"Files":{"command":"f"},"Own":{"command":"u"}},"hooks":[{"id":"old","command":"o"},{"id":"own","command":"w"}]}""", back);
+        Assert.Equal(["theme", "mcpServers.Cal", "hooks.bell"], r.Back);
+        Assert.Equal(["model"], r.Changed);
+    }
+
+    [Theory]
+    // before the setup, after it, now: what is safer now stays, whoever changed it
+    [InlineData("""{"serve":{"auth":{"enabled":false}}}""", """{"serve":{"auth":{"enabled":true,"token":"t"}}}""", "serve.auth")]
+    [InlineData("""{"serve":{"editable":true}}""", """{"serve":{"editable":false}}""", "serve.editable")]
+    [InlineData("""{"serve":{"configExposed":true}}""", """{"serve":{}}""", "serve.configExposed")]
+    [InlineData("""{"serveAddress":"0.0.0.0"}""", """{"serveAddress":"127.0.0.1"}""", "serveAddress")]
+    [InlineData("""{"daemon":{"enabled":true}}""", """{"daemon":{"enabled":false}}""", "daemon.enabled")]
+    [InlineData("""{"sandbox":{"backend":"host"}}""", """{"sandbox":{"backend":"docker"}}""", "sandbox")]
+    [InlineData("""{"filesystem":{"securityMode":"none"}}""", """{"filesystem":{"securityMode":"secure"}}""", "filesystem.securityMode")]
+    [InlineData("""{"shell":{"securityMode":"off"}}""", """{"shell":{"securityMode":"prompt"}}""", "shell.securityMode")]
+    [InlineData("""{"extensions":{"trusted":["a","b"]}}""", """{"extensions":{"trusted":["a"]}}""", "extensions.trusted")]
+    public void Undo_NeverLowersProtection(string before, string now, string key)
+    {
+        Assert.Equal(now, TakeBack(before, now, now, out var r));
+        Assert.Equal([key], r.Safer);
+        Assert.Empty(r.Back);
+        // The other way round the setup made it less safe, so it goes back.
+        Assert.Equal(before is """{"serve":{"configExposed":true}}""" ? """{"serve":{}}""" : now, TakeBack(now, before, before, out r));
+        Assert.Empty(r.Safer);
+    }
+
+    [Fact]
+    public void SignInTurnedOnAfterTheSetup_Stays()
+    {
+        Write(Cfg, """{"serve":{"auth":{"enabled":false,"token":""}},"theme":"a"}""");
+        var backup = OnboardSnapshot.Take(OnboardSnapshot.Files(Cfg, Swarm, Ctx), BackupRoot, DateTime.UtcNow)!;
+        Write(Cfg, """{"serve":{"auth":{"enabled":false,"token":""}},"theme":"b"}""");
+        OnboardSnapshot.Close(backup);
+        Write(Cfg, """{"serve":{"auth":{"enabled":true,"token":"secret"}},"theme":"b"}""");
+        Assert.Empty(Undo(backup));
+        Assert.Equal("""{"serve":{"auth":{"enabled":true,"token":"secret"}},"theme":"a"}""", System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Cfg))!.ToJsonString());
     }
 
     [Fact]
@@ -182,13 +324,13 @@ public sealed class OnboardSnapshotTests : IDisposable
     [Fact]
     public void ABackupOfAnOlderVersion_IsStillRestored_AndTakesNothingAway()
     {
-        Write(Cfg, "old");
+        Write(Cfg, "{\"a\":\"old\"}");
         var backup = OnboardSnapshot.Take(OnboardSnapshot.Files(Cfg, Swarm, Ctx), BackupRoot, DateTime.UtcNow)!;
         File.Delete(Path.Combine(backup, "folders.json"));
-        Write(Cfg, "new");
+        Write(Cfg, "{\"a\":\"new\"}");
         Write(Path.Combine(Ctx, "MEMORY.md"), "x");
-        Assert.Equal(1, OnboardSnapshot.Undo(backup, (_, _) => throw new InvalidOperationException()).Restored);
-        Assert.Equal("old", File.ReadAllText(Cfg));
+        Assert.Empty(OnboardSnapshot.Undo(OnboardSnapshot.Look(backup), (_, _) => throw new InvalidOperationException()));
+        Assert.Equal("{\"a\":\"old\"}", File.ReadAllText(Cfg));
         Assert.True(File.Exists(Path.Combine(Ctx, "MEMORY.md")));
     }
 

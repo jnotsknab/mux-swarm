@@ -1911,7 +1911,15 @@ public static partial class MuxConsole
         return _sec;
     }
 
-    public static bool Confirm(string message, bool defaultValue = true)
+    public static bool Confirm(string message, bool defaultValue = true) => Confirm(message, null, defaultValue);
+
+    /// <summary>
+    /// A question about a program or files, with each of <paramref name="texts"/> (see <see cref="ExactText"/>) shown letter by letter:
+    /// never drawn as Markdown or markup, never cut. Clients get them as <c>exact</c>, the question alone as <c>question</c>.
+    /// </summary>
+    internal static bool ConfirmExact(string question, IReadOnlyList<string> texts, bool defaultValue = false) => Confirm(question, texts, defaultValue);
+
+    private static bool Confirm(string message, IReadOnlyList<string>? exact, bool defaultValue)
     {
         lock (ConsoleLock)
         {
@@ -1920,7 +1928,7 @@ public static partial class MuxConsole
 
         // Frame engine: in-frame modal, no alt-screen flip (see Prompt). Esc = the default.
         if (TuiPromptModal(PromptModalView.Kind.Select, message,
-                new[] { "Yes", "No" }, initialSel: defaultValue ? 0 : 1) is { } pmC)
+                new[] { "Yes", "No" }, initialSel: defaultValue ? 0 : 1, exact: exact) is { } pmC)
             return pmC.Cancelled ? defaultValue : pmC.Index == 0;
 
         // Clear the docked TUI footer band before a blocking interactive prompt; otherwise the
@@ -1931,12 +1939,18 @@ public static partial class MuxConsole
 
         if (StdioMode)
         {
-            EmitJson("confirm_request", D(("prompt", message), ("default", defaultValue)));
+            if (exact is null) EmitJson("confirm_request", D(("prompt", message), ("default", defaultValue)));
+            else
+            {
+                var question = message.StartsWith('[') ? message[(message.IndexOf(']') + 1)..].TrimStart() : message;   // the marker is for the voice
+                EmitJson("confirm_request", D(("prompt", question + "\n" + ExactText.Fenced(exact)), ("question", question), ("exact", exact), ("default", defaultValue)));
+            }
             var input = InputOverride.ReadLine()?.Trim() ?? string.Empty;
             return YesNoOrText(input, defaultValue) is { Custom: false, Value: "yes" };
         }
 
         using var _stdinOwn = EscapeKeyListener.SuspendInput();  // exclusive stdin: Esc listener must not steal prompt keys
+        foreach (var text in exact ?? []) AnsiConsole.WriteLine("    " + text.Replace("\n", "\n    "));
         var _c = AnsiConsole.Confirm($"  [{C.Prompt}]{Md(message)}[/]", defaultValue);
         ErasePromptResidue(_resTop);
         TuiResume();

@@ -22,6 +22,7 @@ internal sealed class PromptModalView
 
     private Kind _kind;
     private string _question = "";
+    private IReadOnlyList<string> _exact = [];   // shown letter by letter below the question
     private List<string> _choices = new();
     private int _sel;
     private readonly HashSet<int> _checked = new();
@@ -38,10 +39,11 @@ internal sealed class PromptModalView
     public string InputText => _input.ToString();
     public IReadOnlyCollection<int> CheckedIndices => _checked;
 
-    public void Open(Kind kind, string question, IReadOnlyList<string>? choices, string? defaultValue, bool secret, int initialSel = 0)
+    public void Open(Kind kind, string question, IReadOnlyList<string>? choices, string? defaultValue, bool secret, int initialSel = 0, IReadOnlyList<string>? exact = null)
     {
         _kind = kind;
         _question = question ?? "";
+        _exact = exact ?? [];
         _choices = choices is null ? new List<string>() : new List<string>(choices);
         _sel = Math.Clamp(initialSel, 0, Math.Max(0, _choices.Count - 1));
         _checked.Clear();
@@ -114,6 +116,8 @@ internal sealed class PromptModalView
         var body = new List<string>();
         foreach (var raw in _question.Replace("\r\n", "\n").Split('\n'))
             body.AddRange(TuiMarkup.WrapMarkup(TuiMarkdown.ToMarkup(raw), Math.Max(12, w - 4)));
+        foreach (var line in _exact.SelectMany(t => t.Split('\n').Prepend("")))
+            body.AddRange(line.Length == 0 ? [""] : TuiMarkup.HardBreak(line, Math.Max(12, w - 4)).Select(Esc));
         while (body.Count > 0 && string.IsNullOrWhiteSpace(TuiMarkup.Plain(body[^1]))) body.RemoveAt(body.Count - 1);
 
         int visN = Math.Min(body.Count, bodyMax);

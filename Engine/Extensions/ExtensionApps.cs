@@ -97,6 +97,9 @@ internal static partial class ExtensionHub
     /// <summary>The user opened this app at some time.</summary>
     internal static bool WasOpened(string name) => ReadState() is var s && (s.Opened.Contains(name) || s.Approved.Contains(name));
 
+    /// <summary>The user kept this app: it was moved to the extensions.</summary>
+    internal static bool WasKept(string name) => ReadState().Kept.Contains(name);
+
     internal static bool IsOpened(string name) => ReadState().Opened.Contains(name);
 
     /// <summary>True when a sandbox or a gating extension is configured: each new app then needs the user's yes.</summary>

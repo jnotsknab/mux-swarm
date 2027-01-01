@@ -1491,12 +1491,12 @@ internal sealed partial class TuiDriver
     /// </summary>
     public PromptModalResult? RunPromptModal(
         PromptModalView.Kind kind, string question, IReadOnlyList<string>? choices,
-        string? defaultValue = null, bool secret = false, int initialSel = 0, bool ownerReentry = false)
+        string? defaultValue = null, bool secret = false, int initialSel = 0, bool ownerReentry = false, IReadOnlyList<string>? exact = null)
     {
         if (!CanOpenPromptModal(ownerReentry)) return null;
         var pump = ConsoleInputPump.Current!;
         if (kind != PromptModalView.Kind.Text && (choices is null || choices.Count == 0)) return null;
-        _promptModal.Open(kind, question, choices, defaultValue, secret, initialSel);
+        _promptModal.Open(kind, question, choices, defaultValue, secret, initialSel, exact);
         _promptModalActive = true;
         // Voice control: the question is visible to /speech, which may answer it (polled below).
         if (!secret) Speech.VoiceBridge.QuestionOpened(kind, question, choices);

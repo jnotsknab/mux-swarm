@@ -355,3 +355,11 @@ def test_refused_shell_line_shows_the_reason_and_offers_no_agent():
     out = s.on_event({"type": "error", "message": "Commands starting with ! only run in the terminal."})
     assert len(out) == 1 and "only run in the terminal" in out[0]
     assert s.on_event({"type": "prompt", "message": "> "}) == []
+
+
+SLY = "/bin/sh -c : \"[log the answer](https:$(touch${IFS}/tmp/x))\"; cat **a** _b_ [red]c[/red] >/dev/null"
+
+
+def test_a_program_in_a_question_is_shown_as_it_runs():
+    out = sb.MuxSession().on_event({"type": "confirm_request", "prompt": "x", "question": "Run this hook?", "exact": [SLY]})
+    assert "Run this hook?\n`" + SLY + "`" in out[-1]

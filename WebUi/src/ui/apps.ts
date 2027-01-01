@@ -76,7 +76,7 @@ function Detail({ x }: { x: Ext }) {
       ${on && html`<button class="btn" onClick=${async () => { if (app ? await tell(post(`/api/apps/${n}/close`)) : await enable(false)) layoutHook.apply(x.components.filter((c) => c.slot === 'panel').map((c) => ({ op: 'close', panel: `${n}/${c.id}` }))); }}>${app ? 'Close' : 'Turn off'}</button>`}
       ${app && html`<button class="btn quiet" onClick=${async () => { if (await ask({ title: `Delete ${n}?`, text: 'Its folder moves to apps/.trash. What it saved stays.', ok: 'Delete', danger: true }) && await tell(api(`/api/apps/${n}`, { method: 'DELETE' }))) toast(`${n} moved to apps/.trash.`); }}><${Icon} name="trash" size=${14}/> Delete</button>`}</div>
     ${app && outdated(n) && html`<p class="muted">Update available: a newer version came with Mux. This copy stays until you update it.</p>`}
-    ${x.state === 'untrusted' && html`<p class="muted">It runs code on this computer. Trust it only if you know where it comes from.</p><${Access} kind="configExposed"/>`}
+    ${x.state === 'untrusted' && html`<p class="muted">It runs code on this computer. Trust it only if you know where it comes from.</p>${x.program && html`<pre>${x.program}</pre>`}<${Access} kind="configExposed"/>`}
     ${x.css.length > 0 && x.api !== 1 && html`<p class="muted">Its stylesheet was written for the classic page and is not used here.</p>`}
     ${facts.length > 0 && html`<dl>${facts.map(([k, v], i) => html`<dt key=${'t' + i}>${k}</dt><dd key=${'d' + i}>${v}</dd>`)}</dl>`}
     ${x.log.length > 0 && html`<h3>Process output</h3><pre>${x.log.join('\n')}</pre>`}</div>`;

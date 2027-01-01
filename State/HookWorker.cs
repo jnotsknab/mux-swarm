@@ -240,39 +240,61 @@ public static class HookWorker
         => hookCount > 0 && !(App.Config?.Console.SuppressActionWarnings ?? false);
 
     private static bool _confirmPending;
+    private static List<HookConfig> _asked = [];     // what the deferred question is about
+    private static List<HookConfig> _saved = [];     // all hooks of Swarm.json at the start
 
     /// <summary>
-    /// Load the hooks. Interactive runs with hooks configured defer the "Proceed with hooks enabled?" prompt to
-    /// <see cref="ConfirmPending"/> (after the TUI is up, so it shows in the frame); events queue meanwhile.
+    /// Load the hooks. Only hooks the user accepted run (<see cref="HookTrust"/>). Interactive runs with hooks configured defer
+    /// the "Proceed with hooks enabled?" prompt to <see cref="ConfirmPending"/> (after the TUI is up, so it shows in the frame);
+    /// events queue meanwhile.
     /// </summary>
     public static void Start(List<HookConfig> hooks)
     {
         if (_cts is not null || _confirmPending) return;
 
-        _hooks = hooks;
+        HookTrust.Begin(hooks);
+        _saved = hooks;
+        _hooks = hooks.Where(HookTrust.Accepted).ToList();
+        HookTrust.Only(_hooks);
+        var waiting = hooks.Except(_hooks).ToList();
 
-        if (WarnsAtStartup(hooks.Count) && !MuxConsole.StdioMode)
+        if ((WarnsAtStartup(hooks.Count) || waiting.Count > 0) && !MuxConsole.StdioMode)
         {
+            _asked = WarnsAtStartup(hooks.Count) ? hooks : waiting;
             _confirmPending = true;
             return;
         }
 
+        if (waiting.Count > 0) MuxConsole.WriteWarning(NotAllowed(waiting));
         Run();
     }
+
+    private static string NotAllowed(IEnumerable<HookConfig> hooks) =>
+        $"Hooks that do not run, because you have not said yes to them: {string.Join(", ", hooks.Select(h => h.Id))}. /refresh shows them and asks.";
 
     /// <summary>Ask the deferred hooks prompt once, then start the hook loop. No-op when nothing is pending.</summary>
     public static void ConfirmPending()
     {
         if (!_confirmPending) return;
         _confirmPending = false;
-        MuxConsole.WriteWarning($"[Hooks] {_hooks.Count} hook(s) configured in swarm.json. Hooks execute arbitrary external commands with your user permissions.");
-        if (!MuxConsole.Confirm("Proceed with hooks enabled?", defaultValue: false))
+        bool all = WarnsAtStartup(_saved.Count);
+        if (all) MuxConsole.WriteWarning($"[Hooks] {_saved.Count} hook(s) configured in swarm.json. Hooks execute arbitrary external commands with your user permissions.");
+        // Only new ones and no keyboard (a script): they wait instead of holding it up.
+        bool yes = (all || !Console.IsInputRedirected || MuxConsole.InputOverride != Console.In)
+            && MuxConsole.ConfirmExact(all ? "Proceed with hooks enabled?" : Ask(_asked), _asked.Select(Show).ToList());
+        if (yes)
+        {
+            _hooks = _saved;
+            HookTrust.Only(_hooks);
+        }
+        else if (all)
         {
             // Mute hook EXECUTION for the session but KEEP the configs loaded, so /hooks shows
-            // the real count and /hooks on can re-enable them without a restart.
+            // the count and /hooks on can re-enable them without a restart.
             Enabled = false;
             MuxConsole.WriteInfo("Hooks disabled for this session - re-enable with /hooks on.");
         }
+        if (_saved.Except(_hooks).ToList() is { Count: > 0 } waiting) MuxConsole.WriteWarning(NotAllowed(waiting));
         Run();
     }
 
@@ -285,7 +307,7 @@ public static class HookWorker
         _loopTask = Task.Run(() => HookProcessLoopAsync(_cts.Token));
     }
 
-    /// <summary>Use these hooks from now on, without a question: for a list the user has accepted before.</summary>
+    /// <summary>Use these hooks from now on, without a question.</summary>
     internal static void Replace(List<HookConfig> hooks)
     {
         StopPersistentHooks();
@@ -293,34 +315,39 @@ public static class HookWorker
         if (Enabled && _cts is not null) StartPersistentHooks();
     }
 
+    private static string Ask(List<HookConfig> hooks) =>
+        $"[approve] Run {(hooks.Count == 1 ? "this hook" : "these hooks")} from now on? A hook is a program that runs by itself, with your rights.";
+
+    /// <summary>A hook for the question: when it runs, and the program exactly as it runs.</summary>
+    internal static string Show(HookConfig h) =>
+        ExactText.Visible($"{h.Id}, on {string.Join(", ", h.When.Events)}{(h.When.Agent is { } a ? $" of {a}" : "")}{(h.When.Tool is { } t ? $" for {t}" : "")}:") + "\n" + ExactText.Program(h.Command, h.Args);
+
     /// <summary>
-    /// Take over the hooks saved in Swarm.json while Mux runs (<c>/refresh</c>, <c>mux_refresh</c>). New and changed ones run
-    /// only after the user saw the command and said yes; where nobody can be asked they wait for the next start.
-    /// Returns what happened, or null when nothing changed.
+    /// Take over the hooks saved in Swarm.json while Mux runs (<c>/refresh</c>, <c>mux_refresh</c>, <c>/onboard undo</c>). One that
+    /// does not run now and was not accepted runs only after the user saw the program and said yes, also after a restart. Removed
+    /// ones end at once. Returns what happened, or null when nothing changed.
     /// </summary>
-    internal static string? Follow(List<HookConfig> saved, Func<string, bool>? ask)
+    internal static string? Follow(List<HookConfig> saved, Func<string, IReadOnlyList<string>, bool>? ask)
     {
         static string Key(HookConfig h) => JsonSerializer.Serialize(h);
         var had = _hooks.Select(Key).ToHashSet();
-        var fresh = saved.Where(h => !had.Contains(Key(h))).ToList();
-        if (fresh.Count == 0 && saved.Count == _hooks.Count) return null;
-        if (fresh.Count > 0)
-        {
-            var names = string.Join(", ", fresh.Select(h => h.Id));
-            if (ask is null) return $"Hooks not active yet: {names}. The user cannot be asked here; they start with the next start of Mux.";
-            var list = string.Join("\n", fresh.Select(h => $"- {h.Id}, on {string.Join(", ", h.When.Events)}{(h.When.Agent is { } a ? $" of {a}" : "")}{(h.When.Tool is { } t ? $" for {t}" : "")}: {string.Join(' ', [h.Command, .. h.Args ?? []])}"));
-            if (!ask($"Run {(fresh.Count == 1 ? "this hook" : "these hooks")} from now on? A hook is a program that runs by itself, with your rights.\n{list}"))
-                return $"The user did not allow: {names}. Nothing changed; take it out of Swarm.json again, or it starts with the next start of Mux.";
-        }
-        Replace(saved);
-        return "Hooks active now: " + (saved.Count == 0 ? "none" : string.Join(", ", saved.Select(h => h.Id))) + "."
+        var fresh = saved.Where(h => !had.Contains(Key(h)) && !HookTrust.Accepted(h)).ToList();
+        if (fresh.Count == 0 && saved.Count == _hooks.Count && saved.All(h => had.Contains(Key(h)))) return null;
+        bool yes = fresh.Count == 0 || (ask is not null && ask(Ask(fresh), fresh.Select(Show).ToList()));
+        // Without a yes the rest still counts, and of a changed hook the version that was accepted goes on.
+        var run = yes ? saved : saved.Select(h => fresh.Contains(h) ? _hooks.FirstOrDefault(o => o.Id == h.Id) : h).OfType<HookConfig>().ToList();
+        if (!run.Select(Key).SequenceEqual(_hooks.Select(Key))) Replace(run);
+        HookTrust.Only(run);
+        var names = string.Join(", ", fresh.Select(h => h.Id));
+        return (yes ? "" : ask is null ? $"Hooks not active yet: {names}. The user cannot be asked here; /refresh in the terminal or the web page asks. " : $"The user did not allow: {names}. It does not run, also not after a restart. ")
+            + "Hooks active now: " + (run.Count == 0 ? "none" : string.Join(", ", run.Select(h => h.Id))) + "."
             + (Enabled ? "" : " Hooks are muted in this session: /hooks on.");
     }
 
     /// <summary>How <see cref="Follow"/> asks, or null where nobody can answer (sub-agent, daemon run, a script).</summary>
-    internal static Func<string, bool>? Question =>
+    internal static Func<string, IReadOnlyList<string>, bool>? Question =>
         MuxConsole.AcpActive || MuxConsole.InSubAgentCapture || DaemonRunner.InRun || (MuxConsole.StdioMode && !ServeMode.IsServing)
-            ? null : text => MuxConsole.Confirm(text, defaultValue: false);
+            ? null : (question, programs) => MuxConsole.ConfirmExact(question, programs);
 
     public static void Stop()
     {

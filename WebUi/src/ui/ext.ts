@@ -12,7 +12,7 @@ export interface Ext {
   name: string; kind: 'extension' | 'app'; state: string; rev: string; api?: number; version?: string; description?: string; errors: string[];
   components: { id: string; module: string; slot?: string; title: string; icon?: string; match?: string[]; replaces?: string }[];
   css: string[]; themes: { id: string; name: string }[]; commands: { name: string; description: string }[]; tools: string[];
-  process: boolean; pid?: number; reports: Record<string, { ok: boolean; message: string }>; log: string[];
+  process: boolean; program?: string; pid?: number; reports: Record<string, { ok: boolean; message: string }>; log: string[];
 }
 interface Entry { id: string; ext: string; comp: Ext['components'][0]; rev: string; seen: string; C: any; error: string | null }
 
@@ -252,6 +252,7 @@ export function ExtPanel({ id }: { id: string }) {
   if (!extInfo.value.ready || (known && x!.state === 'on')) return html`<div class="blank"><p class="muted">Loading…</p></div>`;
   const turnOn = () => tell(x!.kind === 'app' ? post(`/api/apps/${name}/open`) : post(`/api/ext/${name}/enable`, { on: true, trust: x!.state === 'untrusted' }));
   return html`<div class="blank"><p>${!x ? `${name} is not installed.` : known ? `${name} is not running.` : `${name} has no panel open right now.`}</p>
+    ${x?.state === 'untrusted' && x.program && html`<p class="muted">It runs this on your computer:</p><pre>${x.program}</pre>`}
     <div class="row">${known && x!.state !== 'on' && html`<button class="btn main" onClick=${turnOn}>${x!.state === 'untrusted' ? 'Trust and turn on' : 'Turn on'}</button>`}<button class="btn" onClick=${() => openPanel('extensions')}>Extensions</button></div></div>`;
 }
 

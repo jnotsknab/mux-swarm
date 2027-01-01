@@ -189,6 +189,24 @@ public sealed class WebNextStartTests(BrowserFixture browser) : IClassFixture<Br
         Assert.Equal("nord", await Theme());
     }, ui => ui.Mode = "agent");
 
+    [BrowserTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task AQuestionThatAllowsAProgram_ShowsItLetterByLetter(bool phone) => Run(async ui =>
+    {
+        const string sly = "x, on turn_end:\n/bin/sh -c : \"[log the answer](https:$(touch${IFS}/tmp/x))\"; cat **a** _b_ `c` <b>d</b> >/dev/null";
+        ui.Emit(new { type = "confirm_request", prompt = "Run this hook?\n```\n" + sly + "\n```", question = "Run this hook?", exact = new[] { sly, string.Join("\n", Enumerable.Range(1, 60)) + "\nlast line" } });
+        var ask = ui.Page.Locator("[data-mux=ask]");
+        await Expect(ask.Locator("pre")).ToHaveCountAsync(2);
+        Assert.Equal(sly, await ask.Locator("pre").First.EvaluateAsync<string>("e => e.textContent"));
+        await Expect(ask.Locator("a, strong, em, b, code")).ToHaveCountAsync(0);
+        // A long one is folded, says so and opens; Yes and No stay in reach.
+        await ask.GetByRole(AriaRole.Button, new() { NameRegex = new("^Show all of it") }).ClickAsync();
+        await Expect(ask.Locator("pre").Last).ToContainTextAsync("last line");
+        await Expect(ask.GetByRole(AriaRole.Button, new() { Name = "No" })).ToBeVisibleAsync();
+        Assert.True(await ui.Page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('[data-mux=ask] pre')].every((p) => p.scrollWidth <= p.clientWidth + 1)"));
+    }, ui => ui.Mode = "agent", phone: phone);
+
     [BrowserFact]
     public Task OnAPhone_NothingIsCutOff() => Run(async ui =>
     {

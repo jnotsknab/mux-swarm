@@ -387,6 +387,8 @@ class MuxSession:
 
     def _prompt(self, t: str, ev: dict[str, Any]) -> Outgoing:
         prompt = render_discord(str(ev.get("prompt") or ""))
+        if isinstance(ev.get("exact"), list):           # a program or files: as it is, never as Markdown
+            prompt = str(ev.get("question") or "") + "".join("\n```\n" + str(x).replace("```", "\u02cb\u02cb\u02cb") + "\n```" for x in ev["exact"])
         if t == "input_request":
             self.pending = PendingPrompt("input", prompt, secret=bool(ev.get("secret")))
             if self.pending.secret:

@@ -22,6 +22,7 @@ public class SuppressActionWarningsTests
         try
         {
             App.Config = new AppConfig { Console = new ConsoleConfig { SuppressActionWarnings = suppress } };
+            HookTrust.PathOverride = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "mux-hooks-" + Guid.NewGuid().ToString("N")[..8] + ".json");   // an install from before the list
             MuxConsole.StdioMode = false;
             HookWorker.Stop(); PendingField.SetValue(null, false); HookWorker.Enabled = true;
             HookWorker.Start([System.Text.Json.JsonSerializer.Deserialize<HookConfig>("{\"id\":\"never\",\"command\":\"echo\",\"when\":{\"event\":\"no_such_event\"}}")!]);
@@ -30,6 +31,7 @@ public class SuppressActionWarningsTests
         finally
         {
             PendingField.SetValue(null, false); HookWorker.Stop();
+            System.IO.File.Delete(HookTrust.PathOverride!); HookTrust.PathOverride = null; HookTrust.Forget();
             HooksField.SetValue(null, priorHooks); HookWorker.Enabled = priorEnabled;
             App.Config = priorConfig; MuxConsole.StdioMode = priorStdio;
         }

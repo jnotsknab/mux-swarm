@@ -50,7 +50,10 @@ internal static class ConfigFile
     /// Replace a config file: a failed write (full disk) leaves the old one. The new file is never open to
     /// more users than the old one, and a link stays a link. Where the file itself cannot be replaced (mounted on its own), it is written in place.
     /// </summary>
-    internal static void Write(string path, string text)
+    internal static void Write(string path, string text) => Write(path, System.Text.Encoding.UTF8.GetBytes(text));
+
+    /// <inheritdoc cref="Write(string, string)"/>
+    internal static void Write(string path, byte[] data)
     {
         lock (Gate)
         {
@@ -62,13 +65,13 @@ internal static class ConfigFile
                 File.Delete(tmp);
                 var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
                 if (!OperatingSystem.IsWindows() && File.Exists(target)) options.UnixCreateMode = File.GetUnixFileMode(target);
-                using (var writer = new StreamWriter(tmp, options)) writer.Write(text);
+                using (var file = new FileStream(tmp, options)) file.Write(data);
                 complete = true;
                 File.Move(tmp, target, overwrite: true);
             }
             catch (Exception ex) when (complete ? ex is IOException or UnauthorizedAccessException : ex is UnauthorizedAccessException)
             {
-                File.WriteAllText(target, text);
+                File.WriteAllBytes(target, data);
             }
             finally
             {

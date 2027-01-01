@@ -1,4 +1,7 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace MuxSwarm.Engine;
 
@@ -6,13 +9,13 @@ namespace MuxSwarm.Engine;
 /// Backup taken when <c>/onboard</c> starts, before the onboarding agent may edit anything: the config files
 /// (Config.json, Swarm.json) and the memory files (BRAIN.md, MEMORY.md) are copied into a timestamped folder under
 /// <c>Configs/.onboard-backup-*</c>, with the small files of the folders it may add to (<see cref="Folders"/>).
-/// <c>/onboard undo</c> puts the newest backup back and takes away what the session made. Nothing is deleted: what it
-/// replaces or takes away is kept in the backup folder.
+/// <c>/onboard undo</c> takes the newest session back: only what it can prove the session made or changed. What was changed
+/// since stays. Nothing is deleted: what it replaces or takes away is kept in the backup folder.
 /// </summary>
 internal static class OnboardSnapshot
 {
     internal const string Prefix = ".onboard-backup-";
-    private const string Manifest = "manifest.tsv", Before = "folders.json", After = "session.json", UndonePrefix = ".onboard-undone-";
+    private const string Manifest = "manifest.tsv", Before = "folders.json", After = "session.json", End = "end", UndonePrefix = ".onboard-undone-";
     private const long MaxCopiedBytes = 1024 * 1024, MaxCopiedInAll = 64 * MaxCopiedBytes;
 
     /// <summary>A folder as it was: its direct entries, and every file below it (relative, with '/').</summary>
@@ -21,8 +24,32 @@ internal static class OnboardSnapshot
     /// <summary>The folders, the files of the manifest that did not exist, and the version of Mux that looked.</summary>
     private sealed record Scene(string Version, List<Tree> Folders, List<string> Missing);
 
-    /// <summary>What a session did in the folders: entries it made (full paths), files it changed or removed (index of the folder, relative path).</summary>
-    internal sealed record Work(List<string> Made, List<string> Changed);
+    /// <summary>What is in the folders now and was not before: entries (full paths), and files with another content (index of the folder, relative path).</summary>
+    private sealed record Work(List<string> Made, List<string> Changed);
+
+    /// <summary>What a session had done when it ended, each thing with its <see cref="Stamp"/>. Written last: with it the end is known.</summary>
+    private sealed record Ended(Dictionary<string, string?> Made, Dictionary<string, string?> Changed);
+
+    /// <summary>What an undo does: <c>Take</c> away and <c>Back</c> (files of the folders) with their stamps, the config and profile
+    /// <c>Files</c> with their text now and then, and what <c>Stays</c>, each with the reason.</summary>
+    internal sealed record Plan(string Dir, bool Recorded, List<(string Path, string Stamp)> Take, List<(string Copy, string Target, string? Stamp)> Back,
+        List<(string Target, byte[]? Now, byte[] Then, string What)> Files, List<string> Stays)
+    {
+        /// <summary>Where the present files are kept after the undo.</summary>
+        internal string Aside => Path.Combine(Path.GetDirectoryName(Dir)!, UndonePrefix + Path.GetFileName(Dir)[Prefix.Length..]);
+
+        /// <summary>Everything by name, for the question.</summary>
+        internal List<string> Describe()
+        {
+            List<string> all = [];
+            void Part(string title, IEnumerable<string> lines) { var l = lines.ToList(); if (l.Count > 0) all.Add(title + "\n" + string.Join("\n", l.Select(ExactText.Visible))); }
+            Part("Goes back to how it was:", Files.Select(f => f.What).Concat(Back.Select(b => b.Target)));
+            Part("Goes away:", Take.Select(t => t.Path));
+            Part("Stays:", Stays);
+            if (Files.Count + Back.Count + Take.Count == 0) all.Insert(0, "No file changes. Only a look in the web page that came from the setup goes back.");
+            return all;
+        }
+    }
 
     /// <summary>Files covered: the two config files and the two memory files. Missing ones are skipped.</summary>
     internal static IReadOnlyList<string> Files(string configPath, string swarmPath, string contextDir) =>
@@ -98,8 +125,10 @@ internal static class OnboardSnapshot
     }
 
     // What programs write while they run (state, logs, data, installed packages) is no work of the session.
-    private static bool Counts(string leaf) => !leaf.StartsWith('.') && leaf is not ("node_modules" or "__pycache__" or "data" or "state.json")
-        && !new[] { ".state.json", ".log", ".lock", ".tmp" }.Any(e => leaf.EndsWith(e, StringComparison.OrdinalIgnoreCase));
+    private static bool Counts(string leaf) => !leaf.StartsWith('.') && !Saved(leaf);
+
+    private static bool Saved(string leaf) => leaf is "node_modules" or "__pycache__" or "data" or "state.json"
+        || new[] { ".state.json", ".log", ".lock", ".tmp" }.Any(e => leaf.EndsWith(e, StringComparison.OrdinalIgnoreCase));
 
     private static Tree Read(string root)
     {
@@ -119,23 +148,59 @@ internal static class OnboardSnapshot
         return tree;
     }
 
-    /// <summary>The session is over: note what it did, so that an undo days later leaves alone what came afterwards. A session
-    /// that changed nothing needs no way back, and its backup would hide the one before it.</summary>
+    /// <summary>The session is over: note what it did and how the files are now, so that an undo days later can tell its work from
+    /// what came afterwards. A session that changed nothing needs no way back, and its backup would hide the one before it.</summary>
     internal static void Close(string backupDir, bool keep = false)
     {
         try
         {
-            var work = WorkOf(backupDir);
-            if (!keep && work.Made.Count + work.Changed.Count == 0 && Entries(backupDir).All(e => Same(e.Copy, e.Target))) Directory.Delete(backupDir, recursive: true);
-            else File.WriteAllText(Path.Combine(backupDir, After), JsonSerializer.Serialize(work));
+            var work = Differences(backupDir);
+            var files = Entries(backupDir);
+            if (!keep && work.Made.Count + work.Changed.Count == 0 && files.All(e => Stamp(e.Copy) == Stamp(e.Target))) { Directory.Delete(backupDir, recursive: true); return; }
+            Directory.CreateDirectory(Path.Combine(backupDir, End));
+            foreach (var (copy, target) in files.Where(f => File.Exists(f.Target))) File.WriteAllBytes(EndOf(copy), File.ReadAllBytes(target));
+            var trees = Parse<Scene>(Path.Combine(backupDir, Before))?.Folders ?? [];
+            ConfigFile.Write(Path.Combine(backupDir, After), JsonSerializer.Serialize(new Ended(work.Made.ToDictionary(m => m, Stamp), work.Changed.ToDictionary(c => c, c => Stamp(TargetOf(trees, c))))));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { OtelLogger.Warn("The onboarding backup was not completed: " + ex.Message); }
     }
 
-    /// <summary>What the session of this backup did in the folders; for one that never ended, what is different now.</summary>
-    internal static Work WorkOf(string backupDir)
+    private static string EndOf(string copy) => Path.Combine(Path.GetDirectoryName(copy)!, End, Path.GetFileName(copy));
+    private static (int Folder, string File) Split(string id) { var cut = id.IndexOf('/'); return (int.Parse(id[..cut]), id[(cut + 1)..]); }
+    private static string TargetOf(List<Tree> trees, string id) { var (folder, file) = Split(id); return Path.GetFullPath(Path.Combine(trees[folder].Root, file)); }
+
+    /// <summary>
+    /// The content of a file, a link or a folder as one hash; null when there is nothing, "?" when it cannot be read. What programs
+    /// save while they run does not count, every other file does.
+    /// </summary>
+    internal static string? Stamp(string path)
     {
-        if (Parse<Work>(Path.Combine(backupDir, After)) is { } noted) return noted;
+        try
+        {
+            FileSystemInfo info = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
+            if (info.LinkTarget is { } to) return "link " + to;
+            if (info is FileInfo file) return file.Exists ? Hash(path) : null;
+            var all = new List<string>();
+            var open = new Stack<string>([path]);
+            while (open.TryPop(out var folder))
+                foreach (var e in new DirectoryInfo(folder).EnumerateFileSystemInfos())
+                {
+                    if (Saved(e.Name)) continue;
+                    var rel = Path.GetRelativePath(path, e.FullName).Replace('\\', '/');
+                    if (e.LinkTarget is { } link) all.Add(rel + "\tlink " + link);
+                    else if (e is DirectoryInfo) { all.Add(rel + "/"); open.Push(e.FullName); }
+                    else all.Add(rel + "\t" + Hash(e.FullName));
+                }
+            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', all.Order(StringComparer.Ordinal)))));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "?"; }
+
+        static string Hash(string file) { using var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); return Convert.ToHexString(SHA256.HashData(s)); }
+    }
+
+    // What is different now: at the end of a session its work; later also the work of others.
+    private static Work Differences(string backupDir)
+    {
         var work = new Work([], []);
         if (Parse<Scene>(Path.Combine(backupDir, Before)) is not { } scene) return work;      // a backup of an older version
         work.Made.AddRange(scene.Missing.Where(File.Exists));
@@ -170,72 +235,120 @@ internal static class OnboardSnapshot
                 .OrderByDescending(Path.GetFileName, StringComparer.Ordinal).FirstOrDefault()
             : null;
 
-    /// <summary>
-    /// Restore every file listed in <paramref name="backupDir"/>'s manifest to its original path and return the
-    /// restored paths. Other files are left alone. With <paramref name="keepIn"/> the present ones are copied there first.
-    /// </summary>
-    internal static IReadOnlyList<string> Restore(string backupDir, string? keepIn = null)
-    {
-        var restored = new List<string>();
-        foreach (var (copy, target) in Entries(backupDir))
-        {
-            Replace(copy, target, keepIn is null ? null : Path.Combine(keepIn, Path.GetFileName(copy)));
-            restored.Add(target);
-        }
-        return restored;
-    }
-
     private static List<(string Copy, string Target)> Entries(string backupDir) =>
         [.. File.ReadAllLines(Path.Combine(backupDir, Manifest)).Select(l => l.Split('\t', 2)).Where(p => p.Length == 2 && p[0].Length > 0)
             .Select(p => (Path.Combine(backupDir, p[0]), p[1])).Where(p => File.Exists(p.Item1))];
 
-    private static void Replace(string source, string target, string? keepAs)
+    private const string Since = "changed since then, or another one of that name";
+
+    /// <summary>What can be taken back now. Without a recorded end only the config and profile files, and nothing is taken away.</summary>
+    internal static Plan Look(string backupDir)
     {
-        if (keepAs is not null && File.Exists(target))
+        var trees = Parse<Scene>(Path.Combine(backupDir, Before))?.Folders ?? [];
+        var ended = Parse<Ended>(Path.Combine(backupDir, After));
+        var plan = new Plan(backupDir, ended is not null, [], [], [], []);
+        foreach (var (made, stamp) in ended?.Made ?? [])
+            if (Present(made) is { } path)
+            {
+                if (stamp is not (null or "?") && Stamp(path) == stamp) plan.Take.Add((path, stamp));
+                else plan.Stays.Add($"{path}: {Since}");
+            }
+        foreach (var (id, stamp) in ended?.Changed ?? [])
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(keepAs)!);
-            File.Copy(target, keepAs, overwrite: true);
+            var (folder, file) = Split(id);
+            string copy = CopyOf(backupDir, folder, file), target = TargetOf(trees, id);
+            var now = Stamp(target);
+            if (now == Stamp(copy)) continue;                   // it is back already
+            if (now == stamp && now != "?") plan.Back.Add((copy, target, stamp)); else plan.Stays.Add($"{target}: {Since}");
         }
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        File.Copy(source, target, overwrite: true);
-        File.SetLastWriteTimeUtc(target, DateTime.UtcNow);   // a copy keeps the old mtime; mark it changed
+        foreach (var (copy, target) in Entries(backupDir)) LookAt(plan, copy, target);
+        if (ended is null)
+        {
+            var other = Differences(backupDir);
+            plan.Stays.AddRange(other.Made.Concat(other.Changed.Select(c => TargetOf(trees, c))).Select(p => $"{p}: new or changed since then, but the end of the setup was not recorded, so Mux cannot tell whose it is"));
+        }
+        return plan;
+    }
+
+    private static void LookAt(Plan plan, string copy, string target)
+    {
+        string name = Path.GetFileName(target);
+        byte[] before = File.ReadAllBytes(copy);
+        byte[]? now = File.Exists(target) ? File.ReadAllBytes(target) : null, end = plan.Recorded ? (File.Exists(EndOf(copy)) ? File.ReadAllBytes(EndOf(copy)) : null) : now;
+        static bool Eq(byte[]? a, byte[]? b) => a is null ? b is null : b is not null && a.AsSpan().SequenceEqual(b);
+        if (Eq(now, before) || (plan.Recorded && Eq(end, before))) return;
+        if (now is null) { if (end is null) plan.Files.Add((target, null, before, name)); else plan.Stays.Add($"{name}: removed since then"); return; }
+        if (end is null) { plan.Stays.Add($"{name}: {Since}"); return; }
+        if (!name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            plan.Files.Add((target, now, before, name + (Eq(now, end) ? "" : " (what was written into it since then is only in the copy)")));
+            return;
+        }
+        if (ConfigMerge.Parse(now) is not { } n || ConfigMerge.Parse(end) is not { } e || ConfigMerge.Parse(before) is not { } b || ConfigMerge.TakeBack(b, e, n) is not { } merged)
+        {
+            // Not readable as the setup left it: the whole file goes back.
+            if (Eq(now, end) && ConfigMerge.Parse(now) is null && ConfigMerge.Parse(before) is not null) plan.Files.Add((target, now, before, name));
+            else plan.Stays.Add($"{name}: it cannot be compared with the one from before");
+            return;
+        }
+        plan.Stays.AddRange(merged.Changed.Select(k => $"{name}, {k}: changed since then"));
+        plan.Stays.AddRange(merged.Safer.Select(k => $"{name}, {k}: the present value is the safer one"));
+        if (JsonNode.DeepEquals(merged.Node, n)) return;
+        plan.Files.Add((target, now, JsonNode.DeepEquals(merged.Node, b) ? before : Encoding.UTF8.GetBytes(merged.Node.ToJsonString(Setup.Setup.CfgSerialOpts)), $"{name}: {string.Join(", ", merged.Back)}"));
     }
 
     /// <summary>
-    /// The whole way back: <paramref name="takeAway"/> moves each thing the session made (from, to; returns why not),
-    /// then changed files and the files of the manifest are restored. The backup is set aside, so the next undo
-    /// goes one session further back. Returns what was restored and what could not be taken away.
+    /// Carry out <paramref name="plan"/>. First every present file is copied to a folder of this try; if that fails nothing has
+    /// changed (the exception says why). <paramref name="takeAway"/> moves a thing (from, to; returns why not). Each thing is
+    /// looked at again right before. Returns what could not be done; then the backup stays for another try, else it is
+    /// set aside, so the next undo goes one session further back.
     /// </summary>
-    internal static (int Restored, List<string> Left) Undo(string backupDir, Func<string, string, string?> takeAway)
+    internal static List<string> Undo(Plan plan, Func<string, string, string?> takeAway, Action<string, byte[]>? write = null)
     {
-        string taken = Path.Combine(backupDir, "taken");
-        var work = WorkOf(backupDir);
-        var trees = Parse<Scene>(Path.Combine(backupDir, Before))?.Folders ?? [];
-        var left = new List<string>();
-        for (int i = 0; i < work.Made.Count; i++)
+        write ??= ConfigFile.Write;
+        int n = 1;
+        string aside;
+        while (Path.Exists(aside = Path.Combine(plan.Dir, $"before-undo-{n}"))) n++;
+        var targets = plan.Files.Select(f => f.Target).Concat(plan.Back.Select(b => b.Target)).ToList();
+        var kept = new Dictionary<string, byte[]>();
+        Directory.CreateDirectory(aside);
+        for (int i = 0; i < targets.Count; i++)
+            if (File.Exists(targets[i])) File.WriteAllBytes(Path.Combine(aside, $"{i}-{Path.GetFileName(targets[i])}"), kept[targets[i]] = File.ReadAllBytes(targets[i]));
+
+        var failed = new List<string>();
+        void Try(string path, Func<string?> act)
         {
-            var path = Present(work.Made[i], trees);
-            if (path is not null && takeAway(path, Path.Combine(taken, "made", $"{i}-{Path.GetFileName(path)}")) is { } why) left.Add($"{path}: {why}");
+            try { if (act() is { } why) failed.Add($"{path}: {why}"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failed.Add($"{path}: {ex.Message}"); }
         }
-        foreach (var id in work.Changed)
+        const string moved = "it changed just now";
+        for (int i = 0; i < plan.Take.Count; i++)
         {
-            var cut = id.IndexOf('/');
-            int folder = int.Parse(id[..cut]);
-            var file = id[(cut + 1)..];
-            Replace(CopyOf(backupDir, folder, file), Path.Combine(trees[folder].Root, file), CopyOf(taken, folder, file));
+            var (path, stamp) = plan.Take[i];
+            var to = Path.Combine(aside, "made", $"{i}-{Path.GetFileName(path)}");
+            Try(path, () => Stamp(path) == stamp ? takeAway(path, to) : moved);
         }
-        int restored = Restore(backupDir, taken).Count + work.Changed.Count;
-        try { Directory.Move(backupDir, Path.Combine(Path.GetDirectoryName(backupDir)!, UndonePrefix + Path.GetFileName(backupDir)[Prefix.Length..])); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { left.Add($"{backupDir}: {ex.Message}"); }
-        return (restored, left);
+        foreach (var (copy, target, stamp) in plan.Back)
+            Try(target, () => { if (Stamp(target) != stamp) return moved; Directory.CreateDirectory(Path.GetDirectoryName(target)!); write(target, File.ReadAllBytes(copy)); return null; });
+        foreach (var (target, now, then, _) in plan.Files)
+            Try(target, () =>
+            {
+                var copied = kept.GetValueOrDefault(target);
+                if (now is null ? copied is not null : copied is null || !now.AsSpan().SequenceEqual(copied)) return moved;
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                write(target, then);
+                return null;
+            });
+        if (failed.Count == 0) Try(plan.Dir, () => { Directory.Move(plan.Dir, plan.Aside); return null; });
+        return failed;
     }
 
     // An extension the user kept since then moved from the apps folder to the extensions.
-    private static string? Present(string made, List<Tree> trees)
+    private static string? Present(string made)
     {
         if (Path.Exists(made)) return made;
-        var kept = Path.Combine(Extensions.ExtensionRegistry.DefaultDirectory, Path.GetFileName(made));
-        return Extensions.ExtensionHub.IsAppDirectory(made) && Directory.Exists(kept)
-            && !trees.Any(t => t.Root == Path.GetDirectoryName(kept) && t.Entries.Contains(Path.GetFileName(kept))) ? kept : null;
+        var name = Path.GetFileName(made);
+        var kept = Path.Combine(Extensions.ExtensionRegistry.DefaultDirectory, name);
+        return Extensions.ExtensionHub.IsAppDirectory(made) && Extensions.ExtensionHub.WasKept(name) && Directory.Exists(kept) ? kept : null;
     }
 }

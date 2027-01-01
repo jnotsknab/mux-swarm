@@ -30,7 +30,7 @@ function Make({ host }) {
         onKeyDown=${(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) go(e); }}></textarea>
       <button class="btn main">Set it up with me</button>
       <div class="ob-wishes" role="group" aria-label="Examples"><span>For example</span>${WISHES.map((w) => html`<button type="button" class="btn quiet" key=${w} aria-pressed=${w === wish} onClick=${() => { setWish(w); box.current.focus(); }}>${w}</button>`)}</div></form>
-    <p class="ob-fact">You see whatever runs a program or changes settings in full, and it waits for your yes. Your setup is saved before, and the last button here brings it back.</p>
+    <p class="ob-fact">You see whatever runs a program or changes settings in full, and it waits for your yes. Your setup is saved before, and “Take the last setup back” below undoes it. What you changed since then stays.</p>
     <details><summary>What can it make?</summary><dl class="ob-kinds">
       <dt>Panels and tools</dt><dd>Something to see, play or use beside the chat; commands and tools for the agent.</dd>
       <dt>A look</dt><dd>Colours, type and shapes for the whole page or the terminal.</dd>

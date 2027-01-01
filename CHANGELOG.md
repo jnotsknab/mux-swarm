@@ -36,8 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **The message box is one flat card**: agent and model at the top, the text, and attach, context and Send at the bottom.
 - **The open sidebar has cards and quiet labels instead of lines**, and the chosen thread or session is filled as a whole.
-- **`/onboard undo` takes away what the session made** (extensions, hooks, skills, prompts), brings the look back, and is in effect at once. Nothing is deleted.
-- **New and changed hooks start after `/refresh`**, once you have seen the command and said yes. Until now they needed a restart.
+- **`/onboard undo` takes away what the session made** (extensions, hooks, skills, prompts), brings the look back, and is in effect at once. What you changed since stays, settings that protect the install are never
+  loosened, and the present files are copied first. Nothing is deleted.
+- **New and changed hooks start after `/refresh`**, once you have seen the command and said yes. Until now they needed a restart. One you refused never runs, also not after a restart.
+- **Questions that allow a program show it exactly as it runs**: hooks, shell commands and extensions, as plain text with hidden characters made visible.
 - **`/onboard` typed in a thread** works in the main conversation.
 - `mux_refresh` tells the agent which tool servers connected, which did not and why, and which extensions have problems.
 - **Saved schedules run after every start**, in the terminal and with `--serve`, when the daemon is on. `/daemon on` and `/daemon off` are saved.

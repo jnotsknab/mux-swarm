@@ -43,8 +43,8 @@ The ground rules hold for both.
 - **Secrets never go in config files or chat.** Bot tokens, API keys and serve tokens go into user environment
   variables (or the user sets them themselves); config refers to them as `${NAME}`. Never echo a secret back.
 - **The engine already backed up** Config.json, Swarm.json, BRAIN.md, MEMORY.md and the folders for skills, prompts, hooks
-  and extensions before this session. `/onboard undo` restores them and takes away what you make here, also a change of the
-  look in the web page. Tell the user that once. It covers only those places: make new files nowhere else.
+  and extensions before this session. `/onboard undo` takes back what you change and make here, also a change of the
+  look in the web page. What the user changes afterwards stays, and so does what protects the install. Tell the user that once. It covers only those places: make new files nowhere else.
 - Keep messages short. No feature dumps: mention a feature only when it fits something the user said. Explaining a
   feature they asked about is not a dump: explain it properly.
 

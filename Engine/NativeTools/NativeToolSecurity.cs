@@ -148,10 +148,12 @@ internal static class NativeToolSecurity
     /// returns false WITHOUT prompting (auto-deny). Callers turn a false into a hard process-level
     /// block (the write never touches disk / the process never spawns).
     /// </summary>
-    public static bool Elevate(string operation)
+    /// <param name="operation">What is asked for.</param>
+    /// <param name="program">The code or command it runs: shown whole and exactly as it runs.</param>
+    public static bool Elevate(string operation, string? program = null)
     {
         if (!IsInteractive) return false;
-        try { return MuxConsole.Confirm($"[security] Allow: {operation}?", defaultValue: false); }
+        try { return MuxConsole.ConfirmExact(program is null ? "[security] Allow this?" : $"[security] Allow: {operation}?", [ExactText.Visible(program ?? operation)]); }
         catch { return false; }
     }
 

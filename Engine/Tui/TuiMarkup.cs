@@ -556,7 +556,7 @@ internal static class TuiMarkup
         }
     }
 
-    private static IEnumerable<string> HardBreak(string word, int width)
+    internal static IEnumerable<string> HardBreak(string word, int width)
     {
         var sb = new StringBuilder();
         int w = 0;

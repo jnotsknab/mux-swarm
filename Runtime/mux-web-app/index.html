@@ -6050,8 +6050,10 @@ const icons = {
   function renderConfirm(ev) {
     const block = document.createElement('div');
     block.className = 'prompt-block';
-    block.innerHTML = `<div class="prompt-text">${renderMarkdown(ev.prompt || "Confirm?")}</div>`;
-    const respond = (val, shown) => { sendRaw(val); block.innerHTML = `<div class="prompt-text" style="color:var(--muted)">${renderMarkdown(ev.prompt || "")}<div style="margin-top:8px;color:var(--text)">→ ${shown || val}</div></div>`; };
+    // What a question allows (a program, files) is plain text, never Markdown.
+    const asked = Array.isArray(ev.exact) ? esc(ev.question) + ev.exact.map((t) => `<pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(t)}</pre>`).join('') : renderMarkdown(ev.prompt || "Confirm?");
+    block.innerHTML = `<div class="prompt-text">${asked}</div>`;
+    const respond = (val, shown) => { sendRaw(val); block.innerHTML = `<div class="prompt-text" style="color:var(--muted)">${asked}<div style="margin-top:8px;color:var(--text)">→ ${shown || val}</div></div>`; };
     const y = document.createElement('button'); y.textContent = 'Yes'; y.addEventListener('click', () => respond('y'));
     const n = document.createElement('button'); n.textContent = 'No'; n.addEventListener('click', () => respond('n'));
     block.appendChild(y); block.appendChild(n);

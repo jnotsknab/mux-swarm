@@ -420,7 +420,10 @@ class MuxSession:
         if t == "confirm_request":
             self.pending = PendingPrompt("confirm", prompt, bailout=bool(ev.get("bailout")), default=ev.get("default"))
             row = [("Yes", "a:y"), ("No", "a:n")]
-            return Outgoing(text="❓ " + render_html(prompt), buttons=[row] + ([[("Cancel", "a:cancel")]] if self.pending.bailout else []))
+            shown = render_html(prompt)
+            if isinstance(ev.get("exact"), list):       # a program or files: as it is, never as Markdown
+                shown = html.escape(str(ev.get("question") or ""), quote=False) + "".join(f"\n<pre>{html.escape(str(x), quote=False)}</pre>" for x in ev["exact"])
+            return Outgoing(text="❓ " + shown, buttons=[row] + ([[("Cancel", "a:cancel")]] if self.pending.bailout else []))
         choices = [str(c) for c in (ev.get("choices") or [])]
         bailout = bool(ev.get("bailout"))
         # The bailout affordance rows (custom / cancel) arrive as the last two choices; render them as actions.

@@ -381,6 +381,8 @@ class MuxSession:
 
     def _prompt(self, t: str, ev: dict[str, Any]) -> str:
         prompt = render_signal(str(ev.get("prompt") or ""))
+        if isinstance(ev.get("exact"), list):           # a program or files: as it is, never as Markdown
+            prompt = "\n".join([str(ev.get("question") or "")] + [ln for x in ev["exact"] for ln in _mono_lines(str(x).split("\n"))])
         if t == "input_request":
             self.pending = PendingPrompt("input", prompt, secret=bool(ev.get("secret")))
             if self.pending.secret:
