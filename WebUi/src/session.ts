@@ -372,6 +372,8 @@ export class Session {
         if (this.ask.value) { this.ask.value.answer.value = '(closed)'; this.ask.value = null; }
         if (this.working.value && !this.visible && !this.replaying) this.unread.value = true;
         if (this.working.value && !this.replaying && !this.failed.value && !this.halted) this.finished.value = true;
+        // What still came in after the stop does not say how the turn ended.
+        if (this.halted && !this.failed.value && this.now.peek() !== 'Stopped') this.line('Stopped');
         this.halted = false;
         this.working.value = false; this.status.value = ''; this.subs.value = []; this.reply = false;
         if (this.compacting.peek()) this.compacted(null);
@@ -386,7 +388,7 @@ export class Session {
         this.write(level, text);
         if (ev.type === 'error') { this.failed.value = true; this.line(text); }
         if (ev.muted || /^\[Daemon(:[^\]]+)?\]/.test(text.trim())) return;
-        if (/Cancelled by client|Turn cancelled by user/.test(text)) { this.halted = true; return this.note('stopped', 'info', 'Stopped.'); }
+        if (/Cancelled by client|Turn cancelled by user/.test(text)) { this.halted = true; this.note('stopped', 'info', 'Stopped.'); return this.line('Stopped'); }
         if (/^Undid last exchange/.test(text)) this.undone();
         // The compaction card says what these lines say.
         if (ev.type !== 'error' && (this.compacting.peek() || /^\W*(Compact|Pre-compaction)/i.test(text))) return this.note('compact', ev.type, text);
