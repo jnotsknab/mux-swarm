@@ -23,6 +23,15 @@ try {
     localStorage.setItem('muxui.savedline', '1');
   }
 } catch { /* storage blocked */ }
+// A dock at the side was never drawn wider than 520 pixels, while its saved size went on growing. It keeps the width it had.
+try {
+  if (localStorage.getItem('muxui.dockwidth') === null) {
+    const l = JSON.parse(localStorage.getItem('muxui.layout') || 'null');
+    for (const side of ['left', 'right']) { const d = l?.docks?.[side]; if (d?.size * innerWidth > 520) d.size = Math.round(520 / innerWidth * 10000) / 10000; }
+    if (l) localStorage.setItem('muxui.layout', JSON.stringify(l));
+    localStorage.setItem('muxui.dockwidth', '1');
+  }
+} catch { /* storage blocked */ }
 take('muxRail.v1', 'muxui.collapsed', (v) => !v.open);
 take('muxPinnedSessions.v1', 'muxui.pins', (v) => v.filter((x: any) => typeof x === 'string'));
 take('muxSessionTitles.v2', 'muxui.titles', (v) => Object.fromEntries(v));

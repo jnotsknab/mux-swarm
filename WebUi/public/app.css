@@ -65,7 +65,7 @@ header { flex: none; display: flex; align-items: center; gap: 6px; height: 46px;
 /* workspace */
 .ws { flex: 1; position: relative; min-height: 0; overflow: hidden; }
 .frame, .pane { position: absolute; transition: left var(--t3) var(--out), top var(--t3) var(--out), width var(--t3) var(--out), height var(--t3) var(--out); }
-.still .frame, .still .pane { transition: none; }
+.still .frame, .still .pane { transition: none; } .held iframe { pointer-events: none; }
 .frame { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); animation: appear var(--t2) var(--out); transition-property: left, top, width, height, border-color; } .frame.focused { border-color: var(--accent); }
 .pane { overflow: hidden; contain: strict; animation: appear var(--t2) var(--out); border-radius: 0 0 var(--radius) var(--radius); background: var(--card); } .leaving { animation: vanish var(--t2) var(--in) forwards; }
 .frame:has(.acts [aria-label="Float"][aria-pressed="true"]) { box-shadow: 0 2px 6px rgba(10, 14, 20, .14), 0 18px 44px rgba(10, 14, 20, .24); border-color: color-mix(in srgb, var(--text) 42%, transparent); }
