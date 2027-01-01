@@ -624,8 +624,8 @@ internal class App
                 _startupCommand = null;
                 if (_startupAgentName is not null)
                 {
-                    var defs = Common.GetAgentDefinitions(PlatformContext.SwarmPath);
-                    var matched = defs.FirstOrDefault(d => d.Name.Equals(_startupAgentName, StringComparison.OrdinalIgnoreCase));
+                    // The same list as /agent <name> and the web page: the default agent has an entry of its own.
+                    var matched = CliCmdUtils.LeadAgentChoices().FirstOrDefault(d => d.Name.Equals(_startupAgentName, StringComparison.OrdinalIgnoreCase));
                     if (matched is not null) SingleAgentOrchestrator.AgentDef = matched;
                     else MuxConsole.WriteWarning($"Startup agent '{_startupAgentName}' not found; using default.");
                     _startupAgentName = null;
@@ -697,6 +697,7 @@ internal class App
             // await EnsureMcpReadyAsync();
 
             HookWorker.CommandExecuted(userInput, "menu");
+            Engine.Extensions.AppsSetup.Follow();      // no session runs here, and every way into one passes here
 
             if (ContextPruner.TryParse(userInput, out _, out var menuPruneError))
             {
@@ -2380,6 +2381,9 @@ internal class App
         FileChangeTracker.Shared = tracker;
     }
 
+    /// <summary>Whether extensions were on when they were loaded last. The config is read again for each session, the extensions are not.</summary>
+    internal static bool ExtensionsLoaded { get; private set; }
+
     /// <summary>
     /// (Re)load extensions from <c>extensions</c> in config.json and report problems (unless
     /// <paramref name="quiet"/>, used by the <c>/extensions</c> panel, which shows them itself). With
@@ -2395,6 +2399,7 @@ internal class App
         {
             if (Config.Extensions.Enabled) Engine.Extensions.ExtensionGallery.RefreshAll();
             result = Engine.Extensions.ExtensionHub.Load(Config);
+            ExtensionsLoaded = Config.Extensions.Enabled;
             var trusted = Engine.Extensions.ExtensionHub.Trusted(Config);
             var unsandboxed = new HashSet<string>(Config.Extensions.Unsandboxed ?? [], StringComparer.Ordinal);
             problems = result.Problems.Concat(Engine.Extensions.ExtensionHost.Restart(result.Extensions, trusted, unsandboxed, Config.Sandbox,

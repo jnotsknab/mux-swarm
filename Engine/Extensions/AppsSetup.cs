@@ -36,6 +36,40 @@ internal static class AppsSetup
     /// <summary>Stands for <c>app_open</c> while extensions are off and the tool itself does not exist.</summary>
     private sealed class Probe : Microsoft.Extensions.AI.AITool { public override string Name => AppTools.OpenName; }
 
+    private static (DateTime, long, DateTime, long) _seen;
+
+    /// <summary>
+    /// Before a session starts: take over what another Mux process saved since, so that the session has the agent's settings
+    /// as they are now. A thread is a process of its own, and <c>/extensions on</c>, the button for it in the page and
+    /// <c>/setmodel</c> run in the main one.
+    /// </summary>
+    internal static void Follow()
+    {
+        try
+        {
+            FileInfo swarm = new(PlatformContext.SwarmPath), config = new(PlatformContext.ConfigPath);
+            if (!swarm.Exists || !config.Exists) return;
+            var now = (swarm.LastWriteTimeUtc, swarm.Length, config.LastWriteTimeUtc, config.Length);
+            if (now == _seen) return;
+            App.SwarmConfig = Setup.Setup.LoadSwarm() ?? App.SwarmConfig;
+            RenewLead();
+            if (JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(config.FullName), Setup.Setup.CfgSerialOpts)?.Extensions is { } saved && saved.Enabled != App.ExtensionsLoaded)
+            {
+                App.Config.Extensions = saved;
+                App.LoadExtensions(announce: false);
+            }
+            _seen = now;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { OtelLogger.Warn("Settings changed by another process were not read: " + ex.Message); }   // the next session tries again
+    }
+
+    /// <summary>The lead's definition is read once and kept: the next session must see the new one.</summary>
+    private static void RenewLead()
+    {
+        if (SingleAgentOrchestrator.AgentDef is { } lead && CliCmdUtils.LeadAgentChoices().FirstOrDefault(d => d.Name == lead.Name) is { } fresh)
+            SingleAgentOrchestrator.AgentDef = fresh;
+    }
+
     /// <summary>Does it and says so in the conversation.</summary>
     internal static void Run(string? agent)
     {
@@ -57,9 +91,7 @@ internal static class AppsSetup
                 ConfigFile.Write(PlatformContext.SwarmPath, text);
                 App.SwarmConfig = Setup.Setup.LoadSwarm();
             }
-            // The lead's definition is read once and kept: the next session must see the new one.
-            if (SingleAgentOrchestrator.AgentDef is { } lead && CliCmdUtils.LeadAgentChoices().FirstOrDefault(d => d.Name == lead.Name) is { } fresh)
-                SingleAgentOrchestrator.AgentDef = fresh;
+            RenewLead();
             bool was = App.Config.Extensions.Enabled;
             if (!was)
             {
