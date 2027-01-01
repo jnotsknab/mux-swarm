@@ -53,7 +53,16 @@ public class WebNextBoxTests(BrowserFixture browser) : IClassFixture<BrowserFixt
         }
         // Tab goes the way the eye does: the choices, the text, the buttons.
         Assert.True(await page.EvaluateAsync<bool>("() => { const t = document.querySelector('.composer textarea'); return !!(document.querySelector('.pickers').compareDocumentPosition(t) & 4) && !!(t.compareDocumentPosition(document.querySelector('.mbar')) & 4); }"));
+        // The gauge shows only a number, so its tooltip and its spoken name say what it is.
+        Assert.StartsWith("Context 65%", await page.Locator(".composer .gauge").GetAttributeAsync("title"));
+        Assert.StartsWith("Context 65%", await page.Locator(".composer .gauge").GetAttributeAsync("aria-label"));
+        // One even edge all around, and "Send" that is stronger as soon as there is something to send.
+        Assert.Equal("1px 1px 1px 1px", await page.EvaluateAsync<string>("() => { const s = getComputedStyle(document.querySelector('.composer')); return [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth].join(' '); }"));
+        const string send = "() => { const s = getComputedStyle(document.querySelector('.composer .send')); return [s.fontWeight, s.color, document.querySelector('.composer .send').getBoundingClientRect().width].join('|'); }";
+        var quiet = (await page.EvaluateAsync<string>(send)).Split('|');
         await page.Locator(".composer textarea").FillAsync("hello");
+        var ready = (await page.EvaluateAsync<string>(send)).Split('|');
+        Assert.True(int.Parse(ready[0]) > int.Parse(quiet[0]) && ready[1] != quiet[1] && ready[2] == quiet[2], string.Join(' ', quiet) + " / " + string.Join(' ', ready));
         await Expect(page.Locator(".composer .send")).ToHaveTextAsync("Send");
         await Expect(page.Locator(".composer .send")).ToBeEnabledAsync();
     });

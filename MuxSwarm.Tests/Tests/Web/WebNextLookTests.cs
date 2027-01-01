@@ -243,12 +243,15 @@ public class WebNextLookTests(BrowserFixture browser) : IClassFixture<BrowserFix
               const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), bad = [];
               const at = (v) => { c.clearRect(0, 0, 1, 1); c.fillStyle = v; c.fillRect(0, 0, 1, 1); return c.getImageData(0, 0, 1, 1).data; };
               const lum = (d) => { const f = (n) => { n /= 255; return n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4; }; return .2126 * f(d[0]) + .7152 * f(d[1]) + .0722 * f(d[2]); };
-              for (const s of ['.thr.on .name', '.thr.on time', '.thr:not(.on) .name', '.thr:not(.on) time', '.ses .name', '.ses time', '.composer .pick', '.composer textarea']) {
+              for (const s of ['.thr.on .name', '.thr.on time', '.thr:not(.on) .name', '.thr:not(.on) time', '.ses .name', '.ses time', '.newt .btn', '.dock-foot button', '.composer .pick', '.composer .send', '.composer textarea']) {
                 const e = [...document.querySelectorAll(s)].find((x) => x.getClientRects().length); if (!e) { bad.push(s + ' is missing'); continue; }
                 let b = e; while (at(getComputedStyle(b).backgroundColor)[3] < 255) b = b.parentElement;
                 const x = lum(at(getComputedStyle(e).color)), y = lum(at(getComputedStyle(b).backgroundColor)), n = (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
                 if (n < 4.5) bad.push(s + ' ' + n.toFixed(1));
               }
+              // The chosen thread stands out by its lightness too, not only by its colour.
+              const fill = (s) => lum(at(getComputedStyle(document.querySelector(s)).backgroundColor)), a = fill('.thr.on'), o = fill('.thr:not(.on)'), far = (Math.max(a, o) + .05) / (Math.min(a, o) + .05);
+              if (far < 1.8) bad.push('the chosen thread is only ' + far.toFixed(1) + ' away from the others');
               return bad.join(', ');
             }
             """));
