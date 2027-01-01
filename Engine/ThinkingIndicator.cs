@@ -71,6 +71,12 @@ public sealed class ThinkingIndicator : IDisposable
     /// <summary>The active timing (built-in unless an extension set a <c>thinking</c> block).</summary>
     internal static Timing ActiveTiming => _timing;
 
+    /// <summary>
+    /// The words and the rhythm in use, for a page that shows them too: the rotation as this user sees it in the terminal,
+    /// the time each word stays and what follows it.
+    /// </summary>
+    internal static (string[] Words, int IntervalMs, string Suffix) Current() => (Rotation(), _timing.QuipIntervalMs, _timing.Suffix);
+
     /// <summary>Spinner frames contributed by an extension, or null when the built-ins are in use.</summary>
     internal static IReadOnlyList<string>? ExtensionFrames => _extensionFrames;
 

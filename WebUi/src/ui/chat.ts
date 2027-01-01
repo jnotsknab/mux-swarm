@@ -5,7 +5,7 @@ import { Markdown } from './md.js';
 import { register, Safe } from './parts.js';
 import { Composer, submit, run } from './composer.js';
 import { opt, type Session, type Item, type SubRow } from '../session.js';
-import { Above } from './ext.js';
+import { Above, thinking } from './ext.js';
 import { Clamp, CopyButton, anchor, folds, over, previewLines } from './fold.js';
 import { Group, Single, ToolCard, secs } from './tools.js';
 import { cur, answer, resume, threads, maxThreads, sessions, health } from '../app.js';
@@ -319,13 +319,25 @@ function Transcript() {
     </div></div>
     ${away && html`<div class="latest-at"><button type="button" class="btn latest" onClick=${() => { stick.current = true; box.current.scrollTo({ top: box.current.scrollHeight }); setAway(false); }}><${Icon} name="down" size=${14}/> Jump to latest</button></div>`}`;
 }
+/** When the words of a thread began, so that they go on where they were after a look at another thread. */
+const began = new WeakMap<Session, number>();
+/** The words the terminal shows while the agent thinks or writes, one after the other. A screen reader hears one word once. */
+function Words({ session }: { session: Session }) {
+  const { words, intervalMs, suffix } = thinking.value, [, tick] = useState(0), plain = session.status.value || 'Working';
+  if (!began.has(session)) began.set(session, Date.now());
+  const ran = Date.now() - began.get(session)!, n = Math.floor(ran / intervalMs);
+  useEffect(() => { if (!words.length) return; const t = setTimeout(() => tick((x) => x + 1), intervalMs - (ran % intervalMs) + 5); return () => clearTimeout(t); });
+  if (!words.length) return plain;
+  return html`<span class="sr">Working</span><span class="word" aria-hidden="true" key=${n}>${words[n % words.length] + suffix}</span>`;
+}
 /** The line under the last item while the agent works. It has its own part so that each change redraws only it. */
 function Status({ session }: { session: Session }) {
-  if (session.compacting.value) return null;
+  if (!session.working.value) began.delete(session);
+  if (session.compacting.value || session.conn.value !== 'open') return null;
   const busy = session.subs.value.filter((s) => !s.done).length;
   // They work on in the background while the agent waits for the next message.
   if (!session.working.value) return busy ? html`<p class="status" role="status"><span class="mark run"></span>${busy === 1 ? '1 sub-agent is' : busy + ' sub-agents are'} at work</p>` : null;
-  return html`<p class="status" role="status"><span class="mark run"></span>${session.status.value || 'Working'}</p>`;
+  return html`<p class="status" role="status"><span class="mark run"></span>${/^(thinking|writing|working)?$/i.test(session.status.value) ? html`<${Words} session=${session}/>` : session.status.value}</p>`;
 }
 const Body = register('transcript', Transcript);
 

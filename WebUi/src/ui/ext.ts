@@ -18,6 +18,8 @@ interface Entry { id: string; ext: string; comp: Ext['components'][0]; rev: stri
 
 export const exts = signal<Ext[]>([]);
 export const extInfo = signal<{ enabled: boolean; templates: string[]; ready: boolean }>({ enabled: false, templates: [], ready: false });
+/** The words of the activity line, in the order and rhythm of the terminal. An extension may replace them at any time. */
+export const thinking = signal<{ words: string[]; intervalMs: number; suffix: string }>({ words: [], intervalMs: 2000, suffix: '' });
 export const registry = signal<Record<string, Entry>>({});
 /** Filled in by the workspace; an extension reads and changes the layout through its host. */
 export const layoutHook = { read: (): any => null, apply: (_ops: any[]): void => {} };
@@ -174,6 +176,8 @@ export async function refreshExts() {
     const r = await api('/api/ext');
     exts.value = r.extensions || [];         // first the list: "ready" with an old list would look as if everything were gone
     extInfo.value = { enabled: !!r.enabled, templates: r.templates || [], ready: true };
+    const t = r.thinking;
+    if (t?.words?.length && JSON.stringify(t) !== JSON.stringify(thinking.peek())) thinking.value = t;
     sync();
   } catch { extInfo.value = { ...extInfo.peek(), ready: true }; }
 }

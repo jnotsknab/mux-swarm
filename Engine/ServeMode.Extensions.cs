@@ -65,7 +65,7 @@ public static partial class ServeMode
         app.MapGet("/api/ext", (HttpContext c) => WriteJson(c, 200, new
         {
             enabled = App.Config.Extensions.Enabled, appsDir = ExtensionHub.AppsDirectory, templates = ExtensionHub.Templates,
-            extensions = ExtensionHub.List(),
+            extensions = ExtensionHub.List(), thinking = Thinking(),
         }));
         app.MapPost("/api/ext/{name}/call", HandleAppCall);
         app.Map("/api/ext/{name}/ws", HandleAppSocket);
@@ -115,6 +115,14 @@ public static partial class ServeMode
             var why = ExtensionLayout.Apply("api", await ReadBody(c));
             await WriteJson(c, why is null ? 200 : 400, new { error = why });
         });
+    }
+
+    /// <summary>The words of the activity indicator: <c>words</c> in the order the terminal shows them, <c>intervalMs</c>, <c>suffix</c>.
+    /// A change by an extension reaches open pages with <c>ui_apps_changed</c>, after which they read <c>/api/ext</c> again.</summary>
+    internal static object Thinking()
+    {
+        var (words, intervalMs, suffix) = ThinkingIndicator.Current();
+        return new { words, intervalMs, suffix };
     }
 
     private static Task WriteResult(HttpContext c, ExtensionHub.AppResult r) => WriteJson(c, r.Ok ? 200 : 409, r);

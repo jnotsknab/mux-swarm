@@ -85,6 +85,21 @@ public sealed class ConfigFileRoutesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TheWordsOfTheActivityLine_ComeWithTheList_AndFollowAnExtension()
+    {
+        async Task<JsonElement> Words() => JsonDocument.Parse(await _http.GetStringAsync("/api/ext")).RootElement.GetProperty("thinking").Clone();
+        var own = await Words();
+        Assert.Equal(ThinkingIndicator.Rotation(), own.GetProperty("words").EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal((2000, "..."), (own.GetProperty("intervalMs").GetInt32(), own.GetProperty("suffix").GetString()));
+        File.WriteAllText(Path.Combine(_root, "installed", "tool", "extension.json"),
+            "{\"name\":\"tool\",\"thinking\":{\"quips\":[\"Breathing\",\"Waiting\"],\"quipIntervalMs\":4000,\"shuffle\":false,\"suffix\":\"~\"}}");
+        ExtensionHub.Load(App.Config);
+        var theirs = await Words();
+        Assert.Equal(["Breathing", "Waiting"], theirs.GetProperty("words").EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal((4000, "~"), (theirs.GetProperty("intervalMs").GetInt32(), theirs.GetProperty("suffix").GetString()));
+    }
+
+    [Fact]
     public async Task PickingAVoice_KeepsTheEditedFile()
     {
         Assert.Equal(HttpStatusCode.OK, (await Post("/api/speech/voice", """{"voice":"alloy"}""")).StatusCode);
