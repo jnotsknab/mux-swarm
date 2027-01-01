@@ -568,8 +568,9 @@ span.g-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-
 .agent .meta { justify-content: flex-start; margin: 2px 0 0 -6px; }
 .undone { opacity: .45; } .undone .bubble p { text-decoration: line-through; }
 .user { display: grid; justify-items: end; gap: 2px; padding-top: 8px; }
-.user .bubble { max-width: 82%; padding: 7px 13px; background: var(--tint); border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; }
-.user .bubble p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--prose-size); max-width: none; padding: 0; background: none; border: 0; }
+.user .bubble { max-width: 82%; padding: 8px 12px; background: var(--tint); border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; }
+/* The size of the message box it was written in. A blank line is a gap between paragraphs, not a whole empty line. */
+.user .bubble p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--ui-size); line-height: calc(1.5 * var(--lh, 1)); max-width: none; margin: 0; padding: 0; background: none; border: 0; } .user .bubble p + p { margin-top: .6em; }
 .user .steer { font-style: italic; }
 .attached { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 82%; } .attached span { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; font-size: var(--small); border: 1px solid var(--border); border-radius: var(--radius); }
 
