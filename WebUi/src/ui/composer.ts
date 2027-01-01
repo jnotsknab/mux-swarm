@@ -7,6 +7,7 @@ import { Popover, Menu, ask, overlayOpen } from './pop.js';
 import { Pickers, ContextGauge, atMenu, leave, sure } from './pickers.js';
 import { remote, remoteSocket } from './graph/remote.js';
 import { shareDialog } from './export.js';
+import { openStart } from './start.js';
 import { copy } from './fold.js';
 import { api } from '../api.js';
 import { prefs } from '../prefs.js';
@@ -52,6 +53,9 @@ function local(session: Session, text: string): boolean {
     return true;
   }
   if (cmd === '/clear-screen' || cmd === '/cls' || cmd === '/clear-ui') { session.clear(); return true; }
+  // Alone it opens the panel; with a wish in a thread it goes to the main conversation, which hooks and tools belong to.
+  if (text.toLowerCase() === '/onboard') { void openStart(); return true; }
+  if (cmd === '/onboard' && session.id) { dispatchEvent(new CustomEvent('mux:onboard', { detail: text.slice(9) })); return true; }
   if (cmd === '/share') { shareDialog(session); return true; }
   if (cmd === '/clear') { toast('/clear is not available here. Ctrl+L clears the screen, /wipe clears the context.'); return true; }
   return false;

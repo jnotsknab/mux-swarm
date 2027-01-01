@@ -1,4 +1,5 @@
 // The conversation: turns, streaming text, reasoning, tool calls, sub-agents and prompt cards.
+import { Offer } from './start.js';
 import { html, signal, useEffect, useLayoutEffect, useRef, useState } from 'mux';
 import { Icon } from './icons.js';
 import { Markdown } from './md.js';
@@ -230,7 +231,7 @@ function Welcome({ session }: { session: Session }) {
   const last = sessions.value[0], tip = health.value.tip?.text;
   return html`<div class="welcome" data-mux="splash"><h1 data-mux="splash-title">What are we working on?</h1>
     <p>${session.mode.value ? 'This session is ready.' : 'Type a message to start a session with the lead agent. Mode, agent and model are in the message box.'}</p>
-    <div class="starters">${STARTERS.map(([t, s]) => html`<button type="button" key=${t} onClick=${() => { session.draft.value = t; void submit(session); }}><b>${t}</b><small>${s}</small></button>`)}</div>
+    <${Offer}/><div class="starters">${STARTERS.map(([t, s]) => html`<button type="button" key=${t} onClick=${() => { session.draft.value = t; void submit(session); }}><b>${t}</b><small>${s}</small></button>`)}</div>
     <div class="row wrap">${!session.mode.value && html`<button type="button" class="btn" onClick=${() => run(session, '/agent')}>New session</button>`}
       ${last && html`<button type="button" class="btn" onClick=${() => resume(last.name)}>Resume last</button>`}</div>
     ${tip && html`<p class="tip">${tip}</p>`}

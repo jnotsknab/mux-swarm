@@ -1,5 +1,10 @@
 [
  {
+  "name": "onboarding",
+  "title": "Get started",
+  "description": "Make Mux yours: say what you want and the agent sets it up with you, with a way back. Also a short tour and what is new."
+ },
+ {
   "name": "jobs",
   "title": "Jobs",
   "description": "Give the agent tasks for the background: each runs in its own session beside your conversation and asks you when it needs you.",
