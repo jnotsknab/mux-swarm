@@ -233,23 +233,25 @@ progress { appearance: none; width: 100%; height: 5px; border: 0; border-radius:
 .dock-sash::after { content: ""; position: absolute; inset: 0 3px; background: var(--accent); opacity: 0; transition: opacity var(--t1); }
 .dock-sash:hover::after, .dock-sash:focus-visible::after, .drag .dock-sash::after { opacity: .75; } .dock-sash:focus-visible { outline: none; }
 
-.dock-top { display: flex; gap: 6px; padding: 10px 8px 8px 10px; align-items: center; }
-.newt { flex: 1; display: flex; gap: 1px; position: relative; } .newt > .btn:first-child { flex: 1; justify-content: center; border-radius: var(--radius) 0 0 var(--radius); }
-.newt > .pickagent { padding: 0 7px; border-radius: 0 var(--radius) var(--radius) 0; } .pickagent .icon { transform: rotate(90deg); }
-.flip { display: block; transform: rotate(180deg); }
-.dock-search { display: flex; align-items: center; gap: 8px; margin: 0 10px 6px; padding: 0 9px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--input); color: var(--muted); }
-.dock-search:focus-within { border-color: var(--accent); }
+.dock-in { --side: max(12px, var(--bar, 0px)); --row: min(10px, var(--radius) * 2); } /* --bar: the width of a scroll bar here, so that everything ends on one line */
+.dock-top { display: flex; gap: 6px; padding: 12px var(--side) 10px 12px; align-items: center; }
+.newt > .btn.main { min-height: 36px; background: color-mix(in srgb, var(--text) 8%, transparent); border-color: transparent; color: var(--text); font-weight: 600; } .newt > .btn.main:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 14%, transparent); } .newt > .btn.main:disabled { color: var(--muted); }
+.newt { flex: 1; display: flex; gap: 1px; position: relative; } .newt > .btn:first-child { flex: 1; padding-left: 10px; border-radius: var(--row) 0 0 var(--row); }
+.newt > .pickagent { padding: 0 9px; border-radius: 0 var(--row) var(--row) 0; } .pickagent .icon { transform: rotate(90deg); }
+.flip { display: block; transform: rotate(180deg); } .dock-top > .ib { margin-right: -6px; }
+.dock-search { display: flex; align-items: center; gap: 8px; margin: 0 var(--side) 8px 12px; padding: 0 9px; border: 1px solid transparent; border-radius: var(--row); background: color-mix(in srgb, var(--text) 4%, transparent); color: var(--muted); }
+.dock-search:focus-within { border-color: var(--accent); background: var(--input); }
 .dock-search input { flex: 1; min-width: 0; height: 30px; border: 0; background: none; outline: none; color: var(--text); }
 .dock-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 /* Threads take what they need up to two thirds; saved sessions always keep the rest, so neither can push the other out. */
-.dock-scroll > section { overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; min-height: 0; }
-.dock-scroll > .threads { flex: 0 1 auto; } .dock-scroll > .prev { flex: 1 1 0; min-height: 150px; padding-bottom: 12px; }
-.dock-scroll h2 { position: sticky; top: 0; z-index: 2; background: var(--bg); padding-top: 4px; }
-@media (max-height: 620px) { .dock-scroll { display: block; overflow: hidden auto; } .dock-scroll > section { overflow: visible; max-height: none; } }
-.dock-in h2 { display: flex; align-items: baseline; gap: 8px; margin: 8px 10px 0; padding: 0 0 4px; font-size: var(--ui-size); font-weight: 600; border-bottom: 3px double color-mix(in srgb, var(--text) 30%, transparent); }
+.dock-scroll > section { overflow: hidden auto; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--border) transparent; min-height: 0; }
+.dock-scroll > .threads { flex: 0 1 auto; } .dock-scroll > .prev { flex: 1 1 0; min-height: 138px; padding-bottom: 12px; }
+.dock-scroll h2 { position: sticky; top: 0; z-index: 2; background: var(--bg); }
+@media (max-height: 620px) { .dock-scroll { display: block; overflow: hidden auto; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--border) transparent; } .dock-scroll > section { overflow: visible; max-height: none; } }
+.dock-in h2 { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 10px calc(var(--side) + 10px - var(--bar, 0px)) 6px 22px; font-size: var(--small); font-weight: 600; }
 .dock-in h2 small { margin-left: auto; font-weight: 400; font-variant-numeric: tabular-nums; } .dock-in h2 em { font-weight: 600; font-style: italic; font-size: var(--small); color: var(--amber); }
-.dock-in h3 { display: flex; align-items: center; gap: 5px; margin: 12px 10px 2px; font-size: var(--small); font-weight: 400; font-style: italic; color: var(--muted); }
-.dock-in .empty { margin: 10px 12px; color: var(--muted); font-size: var(--small); }
+.dock-in h3 { display: flex; align-items: center; gap: 5px; margin: 18px 22px 4px; font-size: 12px; font-weight: 400; color: var(--muted); } .dock-in h2 + h3 { margin-top: 4px; }
+.dock-in .empty { margin: 8px 22px; color: var(--muted); font-size: var(--small); }
 .ram { display: flex; align-items: center; gap: 6px; margin: 6px 10px 0; font-size: var(--small); color: var(--amber); } .ram span { flex: 1; } .ram button { width: 28px; height: 24px; display: grid; place-items: center; color: var(--muted); }
 
 /* state signs: the shape carries the meaning, colour only helps */
@@ -258,26 +260,30 @@ progress { appearance: none; width: 100%; height: 5px; border: 0; border-radius:
 .sign.unread { border-color: var(--accent); background: var(--accent); }
 .sign.done { border-color: var(--green); background: var(--green); width: 7px; height: 7px; margin: 0 1.5px; }
 
-/* rows, shared */
-.thr { position: relative; display: block; width: 100%; padding: 5px 12px 6px 12px; border-bottom: 1px solid var(--border); cursor: pointer; text-align: left; transition: background var(--t1); }
-.thr:hover { background: var(--tint); } .thr:focus-visible, .ses:focus-visible { outline-offset: -2px; }
-.thr.on :is(time, .l3), .wire.on:is(.is-idle, .is-done) .l2 { color: color-mix(in srgb, var(--muted) 78%, var(--text)); }
+/* rows, shared: a thread is a card, a saved session a plain row. The chosen one is filled, in the colour of --mark, and its words keep their place. */
+.thr, .ses { --fill: var(--bg); margin: 0 calc(var(--side) - var(--bar, 0px)) 0 12px; background: var(--fill); border-radius: var(--row); cursor: pointer; text-align: left; transition: background var(--t1); }
+.thr { --fill: color-mix(in srgb, var(--text) 4%, var(--bg)); position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; padding: 6px 10px; } .thr + .thr { margin-top: 3px; }
+:is(.thr, .ses):hover { --fill: color-mix(in srgb, var(--text) 8%, var(--bg)); } :is(.thr, .ses)[aria-current="true"] { --fill: color-mix(in srgb, var(--mark) 21%, var(--bg)); }
+.thr .face { --cut: var(--fill); }
+@media (forced-colors: active) { :is(.thr, .ses)[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
+.thr:focus-visible, .ses:focus-visible { outline-offset: -2px; }
+:is(.thr, .ses)[aria-current="true"] :is(time, .l3, .snip), .wire.on:is(.is-idle, .is-done) .l2 { color: color-mix(in srgb, var(--muted) 45%, var(--text)); }
 .thr .l1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .thr .name { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
 .thr:is(.is-waiting, .is-failed, .is-unread) .name { font-weight: 600; }
 .thr time { flex: none; margin-left: auto; font-size: var(--small); color: var(--muted); font-variant-numeric: lining-nums tabular-nums; }
 .thr:hover time, .thr:focus-within time { visibility: hidden; }
-.more { position: absolute; top: 5px; right: 7px; width: 28px; height: 24px; display: grid; place-items: center; border-radius: var(--radius); color: var(--muted); opacity: 0; font-weight: 700; letter-spacing: 1px; }
+.more { position: absolute; top: 5px; right: 5px; width: 28px; height: 24px; display: grid; place-items: center; border-radius: var(--radius); color: var(--muted); opacity: 0; font-weight: 700; letter-spacing: 1px; }
 .thr:hover > .more, .thr:focus-within > .more { opacity: 1; } .more:hover { background: var(--tint); color: var(--text); }
 .rename { flex: 1; min-width: 0; width: 100%; padding: 0 4px; border: 1px solid var(--accent); border-radius: 2px; background: var(--input); font-weight: 600; outline: none; }
-.subs { margin: 6px 0 0; padding-left: 12px; border-left: 1px solid var(--edge); display: grid; gap: 2px; font-size: var(--small); }
+.subs { margin: 6px 0 0; display: grid; gap: 2px; font-size: var(--small); }
 .subs li { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--muted); } .subs b { flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: var(--text); white-space: nowrap; } .subs li > span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 /* A: Wire */
-.threads h2 { margin-bottom: 3px; } .wire { padding-left: 51px; min-height: 45px; } .wire > .l1 > .face { position: absolute; left: 11px; top: 9px; } .wire > .l1 > .marked {  } .wire .l2 { margin: 5px 0 0; height: 18px; overflow: hidden; font-size: 13px; line-height: 18px; color: var(--text); white-space: nowrap; } .wire .l2.cmd { font: 400 12px/18px var(--mono); } .answer-here { margin: 3px 0 0; } .ans { min-height: 24px; padding: 0 9px; border: 1px solid var(--amber); border-radius: var(--radius); font-size: var(--small); }
+.wire { padding-left: 46px; min-height: 46px; } .wire > .l1 > .face { position: absolute; left: 10px; top: 9px; } .wire .l2 { margin: 0; height: 18px; overflow: hidden; font-size: 13px; line-height: 18px; color: var(--text); white-space: nowrap; } .wire .l2.cmd { font: 400 12px/18px var(--mono); } .answer-here { margin: 3px 0 0; } .ans { min-height: 24px; padding: 0 9px; border: 1px solid var(--amber); border-radius: var(--radius); font-size: var(--small); }
 .wire .l2 .roll { display: block; overflow: hidden; text-overflow: ellipsis; animation: roll 260ms var(--out); } .wire .l2 b { font-weight: 700; }
 .wire:is(.is-idle, .is-done) .l2 { color: var(--muted); }
-.wire.is-waiting .l2 b { color: var(--amber); } .wire.is-failed .l2 b { color: var(--red); } .wire.is-unread .l2 b { color: var(--accent); }
+.wire .l2 b { --state: var(--text); color: var(--state); } .wire.is-waiting .l2 b { --state: var(--amber); } .wire.is-failed .l2 b { --state: var(--red); } .wire.is-unread .l2 b { --state: var(--accent); } .wire.on .l2 b { color: color-mix(in srgb, var(--state) 50%, var(--text)); }
 .wire .l3 { margin: 1px 0 0; font-size: 12px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } .wire .l3 em { color: var(--amber); font-style: normal; }
 @keyframes roll { from { transform: translateY(100%); opacity: 0; } }
 :root[data-motion="less"] .roll { animation: none !important; }
@@ -311,17 +317,16 @@ button.chan.free { display: flex; align-items: baseline; gap: 8px; color: var(--
 
 /* previous sessions: one line each, so many fit */
 .prev { margin-top: 6px; }
-.ses { position: relative; display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 2px 12px; cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 30px; }
-.ses:hover { background: var(--tint); } 
+.ses { position: relative; display: flex; align-items: center; gap: 18px; min-height: 40px; padding: 4px 10px; content-visibility: auto; contain-intrinsic-size: auto 40px; }
 .ses .name { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ses:has(.snip) { flex-wrap: wrap; row-gap: 0; } .ses .snip { flex-basis: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: 12px; }
+.ses:has(.snip) { flex-wrap: wrap; row-gap: 0; align-content: center; } .ses .snip { flex-basis: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: 12px; }
 .ses time { margin-left: auto; font-size: 12px; color: var(--muted); font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; }
-.ses .acts { position: absolute; right: 7px; margin-left: 0; display: flex; opacity: 0; pointer-events: none; background: var(--bg); border-radius: var(--radius); }
+.ses .acts { position: absolute; right: 5px; margin-left: 0; display: flex; opacity: 0; pointer-events: none; background: var(--fill); border-radius: var(--radius); }
 .ses .acts button { width: 28px; height: 26px; display: grid; place-items: center; color: var(--muted); border-radius: var(--radius); } .ses .acts button:hover { background: var(--tint); color: var(--text); } .ses .acts .pinned { color: var(--accent); }
 .ses:hover .acts, .ses:focus-within .acts { opacity: 1; pointer-events: auto; } .ses:hover time, .ses:focus-within time { visibility: hidden; }
 .showmore { margin: 8px 8px 0; }
 
-.dock-foot { display: flex; border-top: 1px solid var(--border); padding: 4px; }
+.dock-foot { display: flex; padding: 4px 6px 6px; }
 .dock-foot button { flex: 1; min-width: 0; display: grid; justify-items: center; gap: 1px; padding: 4px 0 2px; border-radius: var(--radius); color: var(--muted); font-size: 12px; } .dock-foot button:hover { background: var(--tint); color: var(--text); }
 
 .rail { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0; height: 100%; overflow-y: auto; scrollbar-width: none; }
@@ -352,7 +357,7 @@ button.chan.free { display: flex; align-items: baseline; gap: 8px; color: var(--
 
 @media (hover: none) { .ses .acts { position: static; opacity: 1; pointer-events: auto; background: none; } .ses .acts button:first-child:not(.pinned) { display: none; } .ses:hover time, .ses:focus-within time { visibility: visible; } .more { opacity: 1; } .thr time { margin-right: 28px; } .thr:hover time, .thr:focus-within time { visibility: visible; } }
 @media (max-width: 760px) {
-  .dock-in .thr, .dock-in .ses { min-height: 44px; } .dock-in .ram button, .dock-in .ans { min-width: 40px; min-height: 36px; } .dock-in .ses .acts button { width: 36px; height: 40px; } .dock-in .dock-top .ib { width: 40px; height: 36px; } .dock-in .more { width: 36px; height: 32px; top: 0; } .choices button, .rowmenu button { min-height: 40px; } .dock-search input { font-size: 16px; height: 40px; }
+  .dock-in .thr, .dock-in .ses { min-height: 44px; } .dock-in .ram button, .dock-in .ans { min-width: 40px; min-height: 36px; } .dock-in .ses .acts button { width: 36px; height: 40px; } .dock-in .dock-top .ib { width: 40px; height: 36px; } .dock-in .more { width: 36px; height: 32px; top: 4px; } .choices button, .rowmenu button { min-height: 40px; } .dock-search input { font-size: 16px; height: 40px; }
   .proto { gap: 2px; margin: 0; padding: 0 2px; } .proto .tag, .proto select { display: none; } .proto .seg button { font-size: 12px; padding: 2px 4px; }
   header .spaces { display: none; } header [aria-label="Layout"], header [title="Open a panel"] { display: none; }
 }
@@ -375,9 +380,9 @@ button.chan.free { padding-top: 5px; padding-bottom: 5px; }
 .lead { padding-top: 7px; padding-bottom: 8px; } .choices { gap: 3px; margin-top: 6px; } .choices button { min-height: 26px; padding-top: 1px; padding-bottom: 1px; }
 .lead .byline { margin-top: 4px; } .choices .hint { margin: 0; font-size: 12px; color: var(--muted); }
 @media (max-height: 940px) and (min-width: 761px) { .d-front .lead .byline { display: none; } .d-front .brief { padding-top: 3px; padding-bottom: 3px; } .d-front .lead .head .name { -webkit-line-clamp: 2; } .d-front .lead .deck { -webkit-line-clamp: 1; } }
-@media (max-height: 800px) and (min-width: 761px) { .wire .l3, .key, .chan .tape:not(.thin) { display: none; } .thr { padding-top: 2px; padding-bottom: 3px; } .d-front .brief .l2 { display: none; } }
-/* The list fades at its lower edge instead of slicing a row against the footer. */
-.dock-scroll > .prev { mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); padding-bottom: 24px; }
+@media (max-height: 800px) and (min-width: 761px) { .key, .chan .tape:not(.thin) { display: none; } .thr { padding-top: 4px; padding-bottom: 4px; } .wire { min-height: 42px; } .wire > .l1 > .face { top: 8px; } .d-front .brief .l2 { display: none; } }
+/* A list fades at its lower edge while more follows, instead of slicing a row. */
+@supports (animation-timeline: scroll()) { .dock-scroll > section { mask-image: linear-gradient(#000 calc(100% - var(--g)), transparent); animation: more-below linear both; animation-timeline: scroll(self); } } @keyframes more-below { 0%, 90% { --g: 26px; } 100% { --g: 0px; } }
 /* Cross-fade in turn, so the rail icons are not drawn over a list that is still fading. */
 :root[data-slide="on"] .dock:not(.drawer).shut .pane-full, :root[data-slide="on"] .dock:not(.drawer).open .pane-rail { transition-duration: 90ms; }
 :root[data-slide="on"] .dock:not(.drawer).shut .pane-rail, :root[data-slide="on"] .dock:not(.drawer).open .pane-full { transition-delay: 80ms; transition-duration: 150ms; }
@@ -438,8 +443,6 @@ header .hb .sign { margin-left: 3px; }
 .menu.modes-menu { width: 190px; } .menu.modes-menu label { display: flex; gap: 8px; align-items: center; padding: 5px 4px; cursor: pointer; }
 .diff { margin: 6px 0 10px; }
 .diff .add { background: color-mix(in srgb, var(--green) 22%, var(--card)); } .diff .del { background: color-mix(in srgb, var(--red) 20%, var(--card)); }
-.dock-in h2 small { padding-left: 10px; }
-.dock-in .empty { padding-top: 4px; }
 
 .above { width: min(calc(100% - 28px), 704px); margin: 0 auto; } .above:empty { display: none; } .above > :last-child { margin-bottom: 8px; }
 .turn-on { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 9px 10px 9px 14px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--input); }
@@ -712,7 +715,7 @@ pre.raw { margin: 0; max-width: 100%; overflow: auto; white-space: pre-wrap; ove
 
 /* ---- the nameplate: what is selected ----
    The printer's lozenge opened up to hold the words: a solid plate with pointed ends, the words set in reverse. It is
-   the only sign of a selection in the whole page. The focused tile is told by its frame, work by the beating lozenge.
+   the sign of a selection in the whole page, except for the cards and rows of the sidebar, which are filled. The focused tile is told by its frame, work by the beating lozenge.
    For a row: put class "marked" on the element that holds just the words. The plate shows when the row around it has
    aria-current, aria-selected, aria-pressed or aria-checked "true". It fills room the words always have, so nothing
    moves or changes width. Never a coloured bar at an edge. Colours: --mark and --on-mark. */
@@ -720,7 +723,7 @@ pre.raw { margin: 0; max-width: 100%; overflow: auto; white-space: pre-wrap; ove
 :root { --mark: var(--text); --on-mark: var(--bg); --plate: polygon(6px 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 6px 100%, 0 50%); --lozenge: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
 .marked { display: inline-block; max-width: 100%; box-sizing: content-box; padding: 1px 9px; margin: -1px -9px; } .marked:not(:first-child) { margin-left: -4px; } .marked.ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: calc(100% - 18px); }
 :is([aria-current="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]) > .marked, :is([aria-current="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]) > * > .marked { background: var(--mark); color: var(--on-mark); clip-path: var(--plate); }
-.thr > .l1 > .name.marked { margin-left: -9px; margin-right: 0; } .ses .name.marked { margin-right: 0; }
+.dock-in :is(.thr, .ses) .name.marked { margin: 0; padding: 0; background: none; color: inherit; clip-path: none; } .dock-in .ses:not([aria-current="true"]) .name.marked { color: color-mix(in srgb, var(--text) 80%, var(--muted)); }
 .pm-text { padding-left: 4px; } .pm-text .marked { justify-self: start; }
 /* Tabs and buttons that hold only an icon and words are the plate themselves. */
 .seg > button, .pseg > button, .ws-modes > button, .swatches > button, .spaces > button, .chip-t, .tab, .phone-tabs > button { position: relative; isolation: isolate; } :is(.tab, .phone-tabs > button) > .marked { all: unset; } .phone-tabs > button > .marked { max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

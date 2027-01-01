@@ -200,10 +200,15 @@ public class WebNextLookTests(BrowserFixture browser) : IClassFixture<BrowserFix
         const string boxes = "(s) => [...document.querySelectorAll(s)].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join(); })";
         const string marked = "(s) => [...document.querySelectorAll(s)].filter((e) => getComputedStyle(e).clipPath !== 'none').map((e) => e.textContent)";
         var before = await page.EvaluateAsync<string[]>(boxes, ".thr, .thr .name, .ses, .ses .name");
-        Assert.Equal(["Main"], await page.EvaluateAsync<string[]>(marked, ".thr .marked, .ses .marked"));
+        // In the sidebar the whole card or row is filled; its words stay as they are.
+        const string filled = "() => { const all = [...document.querySelectorAll('.thr, .ses')], fill = (e) => getComputedStyle(e).backgroundColor, usual = (e) => all.filter((x) => x.className.split(' ')[0] === e.className.split(' ')[0] && x.getAttribute('aria-current') !== 'true').map(fill); return all.filter((e) => e.getAttribute('aria-current') === 'true' && !usual(e).includes(fill(e))).map((e) => e.querySelector('.name').textContent); }";
+        await page.Mouse.MoveAsync(900, 300);
+        Assert.Equal(["Main"], await page.EvaluateAsync<string[]>(filled));
         await page.Locator(".ses").ClickAsync();
         await Expect(page.Locator(".ses[aria-current=true]")).ToHaveCountAsync(1);
-        Assert.Equal(["Old talk"], await page.EvaluateAsync<string[]>(marked, ".thr .marked, .ses .marked"));
+        await page.Mouse.MoveAsync(900, 300);
+        Assert.Equal(["Old talk"], await page.EvaluateAsync<string[]>(filled));
+        Assert.Empty(await page.EvaluateAsync<string[]>(marked, ".thr .marked, .ses .marked"));
         Assert.Equal(before, await page.EvaluateAsync<string[]>(boxes, ".thr, .thr .name, .ses, .ses .name"));
 
         await page.EvaluateAsync("dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'settings' }))");
@@ -232,7 +237,23 @@ public class WebNextLookTests(BrowserFixture browser) : IClassFixture<BrowserFix
         await page.EvaluateAsync("dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'settings' }))");
         await Expect(page.Locator(".set-body nav button").First).ToBeVisibleAsync();
 
-        foreach (var selector in new[] { ".thr[aria-current=true] .marked", ".set-body nav [aria-current=true] .marked", ".set-page .seg > [aria-pressed=true]", ".spaces > [aria-current=true]" })
+        // The quiet words of the sidebar and the message box, on the fill behind them.
+        Assert.Equal("", await page.EvaluateAsync<string>("""
+            () => {
+              const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), bad = [];
+              const at = (v) => { c.clearRect(0, 0, 1, 1); c.fillStyle = v; c.fillRect(0, 0, 1, 1); return c.getImageData(0, 0, 1, 1).data; };
+              const lum = (d) => { const f = (n) => { n /= 255; return n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4; }; return .2126 * f(d[0]) + .7152 * f(d[1]) + .0722 * f(d[2]); };
+              for (const s of ['.thr.on .name', '.thr.on time', '.thr:not(.on) .name', '.thr:not(.on) time', '.ses .name', '.ses time', '.composer .pick', '.composer textarea']) {
+                const e = [...document.querySelectorAll(s)].find((x) => x.getClientRects().length); if (!e) { bad.push(s + ' is missing'); continue; }
+                let b = e; while (at(getComputedStyle(b).backgroundColor)[3] < 255) b = b.parentElement;
+                const x = lum(at(getComputedStyle(e).color)), y = lum(at(getComputedStyle(b).backgroundColor)), n = (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
+                if (n < 4.5) bad.push(s + ' ' + n.toFixed(1));
+              }
+              return bad.join(', ');
+            }
+            """));
+
+        foreach (var selector in new[] { ".set-body nav [aria-current=true] .marked", ".set-page .seg > [aria-pressed=true]", ".spaces > [aria-current=true]" })
         {
             var it = page.Locator(selector).First;
             await it.HoverAsync();
