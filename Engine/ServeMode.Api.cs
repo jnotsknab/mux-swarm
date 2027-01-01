@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
@@ -164,6 +164,9 @@ public static partial class ServeMode
         {
             case MuxSwarm.State.DaemonRunner.WebhookEnqueue.Accepted:
                 await WriteJson(context, 202, new { accepted = true, id, deliveryId });
+                return;
+            case MuxSwarm.State.DaemonRunner.WebhookEnqueue.Muted:
+                await WriteJson(context, 409, new { error = "This webhook trigger is muted" });
                 return;
             case MuxSwarm.State.DaemonRunner.WebhookEnqueue.Cooldown:
                 context.Response.Headers.Append("Retry-After", Math.Max(1, retryAfter).ToString());
@@ -1123,24 +1126,20 @@ public static partial class ServeMode
             check = t.Check,
             command = t.Command,
             interval = t.EffectiveInterval,
-            enabled = !DisabledTriggers.Contains(t.Id),
+            enabled = !t.Muted,
+            state = App.DaemonRunner?.StateOf(t) ?? (t.Muted ? "muted" : State.DaemonHost.WhyNot(t) ?? "stopped"),
+            saved = State.DaemonHost.IsSaved(t.Id),
             nextFire = next,
             lastFired = App.DaemonRunner?.LastFired(t.Id),
         };
     }
 
-    /// <summary>
-    /// Trigger ids muted at runtime from the web UI. Kept in memory (not written back to
-    /// Config.json) so a UI toggle is a session-scoped mute, matching how the daemon
-    /// treats other runtime state. The daemon loop consults this before firing.
-    /// </summary>
-    public static readonly HashSet<string> DisabledTriggers = new(StringComparer.OrdinalIgnoreCase);
-
     // GET /api/daemon
     private static async Task HandleDaemon(HttpContext context)
     {
+        State.DaemonHost.Sync();
         var cfg = App.Config.Daemon;
-        var triggers = (cfg?.Triggers ?? []).Select(TriggerView).ToList();
+        var triggers = State.DaemonHost.All().Select(TriggerView).ToList();
         await WriteJson(context, 200, new
         {
             enabled = cfg?.Enabled == true,
@@ -1169,26 +1168,10 @@ public static partial class ServeMode
             return;
         }
 
-        App.Config.Daemon ??= new DaemonConfig();
-        App.Config.Daemon.Enabled = enabled;
-
-        // Flipping the config flag is not enough: the DaemonRunner is only booted at
-        // process start (--daemon). Web callers expect the toggle to actually start/stop
-        // the background runner, so drive it the same way "/daemon on|off" does. Without
-        // this, an enabled daemon never fires and its output never streams.
-        bool running;
-        if (enabled)
-        {
-            running = await Task.Run(() => State.DaemonCommand.EnsureStarted() is not null,
-                context.RequestAborted);
-        }
-        else
-        {
-            State.DaemonCommand.Stop();
-            running = false;
-        }
-
-        await WriteJson(context, 200, new { enabled, running });
+        // Saved, so it holds after a restart and in every other Mux process on this Config.json.
+        var error = await Task.Run(() => enabled ? State.DaemonHost.TurnOn() : State.DaemonHost.TurnOff());
+        if (error is not null) MuxConsole.WriteWarning($"[daemon] Not saved, so only until the next start: {error}");
+        await WriteJson(context, 200, new { enabled, running = App.DaemonRunner is { IsStarted: true }, saved = error is null });
     }
 
     // POST /api/daemon/{id}/toggle   body: { enabled }
@@ -1201,8 +1184,8 @@ public static partial class ServeMode
             return;
         }
 
-        var trigger = (App.Config.Daemon?.Triggers ?? []).FirstOrDefault(t =>
-            string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase));
+        State.DaemonHost.Sync();
+        var trigger = State.DaemonHost.Find(id);
         if (trigger is null)
         {
             await WriteJson(context, 404, new { error = $"No such trigger: {id}" });
@@ -1221,36 +1204,12 @@ public static partial class ServeMode
             return;
         }
 
-        if (enabled) DisabledTriggers.Remove(trigger.Id);
-        else DisabledTriggers.Add(trigger.Id);
-
-        await WriteJson(context, 200, TriggerView(trigger));
-    }
-
-    /// <summary>
-    /// Add or remove one trigger in Config.json as it is on disk (create/delete are durable, unlike the
-    /// session-scoped mute). A trigger added while the daemon is on also keeps it on after a restart.
-    /// </summary>
-    private static string? PersistTrigger(DaemonTrigger trigger, bool add)
-    {
-        try
+        if (State.DaemonHost.SetMuted(trigger, !enabled) is { } err)
         {
-            ConfigFile.Update(root =>
-            {
-                var daemon = root.Section("daemon");
-                if (daemon["triggers"] is not JsonArray triggers) daemon["triggers"] = triggers = [];
-                triggers.RemoveAll(t => t is JsonObject o && o["id"]?.GetValueKind() == JsonValueKind.String
-                    && string.Equals(o["id"]!.GetValue<string>(), trigger.Id, StringComparison.OrdinalIgnoreCase));
-                if (!add) return;
-                triggers.Add(JsonSerializer.SerializeToNode(trigger, Setup.Setup.CfgSerialOpts));
-                if (App.Config.Daemon?.Enabled == true) daemon["enabled"] = true;
-            });
-            return null;
+            await WriteJson(context, 500, new { error = "Could not write Config.json: " + err });
+            return;
         }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
-        {
-            return ex.Message;
-        }
+        await WriteJson(context, 200, TriggerView(State.DaemonHost.Find(id) ?? trigger));
     }
 
     // POST /api/daemon/trigger
@@ -1296,8 +1255,8 @@ public static partial class ServeMode
             return;
         }
 
-        App.Config.Daemon ??= new DaemonConfig();
-        if (App.Config.Daemon.Triggers.Any(t => string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase)))
+        State.DaemonHost.Sync();
+        if (State.DaemonHost.Find(id) is not null)
         {
             await WriteJson(context, 409, new { error = $"A trigger named '{id}' already exists" });
             return;
@@ -1368,22 +1327,11 @@ public static partial class ServeMode
             return;
         }
 
-        App.Config.Daemon.Triggers.Add(trigger);
-
-        if (PersistTrigger(trigger, add: true) is { } err)
+        // A running daemon starts it at once; otherwise it waits for the daemon.
+        if (State.DaemonHost.Save(trigger) is { } err)
         {
-            App.Config.Daemon.Triggers.Remove(trigger);   // keep memory and disk in step
             await WriteJson(context, 500, new { error = "Could not write Config.json: " + err });
             return;
-        }
-
-        // Register with a LIVE runner so the trigger fires without a restart. Runtime add
-        // supports cron|watch|webhook; status triggers take effect on next daemon start.
-        // A cold daemon just persists (it will pick the trigger up when started).
-        if (App.DaemonRunner is { IsStarted: true } runner && type is "cron" or "watch" or "webhook"
-            && runner.AddTriggerRuntime(trigger) is not null)
-        {
-            MuxConsole.WriteMuted($"[daemon] Registered runtime trigger '{trigger.Id}'.");
         }
 
         await WriteJson(context, 201, TriggerView(trigger));
@@ -1393,26 +1341,20 @@ public static partial class ServeMode
     private static async Task HandleTriggerDelete(HttpContext context)
     {
         var id = context.Request.RouteValues["id"]?.ToString() ?? "";
-        var trigger = (App.Config.Daemon?.Triggers ?? []).FirstOrDefault(t =>
-            string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase));
+        State.DaemonHost.Sync();
+        var trigger = State.DaemonHost.Find(id);
         if (trigger is null)
         {
             await WriteJson(context, 404, new { error = $"No such trigger: {id}" });
             return;
         }
 
-        var index = App.Config.Daemon!.Triggers.IndexOf(trigger);
-        App.Config.Daemon.Triggers.Remove(trigger);
-
-        if (PersistTrigger(trigger, add: false) is { } err)
+        if (State.DaemonHost.IsSaved(trigger.Id) && State.DaemonHost.Remove(trigger.Id) is { } err)
         {
-            App.Config.Daemon.Triggers.Insert(index, trigger);
             await WriteJson(context, 500, new { error = "Could not write Config.json: " + err });
             return;
         }
-
-        DisabledTriggers.Remove(trigger.Id);
-        App.DaemonRunner?.CancelTrigger(trigger.Id);   // stop a runtime-added loop too (no-op for boot triggers)
+        App.DaemonRunner?.CancelTrigger(trigger.Id);   // one of this session only
         await WriteJson(context, 200, new { id = trigger.Id, deleted = true });
     }
 

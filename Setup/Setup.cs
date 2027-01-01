@@ -73,6 +73,7 @@ public static class Setup
 
         EnsureConfigInitialized();
         SwarmDefaults.EnsurePresent(_appConfig);
+        if (_appConfig.Daemon is { } daemon) MuxSwarm.State.DaemonStore.NameTriggers(daemon);
 
         if (_appConfig.Filesystem?.AllowedPaths != null
             && !_appConfig.Filesystem.AllowedPaths.Contains(PlatformContext.ContextDirectory))

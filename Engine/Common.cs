@@ -922,6 +922,7 @@ public static class Common
     {
         try
         {
+            MuxSwarm.State.DaemonHost.BeforeSave(config);
             var json = JsonSerializer.Serialize(config, CfgSerialOpts);
             ConfigFile.Write(PlatformContext.ConfigPath, json);
         }

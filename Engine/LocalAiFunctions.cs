@@ -215,24 +215,7 @@ public static class LocalAiFunctions
 
                 if (refreshDaemon)
                 {
-                    App.DaemonRunner?.DisposeAsync();
-                    if (App.Config.Daemon != null) App.DaemonRunner = new(App.Config.Daemon);
-
-                    if (App.ServePort > 0)
-                    {
-                        foreach (var trigger in App.Config.Daemon.Triggers
-                                     .Where(t => t.Type == "status" && t.Restart &&
-                                                 t.Check != null && t.Check.Contains($":{App.ServePort}")))
-                        {
-                            App.DaemonRunner?.RegisterRestart(trigger.Check!,
-                                () => ServeMode.StartAsync(App.ServePort));
-                        }
-                    }
-
-                    App.DaemonRunner?.Start(
-                        chatClientFactory: modelId => App.CreateChatClient(modelId),
-                        mcpTools: App.GetMcpTools()!.Cast<AITool>().ToList(),
-                        agentModels: Common.LoadAgentModels());
+                    await MuxSwarm.State.DaemonHost.RestartAsync();
                 }
 
                 // A refresh reconnects MCP servers and rebuilds App.McpTools, but the CURRENTLY-RUNNING

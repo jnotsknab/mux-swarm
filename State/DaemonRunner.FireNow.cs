@@ -9,11 +9,7 @@ public sealed partial class DaemonRunner
 
     private readonly ConcurrentDictionary<string, byte> _manual = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>A configured or runtime trigger by id.</summary>
-    internal DaemonTrigger? FindTrigger(string id) => _config.Triggers.Concat(_runtimeTriggers.Values)
-        .FirstOrDefault(t => string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase));
-
-    /// <summary>Run a trigger's goal now, outside its schedule. One manual run per trigger at a time.</summary>
+    /// <summary>Run a trigger's goal now, outside its schedule, also when it is muted. One manual run per trigger at a time.</summary>
     internal ManualFire FireNow(DaemonTrigger trigger)
     {
         if (!IsStarted) return ManualFire.NotStarted;
