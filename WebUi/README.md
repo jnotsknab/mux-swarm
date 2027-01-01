@@ -63,6 +63,8 @@ cached, so an update cannot mix old and new files. Scripts and styles added to t
 - One meaning, one icon (`src/ui/icons.ts`). Say nothing when there is nothing to say.
 - A thread is shown by its face (`src/ui/faces.ts`). What moves is a layer that only shifts, scales or fades, and stops
   under `:root[data-motion="less"]`.
+- No selector on `[style]` and no `:has()` on `.ws`, `.frame`, `.pane` or `.chat`: each new size during a drag would
+  search the whole page. A test checks it. Long lists use `Rows` from `src/ui/rows.ts`.
 
 ## Tests
 

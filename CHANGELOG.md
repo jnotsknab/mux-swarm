@@ -29,7 +29,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Jobs**, an extension that comes with Mux: give the agent tasks for the background. Each runs in its own session beside the conversation, shows its output and result, asks you
   when it needs you, and can be stopped. In the web page, in the terminal (`/jobs`) and as tools for the agent.
 
+- **The Extensions panel says when extensions are off** or the agent has no tools for them, with a button that turns them on.
+- **Schedules can be muted** with `/daemon mute` and `/daemon unmute`, or in the web page. A muted one is kept, does not fire, and can still be fired by hand.
+
 ### Changed
+- **Saved schedules run after every start**, in the terminal and with `--serve`, when the daemon is on. `/daemon on` and `/daemon off` are saved.
+  Several Mux processes on one install run each schedule once; threads, jobs, ACP, `--goal` and `--stdio` runs never do.
+- **The activity line of the web page cycles the words of the terminal**, also those of an extension.
+- **The message box and your own messages have the size of the interface text**, and the context view shows only "Cached" and "Free".
+- **Extensions may play sound and video from `https` addresses.** Scripts, styles and fonts of other sites stay blocked.
+- **Stream for clients:** every sub-agent frame has `run`, background work sends `delegation` too, and there are `delegation_end` and a `status` on `task_complete`.
 - **The new web UI is the default page of `--serve`.** The previous page is at `/?ui=classic`, and is also shown when the
   new page's files are missing.
 - **`!commands` work in the terminal only.** Lines from the web page, its threads, the chat bridges and workflow steps
@@ -51,6 +60,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--serve` ends on SIGTERM on Linux, together with its threads.
 - An unreadable data file of an extension is kept instead of being replaced by sample data.
 - Styles of extensions cannot hide or cover the sign-in form, a question of the agent or the way back to the normal look.
+- A sub-agent has one row in the web page from its start to its end, and the number shown is the number at work, in the terminal too.
+- Sign-in that is switched on without a token is shown as not active, in Settings and by `/set`; `GET /api/config` has `serve.auth`: `on`, `off` or `no-token`.
+- Dragging a border, a dock or a floating panel is much smoother and no longer opens the sidebar; a side dock can be as wide as the conversation allows. Esc puts the old size back.
+- Every reply has its copy button, also on touch screens. Suggestion lists and menus are solid again after the previous page saved its settings.
+- A stopped thread says "Stopped", and a failed command has the failed mark. Settings open beside the conversation.
+- Two schedules no longer get the same name, and `/daemon cancel` stops a saved one and offers to remove it.
+- The selected row of a terminal tile is clearly marked, and button names stay readable in narrow tiles.
 
 ## [v0.15.6-alpha]
 

@@ -25,8 +25,9 @@ shows live context usage. `/compact [steering]` compacts now; `/tokens` / `/cost
 large spilled to disk with a `d:Agent#N` pointer the lead reads on demand via `read_delegation`.
 Background delegations are awaited with `check_delegations(waitSeconds)`.
 
-**Automation.** `--daemon` runs watch/cron/status/bridge/webhook triggers from `config.json`; `/daemon` and the web
-UI add/remove them at runtime. External systems drive Mux via `--stdio`, the serve HTTP/WS API, webhooks (with result
+**Automation.** With `daemon.enabled` on, the watch/cron/status/bridge/webhook triggers saved in `config.json` run after
+every start, each in one Mux process only; `/daemon` and the web UI add, mute and remove them. In a terminal, bridge and
+status triggers also need `--daemon`; webhooks need `--serve`. External systems drive Mux via `--stdio`, the serve HTTP/WS API, webhooks (with result
 callbacks), or the Python SDK (`muxswarm` on PyPI).
 
 **Sandbox.** `/sandbox [backend]` runs shell/REPL execution inside a Docker Sandboxes microVM (`docker`), a
@@ -46,8 +47,9 @@ repair steps), `/refresh` (config+MCP+skills), `/reloadskills`, `/setup`.
 - Model errors: `/model`, `/setmodel`, or `/setup`.
 - Skills changed on disk: `/reloadskills`.
 - Sandbox exec failing: `/sandbox host` to fall back, or check Docker/daemon is up.
-- Webhook not firing: the trigger `id` must match the URL, the daemon must be running (`--daemon`), a set `secret`
-  requires `X-Hub-Signature-256` over the raw body, and a `429` means the trigger's cooldown is active.
+- Webhook not firing: the trigger `id` must match the URL, Mux must run with `--serve` and the daemon must be on (`/daemon on`), a set
+  `secret` requires `X-Hub-Signature-256` over the raw body, a `429` means the trigger's cooldown is active, and a
+  `409` that the trigger is muted.
 - Watch trigger not firing: `path` is a directory plus a filename pattern (`dir/*`), not a bare directory.
 - Share guest can't connect: `/share --lan` for other machines (default is loopback only); check the firewall allows
   the share port; the full link including `#secret` is required.

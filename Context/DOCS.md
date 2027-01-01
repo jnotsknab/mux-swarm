@@ -140,7 +140,9 @@ Verbosity levels: `minimal` (spans only), `standard` (spans + model tags), `verb
 
 ### daemon
 
-Controls background trigger loops. Requires `--daemon` flag to activate.
+Runs the saved triggers ([Daemon Triggers](#daemon-triggers)). With `enabled: true` they run after every start, in the
+terminal and with `--serve`, and one line at the start says what runs. `/daemon on` and `/daemon off` save `enabled`.
+In a terminal, `bridge` and `status` triggers also need `--daemon`; `webhook` triggers need `--serve`.
 
 ```json
 "daemon": {
@@ -263,7 +265,8 @@ When `auth.enabled` is true, **all** `/api/*` requests and the `/ws` upgrade req
 the token (HTTP `Authorization: Bearer <token>`; WS `?token=<token>` query param or
 `Sec-WebSocket-Protocol: bearer,<token>`). Static assets stay open so the web app
 can load its login prompt. Token compare is constant-time, never logged, and never
-returned by `/api/config` (which exposes only a boolean `authRequired`). If enabled
+returned by `/api/config`. That answer has `serve.authRequired` (the setting) and `serve.auth`, what is really enforced:
+`"on"`, `"off"` or `"no-token"` (turned on, but without a token, so nothing is protected). If enabled
 but no token resolves, auth stays inactive with a warning (never silently locks out).
 
 On connect, `/ws` replays recent output (up to 500 lines) so a reopened web UI catches up. `/ws?replay=0` skips the
@@ -568,6 +571,7 @@ Every trigger shares these base fields:
 | `cooldown` | uint | 0 | Alias for interval on watch triggers. If set (>0), takes precedence over interval |
 | `restart` | bool | false | Whether to restart on failure (status) or on exit (bridge) |
 | `goal` | string? | null | Goal text for watch/cron/webhook triggers. Template vars substituted in one pass (`{payload}` `{source}` `{deliveryId}` `{file}` `{filename}` `{timestamp}` `{id}`) |
+| `muted` | bool | false | The trigger stays saved but does not fire; a muted `bridge` or `status` trigger does not run. "Fire now" still runs it. A POST to a muted webhook gets 409 |
 | `failThreshold` | int | 3 | Consecutive status check failures before alerting (0 = alert every failure) |
 | `secret` | string? | null | (webhook) HMAC-SHA256 shared secret. When set, `POST /api/hook/{id}` requires a valid `X-Hub-Signature-256` header |
 | `payloadLimit` | int | 65536 | (webhook) Max body characters forwarded into the goal; longer bodies end with a `[payload truncated: N of M chars]` marker |
@@ -575,11 +579,18 @@ Every trigger shares these base fields:
 
 Effective interval logic: if `cooldown > 0`, use cooldown; otherwise use `interval`.
 
+**Several Mux processes on one `Config.json`** (a terminal and a server, several windows) run each trigger once. One of
+them owns it; when that one ends, another takes over within about 2 seconds. Threads, jobs, ACP, `--goal` and `--stdio`
+processes never run triggers (`--stdio --daemon` typed together does).
+
+**API:** each item of `GET /api/daemon` has `state` (what it does now), `saved` and `enabled` (false when muted).
+`POST /api/daemon` with `{ "enabled": true|false }` answers `saved`: false means the choice only holds until the next start.
+
 A `webhook` trigger is exposed at `POST /api/hook/{id}` (excluded from the serve bearer middleware; it
 authenticates per-trigger via HMAC `secret` or, if none is set, the serve bearer token). External systems
 POST a payload to start a run; the 202 body carries a `deliveryId`. Webhook runs are stateless (no session dir) and
 a run's `agent` override applies to that run only (an unknown agent fails the delivery). Webhook triggers added at
-runtime (web UI or `POST /api/daemon/trigger`) are live immediately; deleting one stops it. With `--serve --daemon`,
+runtime (web UI or `POST /api/daemon/trigger`) are live immediately when the daemon runs; deleting one stops it. With `--serve`,
 the HTTP server starts before the daemon finishes registering triggers: poll `GET /api/health` until
 `daemon` is `ready` (`off` = no daemon, `starting` = triggers not registered yet) before the first webhook POST. `/createhook` saves a
 trigger to config; it takes effect on the next daemon start. One process serves any number of webhooks: agent-mode
@@ -1048,7 +1059,7 @@ Pass-through for provider-specific parameters not covered by standard fields:
 --bind <addr>              Listen address for --serve/--telemetry this run (overrides serveAddress; not saved)
 --telemetry [port]         Standalone telemetry dashboard (default 6725; `/api/*` needs the serve.auth token when auth is on)
 --selftest [checks]        Run built-in end-to-end checks against this binary, exit 0/1 (CI harness)
---daemon                   Enable daemon triggers
+--daemon                   Wait for the saved triggers at the start, also status and bridge ones in a terminal
 --join <link>              Join a shared session as a guest (no config/provider needed), then exit
 --register                 Register as OS service
 --remove                   Unregister OS service
@@ -1233,7 +1244,8 @@ Flags can be combined. Common stacks:
 /taskgraph      Auto-decompose a goal into a blockedBy task graph (/taskgraph on|off|status)
 /createhook     Guided wizard to scaffold a hook, outbound webhook, or inbound webhook trigger
 /hooks          Manage event hooks (/hooks on|off|create)
-/daemon         Runtime daemon control (/daemon on|off|jobs|cron|watch|fire <id>|cancel; cron/watch bare = interactive builder)
+/daemon         Runtime daemon control (/daemon on|off|jobs|cron|watch|fire|mute|unmute|cancel <id>; cron/watch bare = interactive builder).
+                on and off are saved; cancel stops a saved one and offers to remove it
 /update         Self-update from the latest GitHub release (hash-verified; restarts if the binary changed)
 /status         System status overview (provider, models, tools, skills, sessions)
 /setup          Run initial setup / reconfigure
@@ -2435,7 +2447,8 @@ Web clients get `ext_panel` events (`op`: `open` | `update` | `close`, plus `ext
   `submit` (input; `value` = the text, the field then clears), `select` (list; `value` = the item value),
   `close` (the user pressed Esc; `key` is null). A panel the extension closes sends no `close` event.
 - Keys: Tab / Shift+Tab or Up/Down move focus (Up/Down move inside a focused list), Enter
-  activates, a button's hotkey presses it (outside an input), PgUp/PgDn and the wheel scroll, Esc closes.
+  activates, a button's hotkey presses it (outside an input; a narrow row of buttons shortens the names, then
+  hides some and shows their keys as `+k j d`), PgUp/PgDn and the wheel scroll, Esc closes.
   Mouse clicks press buttons and select list rows. Typed text, focus and list position survive `ui/update`.
 - Panels close when the process exits or is stopped (`/refresh`).
 - `placement` (default `screen`): `screen` = the full-screen view above; `side` = docked to the right of the
@@ -2621,8 +2634,8 @@ A sidebar with threads and saved sessions, a workspace of panels, and a message 
 
 - **Panels:** chat, log, sessions, files, workspace (editor), output, tools, skills, extensions, commands, settings, graph, workflows, browser, voice, and those
   of extensions (`<name>/<component>`). Open them with **+** in the top bar or with Ctrl+K, which also finds threads, sessions and commands.
-- **Tiles:** a panel is a tile, a tab in one, a floating window, or docked left, right or bottom. Drag a title to move it, a gap to resize. There are four
-  workspaces; docks stay in all of them. Alt+arrows move the focus, Alt+Shift+arrows the panel, Alt+Ctrl+arrows resize; Alt+1 to 4 choose a workspace, Alt+Shift+1
+- **Tiles:** a panel is a tile, a tab in one, a floating window, or docked left, right or bottom. Drag a title to move it, a gap to resize; Esc during
+  a drag puts the old size or place back, and the layout is saved when the drag ends. There are four workspaces; docks stay in all of them. Alt+arrows move the focus, Alt+Shift+arrows the panel, Alt+Ctrl+arrows resize; Alt+1 to 4 choose a workspace, Alt+Shift+1
   to 4 send the panel there; Alt+F fills the workspace, Alt+V floats, Alt+Q closes, Ctrl+B shows or hides the sidebar. The Layout menu has templates, saves
   your own and resets everything. A phone shows one panel at a time. The terminal has the same tiles (see Tiles and sidebars).
 - **Settings:** looks, text, conversation, tool calls, message box, editor, voice, automation, sessions, server and updates; with search, Export and Import. They belong
