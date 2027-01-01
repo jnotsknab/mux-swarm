@@ -376,8 +376,8 @@ public static class MultiAgentOrchestrator
             catch (OperationCanceledException) { endStatus ??= "cancelled"; throw; }
             finally
             {
-                ParallelSwarmOrchestrator.ReleaseInstanceLabel(label);
                 HookWorker.DelegationEnd(callerName, label, flowId, endStatus, delegationSw.ElapsedMilliseconds, attemptNumber);
+                ParallelSwarmOrchestrator.ReleaseInstanceLabel(label);
             }
         }
 

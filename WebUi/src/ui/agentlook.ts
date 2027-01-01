@@ -143,7 +143,8 @@ function closeTurn(l: Before) {
 export function startAgentLook() {
   let queue = Promise.resolve();
   onEvent((s, e) => {
-    if (e.type === 'agent_turn_start' && e.origin !== 'subagent') turns.set(s.id, Date.now());
+    if (e.run || e.origin === 'subagent') { if (/^agent_turn_/.test(e.type)) return; }
+    if (e.type === 'agent_turn_start') turns.set(s.id, Date.now());
     else if (e.type === 'agent_turn_end') { const h = history.peek(), l = h[h.length - 1]; if (l && !l.after && l.turn.startsWith(s.id + ':')) closeTurn(l); }
     else if (e.type === 'ext_layout' && e.source === 'agent') remember(s.id);
     else if (e.type === 'app_open') {

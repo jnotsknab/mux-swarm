@@ -2770,6 +2770,8 @@ GitHub Copilot CLI agent panel, the Intelligent Terminal) drive a Mux single-age
   calls left open at turn end or cancel are closed as `failed` before the prompt response.
 - Stdio NDJSON: the single-agent `tool_call` event carries `callId` + `args` (JSON string)
   and `tool_result` carries `callId` + `isError` (additive fields).
+- Sub-agents on the NDJSON stream (also `/ws`): `delegation` `{from, to, task, run}` when one starts, also in the background, and `delegation_end`
+  `{from, to, status, run}` when it is over (`success`, `failure`, `partial`, `cancelled`, `error`). Every frame in between carries the same `run`: names are used again, `run` is not.
 - `ask_user` under ACP: confirm/select/multi_select -> `session/request_permission` on the
   same tool call; free-text asks tell the model to ask in its reply (never reads stdin).
 - A client that announces `clientCapabilities._meta.mux.askUser: true` gets every question as a `_mux/ask_user` request

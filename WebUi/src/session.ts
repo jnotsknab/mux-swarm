@@ -19,7 +19,8 @@ export function opt(key: string, def: any): any {
 
 /** One line of the Log panel. */
 export interface Entry { key: number; at: Date | null; level: 'error' | 'warning' | 'info' | 'debug'; text: string; source: string }
-export interface SubRow { agent: string; state: 'pending' | 'running' | 'done'; label: string; task: string; parts: any[]; summary: string }
+/** One sub-agent from its start to its end. "how" says how it ended; `panel` is the block it is listed in. */
+export interface SubRow { key: number; agent: string; run: string; state: 'pending' | 'running' | 'done'; how: '' | 'ok' | 'bad' | 'off'; label: string; task: string; parts: any[]; summary: string; panel: Item; v: { value: number } }
 
 export interface Item { kind: string; key: number; fresh: boolean; [k: string]: any }
 
@@ -74,7 +75,8 @@ export class Session {
   saved = signal('');
   decl = signal<Record<string, any>>({});
   chips = signal<Record<string, string>>({});
-  subs = signal<{ agent: string; now: string; done: boolean }[]>([]);
+  /** The sub-agents at work, and those that ended since the last message. */
+  subs = signal<{ key: number; agent: string; now: string; done: boolean; how: SubRow['how'] }[]>([]);
   visible = false;
   info = signal<any>({});
 
@@ -86,7 +88,7 @@ export class Session {
   private replaying = false;
   private said = 0;
   private touched = new Set<Item>();
-  private changed = new Set<Item>();
+  private changed = new Set<Item | SubRow>();
   private lines: Entry[] = [];
   private logged = false;
   /** True from a command the user sent until the next prompt: what comes is its answer and always shows. */
@@ -94,7 +96,10 @@ export class Session {
   private turnAt = 0;
   /** The running turn was stopped by hand: it did not finish. */
   private halted = false;
+  /** The block that takes the next sub-agents. A message, or a reply after it, closes it; its rows go on. */
   private roster: Item | null = null;
+  private wrote = false;
+  /** Sub-agents by run id, or by name when the server sends none (an older one). */
   private rows = new Map<string, SubRow>();
   /** Lines the page sent on its own; their echo is not shown. */
   private quiet = new Set<string>();
@@ -166,7 +171,7 @@ export class Session {
   emptyLog() { this.lines = []; this.log.value = []; this.logUnread.value = 0; }
   private wipe(why: string) {
     const stash = this.list.filter((i) => i.kind !== 'cleared');
-    this.list = []; this.cur = null; this.roster = null; this.rows = new Map(); this.dirty = true;
+    this.list = []; this.cur = null; this.roster = null; this.dirty = true;
     this.add({ kind: 'cleared', why, stash });
   }
   private flushViews() {
@@ -246,7 +251,7 @@ export class Session {
       if (text) this.write(ev.type === 'error' || ev.type === 'warning' ? ev.type : 'info', text, String(ev.lane || 'daemon'));
       return daemonFrame(this.id, ev, !this.replaying);
     }
-    if (ev.origin === 'subagent' && ev.agent && ev.agent !== 'Task') this.row(ev.agent);
+    if (this.sub(ev)) return;
     switch (ev.type) {
       case 'replay_start': this.replaying = true; this.reset(); daemonReset(this.id); return;
       case 'replay_end': this.replaying = false; this.unread.value = false; return;
@@ -254,21 +259,18 @@ export class Session {
       case 'user_input': return this.userInput(ev);
       case 'banner': this.reply = false; return;
       case 'agent_turn_start':
-        if (this.rows.has(ev.agent)) return this.update(ev.agent, 'running', 'working');
         this.endText(); this.working.value = true; this.failed.value = false; this.finished.value = false; this.since.value = Date.now(); this.reply = false;
         this.turnAt = this.replaying ? 0 : Date.now();
         this.agent.value = this.info.peek().agent || this.agent.peek() || ev.agent || '';
         this.add({ kind: 'turn', agent: ev.agent || 'Agent', at: ev.timestamp ? new Date(ev.timestamp) : this.replaying ? null : new Date() });
         return;
       case 'agent_turn_end':
-        if (this.rows.has(ev.agent)) return this.update(ev.agent, 'done', 'done');
         this.endText();
         this.add({ kind: 'turnend', ms: this.turnAt ? Date.now() - this.turnAt : 0, v: signal(0), tokens: Number(ev.tokens) || 0, cached: 0, path: '' });
         this.turnAt = 0;
         return;
       case 'thinking_start':
         this.working.value = true;
-        if (this.rows.has(ev.agent)) return this.update(ev.agent, 'running', 'thinking');
         this.status.value = 'Thinking'; return;
       case 'thinking_update': {
         // "calling: a, b, c" lists every call of the turn; the tool rows already show them, with their results.
@@ -281,12 +283,7 @@ export class Session {
         const kind = ev.reasoning ? 'reasoning' : 'text';
         const who = ev.agent || '';
         this.working.value = true;
-        if (this.rows.has(who)) {
-          if (ev.reasoning) return;
-          const r = this.row(who), tail = r.parts[r.parts.length - 1];
-          if (tail?.kind === 'text') tail.buf += ev.text || ''; else r.parts.push({ kind: 'text', buf: String(ev.text || '') });
-          return this.update(who, 'running', 'writing');
-        }
+        if (!ev.reasoning) this.wrote = true;
         if (!this.cur || this.cur.kind !== kind || this.cur.agent !== who) {
           this.endText();
           this.cur = this.add({ kind, agent: who, text: signal(''), buf: '', done: signal(false) });
@@ -301,57 +298,27 @@ export class Session {
         else if (Date.now() - this.said > 1500) { const g = gist(this.cur.buf.replace(/[^.!?:\n]*$/, '')) || 'Writing'; if (g !== this.now.peek()) { this.said = Date.now(); this.line(g); } }
         return;
       }
-      case 'stream_end': if (!this.rows.has(ev.agent)) this.endText(); return;
+      case 'stream_end': this.endText(); return;
       case 'tool_call': {
-        let args = ev.args;
-        try { args = typeof args === 'string' ? JSON.parse(args) : args; } catch { args = { input: ev.args }; }
-        const it: any = { kind: 'tool', tool: String(ev.tool || 'tool'), agent: ev.agent || '', args: args || {}, result: signal(null), at: this.replaying ? 0 : Date.now() };
-        this.calls.set(ev.callId, it);
+        const it = this.call(ev);
         this.working.value = true;
-        if (this.rows.has(ev.agent)) {
-          it.key = ++this.seq;
-          this.row(ev.agent).parts.push(it);
-          return this.update(ev.agent, 'running', it.tool);
-        }
         this.endText();
         this.add(it);
         this.status.value = 'Running ' + it.tool;
-        this.line(it.tool + ' ' + targetOf(args));
+        this.line(it.tool + ' ' + targetOf(it.args));
         return;
       }
       case 'tool_result': case 'function_result': {
-        let c = this.calls.get(ev.callId);
-        const raw = ev.result ?? ev.output ?? ev.content ?? ev.text ?? '';
-        // Some paths report only the result: show it with a row of its own.
-        if (!c && ev.tool) {
-          c = { kind: 'tool', tool: String(ev.tool), agent: ev.agent || '', args: {}, result: signal(null), at: 0, key: 0, fresh: false } as Item;
-          if (this.rows.has(ev.agent)) { c.key = ++this.seq; this.row(ev.agent).parts.push(c); } else this.add(c);
-        }
-        if (c) {
-          c.result.value = { text: typeof raw === 'string' ? raw : JSON.stringify(raw, null, 2) ?? '', error: !!ev.isError, ms: c.at && !this.replaying ? Date.now() - c.at : null };
-          this.calls.delete(ev.callId);
-        }
-        if (this.rows.has(ev.agent)) return this.update(ev.agent, 'running', 'working');
+        const c = this.result(ev, (it) => this.add(it));
         // A result told only as a summary has no call to sit under.
         if (!c && ev.summary) this.note('task', 'info', String(ev.summary).slice(0, 200));
         this.status.value = 'Thinking';
         return;
       }
-      case 'delegation': {
-        this.endText();
-        const r = this.row(ev.to);
-        r.task = String(ev.task || '');
-        this.update(ev.to, 'pending', 'delegated');
-        return;
-      }
       case 'task_complete': {
         const summary = String(ev.summary || '').trim(), trivial = !summary || /^sub[-\s]?task$/i.test(summary);
-        if (this.rows.has(ev.agent)) {
-          if (!trivial) this.row(ev.agent).summary = summary;
-          return this.update(ev.agent, 'done', 'completed');
-        }
-        // The shared completion tool reports as "Task"; while sub-agents work, it belongs to one of them.
-        if (ev.agent === 'Task' && (this.roster || ev.origin === 'subagent')) return;
+        // The shared completion tool reports as "Task"; on a server that does not say whose it is, it belongs to a sub-agent at work.
+        if (ev.agent === 'Task' && [...this.rows.values()].some((r) => !r.run && (r.state !== 'done' || r.panel === this.roster))) return;
         if (!trivial) { this.endText(); this.add({ kind: 'done', agent: ev.agent || 'Agent', summary }); }
         return;
       }
@@ -360,7 +327,7 @@ export class Session {
         return;
       case 'confirm_request': case 'select_request': case 'multiselect_request': case 'input_request': {
         this.endText();
-        const it = this.add({ kind: 'ask', ev, answer: signal(null), sent: signal(false) });
+        const it = this.add({ kind: 'ask', ev, answer: signal(null), sent: signal(false), busy: ev.origin !== 'subagent' || this.working.value });
         this.ask.value = it;
         this.working.value = false;
         this.line(plain(ev.prompt || 'Needs an answer').split('\n')[0]);
@@ -375,11 +342,12 @@ export class Session {
         // What still came in after the stop does not say how the turn ended.
         if (this.halted && !this.failed.value && this.now.peek() !== 'Stopped') this.line('Stopped');
         this.halted = false;
-        this.working.value = false; this.status.value = ''; this.subs.value = []; this.reply = false;
+        this.working.value = false; this.status.value = ''; this.reply = false;
         if (this.compacting.peek()) this.compacted(null);
-        for (const r of this.rows.values()) if (r.state !== 'done') { r.state = 'done'; r.label = 'ended'; if (this.roster) this.changed.add(this.roster); }
-        for (const c of this.calls.values()) if (!c.result.value) c.result.value = { text: 'No result (the turn ended).', error: true, ms: null };
-        this.calls.clear();
+        // One in the background works on after the turn. An older server does not say when one ends: there the turn is the end.
+        for (const r of this.rows.values()) if (r.state !== 'done' && !r.run) this.update(r, 'done', 'ended', 'off');
+        this.tidySubs();
+        for (const [id, c] of this.calls) if (!c.sub || c.sub.state === 'done') { if (!c.result.value) c.result.value = { text: 'No result (the turn ended).', error: true, ms: null }; this.calls.delete(id); }
         return;
       case 'success': case 'info': case 'warning': case 'error': {
         const message = String(ev.message || '');
@@ -483,32 +451,119 @@ export class Session {
     }
   }
 
-  private row(agent: string): SubRow {
-    let r = this.rows.get(agent);
-    if (r) return r;
-    if (!this.roster) { this.endText(); this.roster = this.add({ kind: 'roster', v: signal(0), rows: [] as SubRow[] }); }
-    r = { agent, state: 'pending', label: 'delegated', task: '', parts: [], summary: '' };
-    this.rows.set(agent, r);
+  private call(ev: any): any {
+    let args = ev.args;
+    try { args = typeof args === 'string' ? JSON.parse(args) : args; } catch { args = { input: ev.args }; }
+    const it: any = { kind: 'tool', tool: String(ev.tool || 'tool'), agent: ev.agent || '', args: args || {}, result: signal(null), at: this.replaying ? 0 : Date.now() };
+    this.calls.set(ev.callId, it);
+    return it;
+  }
+  private result(ev: any, place: (it: any) => void): Item | undefined {
+    let c = this.calls.get(ev.callId);
+    const raw = ev.result ?? ev.output ?? ev.content ?? ev.text ?? '';
+    // Some paths report only the result: show it with a row of its own.
+    if (!c && ev.tool) place(c = { kind: 'tool', tool: String(ev.tool), agent: ev.agent || '', args: {}, result: signal(null), at: 0, key: 0, fresh: false } as Item);
+    if (c) {
+      c.result.value = { text: typeof raw === 'string' ? raw : JSON.stringify(raw, null, 2) ?? '', error: !!ev.isError, ms: c.at && !this.replaying ? Date.now() - c.at : null };
+      this.calls.delete(ev.callId);
+    }
+    return c;
+  }
+
+  // ---- sub-agents
+  /** An event of a sub-agent changes its row and nothing else: not the reply being written, nor whether the thread is at work.
+   *  True when it was one. Questions and what the page does for everybody go on to reduce(). */
+  private sub(ev: any): boolean {
+    if (ev.type === 'delegation') {
+      if (this.roster && this.wrote) this.roster = null;
+      if (!this.roster) this.endText();
+      const r = this.row(String(ev.run || ''), String(ev.to || 'Agent'));
+      r.task = String(ev.task || '');
+      this.update(r, 'pending', 'delegated');
+      return true;
+    }
+    const run = String(ev.run || ''), lane = ev.origin === 'subagent' ? String(ev.lane || '').replace(/^sub:/, '') : '';
+    const name = String(ev.type === 'delegation_end' ? ev.to : ev.agent && ev.agent !== 'Task' ? ev.agent : lane);
+    let r = this.rows.get(run || name);
+    if (!run && !lane && !r) return ev.type === 'delegation_end';
+    switch (ev.type) {
+      case 'agent_turn_start': case 'agent_turn_end': case 'thinking_start': case 'thinking_update': case 'thinking_end': case 'stream': case 'stream_end':
+      case 'tool_call': case 'tool_result': case 'function_result': case 'task_complete': case 'delegation_end': break;
+      case 'task_start': case 'task_done': case 'success': case 'info': case 'warning': case 'debug': case 'error': {
+        if (!run) return false;
+        const text = plain(ev.message), level = ev.type === 'error' || ev.type === 'warning' || ev.type === 'debug' ? ev.type : 'info';
+        if (!text.trim()) return true;
+        this.write(level, text, r?.agent || name);
+        // What goes wrong in a sub-agent is not the end of this turn.
+        if (!ev.muted) this.add({ kind: 'note', cat: ({ error: 'error', warning: 'warn', debug: 'debug' } as any)[level] || (/^task_/.test(ev.type) ? 'task' : 'status'), level, text });
+        return true;
+      }
+      default: return false;
+    }
+    // Without run ids a name that starts again after its end is another sub-agent.
+    if (r && !run && r.state === 'done' && r.how !== 'off' && ev.type === 'agent_turn_start') { this.rows.delete(name); r = undefined; }
+    if (!r) { if (!name || /_end$/.test(ev.type)) return true; r = this.row(run, name); }
+    const ended = (status: string) => { const [label, how] = ({ success: ['completed', 'ok'], cancelled: ['stopped', 'off'], partial: ['incomplete', 'bad'] } as any)[status] || ['failed', 'bad']; this.update(r!, 'done', label, how); };
+    if (ev.type === 'delegation_end') { ended(ev.status); return true; }
+    if (r.state === 'done' && (run || r.how !== 'off')) return true;
+    switch (ev.type) {
+      case 'task_complete': {
+        if (ev.agent === 'Task') return true;
+        const summary = String(ev.summary || '').trim();
+        if (summary && !/^sub[-\s]?task$/i.test(summary)) r.summary = summary;
+        ended(ev.status || 'success');
+        return true;
+      }
+      case 'agent_turn_start': this.update(r, 'running', 'working'); return true;
+      case 'thinking_start': this.update(r, 'running', 'thinking'); return true;
+      case 'stream': {
+        if (ev.reasoning) return true;
+        const tail = r.parts[r.parts.length - 1];
+        if (tail?.kind === 'text') tail.buf += ev.text || ''; else r.parts.push({ kind: 'text', buf: String(ev.text || '') });
+        this.update(r, 'running', 'writing');
+        return true;
+      }
+      case 'tool_call': {
+        const it = this.call(ev);
+        it.key = ++this.seq; it.sub = r;
+        r.parts.push(it);
+        this.update(r, 'running', it.tool);
+        return true;
+      }
+      case 'tool_result': case 'function_result':
+        this.result(ev, (it) => { it.key = ++this.seq; r!.parts.push(it); });
+        this.update(r, 'running', 'working');
+        return true;
+    }
+    return true;
+  }
+  private row(run: string, agent: string): SubRow {
+    const id = run || agent, old = this.rows.get(id);
+    if (old && (run || old.state !== 'done')) return old;
+    if (!this.roster) { this.roster = this.add({ kind: 'roster', v: signal(0), rows: [] as SubRow[] }); this.wrote = false; }
+    const r: SubRow = { key: ++this.seq, agent, run, state: 'pending', how: '', label: 'delegated', task: '', parts: [], summary: '', panel: this.roster, v: signal(0) };
+    this.rows.set(id, r);
     this.roster.rows.push(r);
-    this.changed.add(this.roster);
     return r;
   }
-  private update(agent: string, state: SubRow['state'], label: string) {
-    const r = this.row(agent);
-    r.state = state;
-    r.label = label;
-    if (this.roster) this.changed.add(this.roster);
-    this.subs.value = [...this.subs.value.filter((s) => s.agent !== agent), { agent, now: label === 'delegated' ? r.task.split('\n')[0] || label : label, done: state === 'done' }];
+  private update(r: SubRow, state: SubRow['state'], label: string, how: SubRow['how'] = '') {
+    r.state = state; r.label = label; r.how = how;
+    this.changed.add(r); this.changed.add(r.panel);
+    const s = { key: r.key, agent: r.agent, now: label === 'delegated' ? r.task.split('\n')[0] || label : label, done: state === 'done', how }, list = this.subs.value, at = list.findIndex((x) => x.key === r.key);
+    if (at < 0) this.subs.value = [...list, s];
+    else if (list[at].now !== s.now || list[at].done !== s.done || list[at].how !== s.how) this.subs.value = list.map((x, i) => (i === at ? s : x));
   }
+  /** Those that ended leave the sidebar; their rows in the conversation stay. */
+  private tidySubs() { if (this.subs.value.some((s) => s.done)) this.subs.value = this.subs.value.filter((s) => !s.done); }
 
   private userInput(ev: any) {
     const text = String(ev.text || '').trim();
     if (!text || text === '__CANCEL__') return;
     if (this.quiet.delete(text.toLowerCase())) { if (/^\/(qc|exit)$/i.test(text)) { this.mode.value = ''; this.title.value = ''; this.resumed.value = ''; this.saved.value = ''; } return; }
     const ask = this.ask.value;
-    if (ask) { if (!this.replaying) this.answeredAt = Date.now(); ask.answer.value = text; this.ask.value = null; this.working.value = true; return; }
-    // A new message starts a new batch of delegations.
-    this.roster = null; this.rows = new Map(); this.subs.value = [];
+    if (ask) { if (!this.replaying) this.answeredAt = Date.now(); ask.answer.value = text; this.ask.value = null; this.working.value = ask.busy; return; }
+    // The next sub-agents get a block of their own, below this message; those at work stay in theirs.
+    this.roster = null; this.tidySubs();
     // A steering message lands after the text being written, which goes on in its own place.
     if (!ev.steer) this.endText();
     const [cmd, arg] = text.split(/\s+/);

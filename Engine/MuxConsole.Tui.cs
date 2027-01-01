@@ -467,15 +467,17 @@ public static partial class MuxConsole
     {
         if (!ViaDriver) return;
         List<(string Agent, string Status, string Tint)> items;
+        int hidden;
         lock (_captureGate)
         {
             if (advanceFrame) _subAgentFrame++;
+            hidden = _activeCaptures.Count(c => c.Hidden);
             items = _activeCaptures
                 .Where(c => !c.Hidden)
                 .Select(c => (c.Lane, c.LiveStatus, TuiComponents.AgentTint(c.Agent)))
                 .ToList();
         }
-        lock (ConsoleLock) { _driver!.SetSubAgentActivity(items, _subAgentFrame); }
+        lock (ConsoleLock) { _driver!.SetSubAgentActivity(items, _subAgentFrame, hidden); }
     }
 
     /// <summary>Append captured text/reasoning to the active sub-agent buffer, and surface a

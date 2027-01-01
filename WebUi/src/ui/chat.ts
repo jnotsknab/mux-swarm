@@ -123,10 +123,11 @@ function Done({ it }: { it: any }) {
     <${Clamp} lines=${previewLines(2, 3)} fold=${folds() && over(it.summary.length)} more="Show the summary"><${Markdown} text=${it.summary}/><//></div>`;
 }
 function SubAgent({ row, shut }: { row: SubRow; shut: boolean }) {
+  row.v.value;      // the row object stays the same, so this is what draws it again
   const [open, set] = useState(false), preview = row.parts.length ? row.parts[row.parts.length - 1] : null;
   const last = !preview ? row.summary || row.task : preview.kind === 'text' ? preview.buf.slice(-160) : preview.tool;
   return html`<div class=${'sub' + (open ? ' open' : '')}><button type="button" class="tool-row" aria-expanded=${open} onClick=${(e: any) => { anchor(e.currentTarget); set(!open); }}>
-      <${Icon} name="chevron" size=${12}/><span class=${'mark ' + (row.state === 'done' ? (row.label === 'ended' ? '' : 'ok') : row.state === 'running' ? 'run' : '')}></span><b>${row.agent}</b><span class="label">${row.label}</span><span class="target">${open ? '' : String(last).replace(/[#>*_`-]/g, ' ').replace(/\s+/g, ' ')}</span></button>
+      <${Icon} name="chevron" size=${12}/><span class=${'mark ' + (row.state === 'done' ? (row.how === 'off' ? '' : row.how) : 'run')}></span><b>${row.agent}</b><span class="label">${row.label}</span><span class="target">${open ? '' : String(last).replace(/[#>*_`-]/g, ' ').replace(/\s+/g, ' ')}</span></button>
     <div class="fold" data-open=${open}><div inert=${!open || shut}>${open && html`<div class="sub-body">
       ${row.summary && html`<div class="sub-summary"><h4>Completion summary</h4><${Markdown} text=${row.summary}/></div>`}
       ${row.task && html`<div><h4>Task</h4><${Clamp} lines=${3} fold=${over(row.task.length)}><p>${row.task}</p><//></div>`}
@@ -135,10 +136,10 @@ function SubAgent({ row, shut }: { row: SubRow; shut: boolean }) {
 function Roster({ it }: { it: any }) {
   it.v.value;
   const [pick, set] = useState<boolean | null>(null), open = pick ?? !opt('rosterCollapsed', false);
-  const rows: SubRow[] = it.rows, running = rows.filter((r) => r.state === 'running').length, done = rows.filter((r) => r.state === 'done').length;
+  const rows: SubRow[] = it.rows, running = rows.filter((r) => r.state !== 'done').length, done = rows.length - running, bad = rows.filter((r) => r.how === 'bad').length;
   return html`<div class=${'roster' + (open ? ' open' : '')} data-mux="sub-agents"><button type="button" class="tool-row" aria-expanded=${open} onClick=${(e: any) => { anchor(e.currentTarget); set(!open); }}>
-      <${Icon} name="chevron" size=${12}/><b>Sub-agents</b><span class="count">${rows.length}</span><span class="target"></span><small>${running ? running + ' running' : done === rows.length ? 'all done' : done + ' of ' + rows.length + ' done'}</small></button>
-    <div class="fold" data-open=${open}><div inert=${!open}>${rows.map((r) => html`<${SubAgent} key=${r.agent} row=${r} shut=${!open}/>`)}</div></div></div>`;
+      <${Icon} name="chevron" size=${12}/><b>Sub-agents</b><span class="count">${rows.length}</span><span class="target"></span><small>${[running && running + ' running', done && (running ? done - bad && done - bad + ' done' : !bad && 'all done'), bad && bad + ' failed', !running && bad && done - bad && done - bad + ' done'].filter(Boolean).join(' · ')}</small></button>
+    <div class="fold" data-open=${open}><div inert=${!open}>${rows.map((r) => html`<${SubAgent} key=${r.key} row=${r} shut=${!open}/>`)}</div></div></div>`;
 }
 function Hint({ it, session }: { it: any; session?: Session }) {
   const [gone, set] = useState(false);
@@ -320,7 +321,10 @@ function Transcript() {
 }
 /** The line under the last item while the agent works. It has its own part so that each change redraws only it. */
 function Status({ session }: { session: Session }) {
-  if (!session.working.value || session.compacting.value) return null;
+  if (session.compacting.value) return null;
+  const busy = session.subs.value.filter((s) => !s.done).length;
+  // They work on in the background while the agent waits for the next message.
+  if (!session.working.value) return busy ? html`<p class="status" role="status"><span class="mark run"></span>${busy === 1 ? '1 sub-agent is' : busy + ' sub-agents are'} at work</p>` : null;
   return html`<p class="status" role="status"><span class="mark run"></span>${session.status.value || 'Working'}</p>`;
 }
 const Body = register('transcript', Transcript);

@@ -252,6 +252,8 @@ public static partial class MuxConsole
             payload["origin"] = so1.Origin;
             payload["lane"] = so1.Lane;
         }
+        // Which sub-agent run a frame belongs to: names are used again, and some frames carry none.
+        if (HookWorker.Caller().FlowId is { } run) payload.TryAdd("run", run);
         Console.WriteLine(JsonSerializer.Serialize(payload, _jsonOpts));
     }
 
@@ -2287,6 +2289,28 @@ public static partial class MuxConsole
         }, clearIndicator: false);
     }
 
+    /// <summary>
+    /// <c>delegation</c> (stdio/serve only): a sub-agent starts. <paramref name="run"/> is on every frame of that
+    /// sub-agent and on its <c>delegation_end</c>, also when it works in the background after the turn.
+    /// </summary>
+    internal static void EmitDelegation(string from, string to, string task, string? run)
+    {
+        if (!StdioMode) return;
+        var fields = D(("from", from), ("to", to), ("task", task));
+        if (run is not null) fields["run"] = run;
+        WithConsole(() => EmitJson("delegation", fields), clearIndicator: false);
+    }
+
+    /// <summary>
+    /// <c>delegation_end</c> (stdio/serve only): the sub-agent of <paramref name="run"/> is over, whatever the reason.
+    /// <paramref name="status"/> is what it reported, or <c>cancelled</c>/<c>error</c>.
+    /// </summary>
+    internal static void EmitDelegationEnd(string from, string to, string run, string status)
+    {
+        if (!StdioMode) return;
+        WithConsole(() => EmitJson("delegation_end", D(("from", from), ("to", to), ("status", status), ("run", run))), clearIndicator: false);
+    }
+
     /// <summary>Show a delegation and emit <c>delegation</c>; <paramref name="flowId"/> pairs it with its <c>delegation_end</c>.</summary>
     public static void WriteDelegation(string fromAgent, string toAgent, string task, int truncLength = 800, string? flowId = null)
     {
@@ -2294,7 +2318,7 @@ public static partial class MuxConsole
         {
             if (StdioMode)
             {
-                EmitJson("delegation", D(("from", fromAgent), ("to", toAgent), ("task", task)));
+                EmitDelegation(fromAgent, toAgent, task, flowId);
             }
             else if (IsTui) { RenderTuiDelegation(fromAgent, toAgent, task, truncLength); }
             else
@@ -2464,7 +2488,9 @@ public static partial class MuxConsole
         {
             if (StdioMode)
             {
-                EmitJson("task_complete", D(("agent", agent), ("summary", summary)));
+                var done = D(("agent", agent), ("summary", summary));
+                if (status is not null) done["status"] = status;
+                EmitJson("task_complete", done);
             }
             else if (Capturing) { /* collapsed sub-agent: completion folded into the summary line */ }
             else if (IsTui) { RenderTuiTaskComplete(agent, summary); }

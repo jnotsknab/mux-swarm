@@ -18,7 +18,7 @@ internal sealed class ServeHistory(int maxChars = ServeHistory.MaxChars)
 
     // The open run of streamed chunks, written out when anything else arrives.
     private readonly StringBuilder _text = new();
-    private string? _agent, _origin, _lane;
+    private string? _agent, _origin, _lane, _run;
     private bool _reasoning;
 
     public void Add(string line)
@@ -26,13 +26,14 @@ internal sealed class ServeHistory(int maxChars = ServeHistory.MaxChars)
         if (line.StartsWith("{\"type\":\"thinking_", StringComparison.Ordinal)) return;
         // A panel may send a new view every second, which would push the conversation out. A page asks for the open panels itself.
         if (line.StartsWith("{\"type\":\"ext_panel\"", StringComparison.Ordinal)) return;
-        if (line.StartsWith("{\"type\":\"stream\"", StringComparison.Ordinal) && TryChunk(line, out var text, out var agent, out var reasoning, out var origin, out var lane))
+        if (line.StartsWith("{\"type\":\"stream\"", StringComparison.Ordinal) && TryChunk(line, out var text, out var agent, out var reasoning, out var origin, out var lane, out var run))
         {
-            if (_text.Length > 0 && (agent != _agent || reasoning != _reasoning || origin != _origin || lane != _lane)) Flush();
+            if (_text.Length > 0 && (agent != _agent || reasoning != _reasoning || origin != _origin || lane != _lane || run != _run)) Flush();
             _agent = agent;
             _reasoning = reasoning;
             _origin = origin;
             _lane = lane;
+            _run = run;
             _text.Append(text);
             if (_text.Length > 200_000) Flush();
             return;
@@ -49,10 +50,10 @@ internal sealed class ServeHistory(int maxChars = ServeHistory.MaxChars)
         return all.ToString();
     }
 
-    private static bool TryChunk(string line, out string text, out string? agent, out bool reasoning, out string? origin, out string? lane)
+    private static bool TryChunk(string line, out string text, out string? agent, out bool reasoning, out string? origin, out string? lane, out string? run)
     {
         text = "";
-        agent = origin = lane = null;
+        agent = origin = lane = run = null;
         reasoning = false;
         try
         {
@@ -64,6 +65,7 @@ internal sealed class ServeHistory(int maxChars = ServeHistory.MaxChars)
             // Whose run the text belongs to (a daemon job, a sub-agent): without it a reload puts it into the conversation.
             origin = Str("origin");
             lane = Str("lane");
+            run = Str("run");
             reasoning = root.TryGetProperty("reasoning", out var r) && r.ValueKind == JsonValueKind.True;
             return true;
         }
@@ -78,6 +80,7 @@ internal sealed class ServeHistory(int maxChars = ServeHistory.MaxChars)
         if (_reasoning) node["reasoning"] = true;
         if (_origin is not null) node["origin"] = _origin;
         if (_lane is not null) node["lane"] = _lane;
+        if (_run is not null) node["run"] = _run;
         _text.Clear();
         Append(node.ToJsonString());
     }
