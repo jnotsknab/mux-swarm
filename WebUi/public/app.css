@@ -191,7 +191,7 @@ progress { appearance: none; width: 100%; height: 5px; border: 0; border-radius:
 .filechip { display: inline-flex; align-items: center; max-width: 100%; vertical-align: baseline; border: 1px solid var(--border); border-radius: var(--radius); background: var(--tint); white-space: nowrap; font: 400 var(--code)/1.6 var(--mono); }
 .fchip-open { display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 0 6px; }
 .fchip-open span { overflow: hidden; text-overflow: ellipsis; }
-.filechip > .icon { margin: 0 4px 0 6px; }
+.filechip > .icon { margin: 0 4px 0 6px; } .filechip:not([data-path]) { padding-right: 6px; overflow: hidden; }
 .fchip-act { padding: 0; color: var(--muted); opacity: 0; width: 0; overflow: hidden; }
 .filechip:hover .fchip-act, .filechip:focus-within .fchip-act { opacity: 1; width: auto; padding: 0 3px; }
 .fchip-act:hover { color: var(--text); }
@@ -268,7 +268,7 @@ progress { appearance: none; width: 100%; height: 5px; border: 0; border-radius:
 .thr:hover > .more, .thr:focus-within > .more { opacity: 1; } .more:hover { background: var(--tint); color: var(--text); }
 .rename { flex: 1; min-width: 0; width: 100%; padding: 0 4px; border: 1px solid var(--accent); border-radius: 2px; background: var(--input); font-weight: 600; outline: none; }
 .subs { margin: 6px 0 0; padding-left: 12px; border-left: 1px solid var(--edge); display: grid; gap: 2px; font-size: var(--small); }
-.subs li { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--muted); } .subs b { font-weight: 500; color: var(--text); white-space: nowrap; } .subs li > span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.subs li { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--muted); } .subs b { flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: var(--text); white-space: nowrap; } .subs li > span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 /* A: Wire */
 .threads h2 { margin-bottom: 3px; } .wire { padding-left: 51px; min-height: 45px; } .wire > .l1 > .face { position: absolute; left: 11px; top: 9px; } .wire > .l1 > .marked {  } .wire .l2 { margin: 5px 0 0; height: 18px; overflow: hidden; font-size: 13px; line-height: 18px; color: var(--text); white-space: nowrap; } .wire .l2.cmd { font: 400 12px/18px var(--mono); } .answer-here { margin: 3px 0 0; } .ans { min-height: 24px; padding: 0 9px; border: 1px solid var(--amber); border-radius: var(--radius); font-size: var(--small); }
@@ -561,20 +561,22 @@ span.g-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-
 .agent { position: relative; }
 .agent > .meta:not(.on) { position: absolute; top: -3px; right: 0; background: var(--bg); border-radius: var(--radius); box-shadow: 0 0 0 1px var(--border); opacity: 0; transition: opacity var(--t2); }
 .agent:hover > .meta, .agent > .meta:focus-within { opacity: 1; }
-.said { display: flex; justify-content: flex-end; align-items: flex-end; gap: 8px; width: 100%; }
-.said > .meta { flex: none; opacity: 0; transition: opacity var(--t2); } .said:hover > .meta, .said > .meta:focus-within { opacity: 1; }
+/* The time and the buttons stand beside the message only where the words keep all of their width; the note about it is always below. */
+.said { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: end; width: 100%; }
+.said > .bubble { grid-row: 1; } .said > .how { grid-row: 2; margin: 2px 0 0; font-size: var(--small); font-style: italic; color: var(--muted); text-align: right; } .said > .how:nth-child(2) { grid-row: 1; } .said > .meta { grid-row: 3; }
+@container (min-width: 640px) { @media (hover: hover) { .said { grid-template-columns: minmax(max-content, 1fr) fit-content(82%); align-items: end; column-gap: 8px; } .user .said > .bubble { max-width: none; } .said > :is(.bubble, .how) { grid-column: 2; } .said > .meta { grid-row: 1; } } }
+.said > .meta { opacity: 0; transition: opacity var(--t2); } .said:hover > .meta, .said > .meta:focus-within { opacity: 1; }
 .user .said .meta .acts { opacity: 1; }
 .note.reply { text-align: left; font: 400 var(--code)/1.55 var(--mono); padding: 1px 0 1px 10px; border-left: 1px solid var(--border); white-space: pre-wrap; }
 .meta time { font-variant-numeric: lining-nums tabular-nums; }
 .item:hover .meta .acts, .meta:focus-within .acts, .meta.on .acts { opacity: 1; }
-@media (hover: none) { .act { width: 40px; height: 36px; } .agent > .meta:not(.on) { position: static; box-shadow: none; background: none; opacity: 1; } .said > .meta { opacity: 1; } .said { flex-direction: column; align-items: flex-end; gap: 0; } .said > .meta { order: 2; } .meta .acts { opacity: 1; } }
+@media (hover: none) { .act { width: 40px; height: 36px; } .agent > .meta:not(.on) { position: static; box-shadow: none; background: none; opacity: 1; } .said > .meta { opacity: 1; } .meta .acts { opacity: 1; } }
 .agent .meta { justify-content: flex-start; margin: 2px 0 0 -6px; }
 .undone { opacity: .45; } .undone .bubble p { text-decoration: line-through; }
 .user { display: grid; justify-items: end; gap: 2px; padding-top: 8px; }
 .user .bubble { max-width: 82%; padding: 8px 12px; background: var(--tint); border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; }
 /* The size of the message box it was written in. A blank line is a gap between paragraphs, not a whole empty line. */
 .user .bubble p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--ui-size); line-height: calc(1.5 * var(--lh, 1)); max-width: none; margin: 0; padding: 0; background: none; border: 0; } .user .bubble p + p { margin-top: .6em; }
-.user .steer { font-style: italic; }
 .attached { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 82%; } .attached span { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; font-size: var(--small); border: 1px solid var(--border); border-radius: var(--radius); }
 
 .clip-box { overflow: hidden; transition: max-height var(--t3) var(--out); }
@@ -592,6 +594,8 @@ span.g-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-
 .code .clip-more, .change .clip-more { margin: 0 0 4px 8px; }
 
 .tool-row .icon { flex: none; }
+/* The words of a row keep a part of it: a long name is cut before they are gone. */
+.tool-row > :is(b, .label) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tool-row > :is(small, .counts, .count) { flex: none; white-space: nowrap; } .tool-row > .label { flex-shrink: 8; } .tool-row > .target:not(:empty) { min-width: 28%; }
 .tool-row { padding: 0 4px; border-radius: var(--radius); }
 .tool-row:hover { background: var(--tint); }
 .tool-row small.bad, .counts .del { color: var(--red); } .counts { display: inline-flex; gap: 6px; font-size: 12px; } .counts b { font-weight: 500; } .counts .add { color: var(--green); }
@@ -600,11 +604,11 @@ span.g-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-
 .tool-body { display: grid; gap: 8px; padding-top: 6px; padding-bottom: 8px; min-width: 0; }
 .group-body { margin-top: 2px; }
 .tool-body pre { margin: 0; max-height: 360px; }
-.kv { display: grid; gap: 4px; margin: 0; }
-.kv > div { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
+.kv { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 0; }
+.kv > div { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; min-width: 0; }
 .kv > div.block { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 4px; }
 .kv dt { flex: none; font: 400 12px/1.6 var(--mono); color: var(--muted); } .kv > div.block dt { grid-column: 1; }
-.kv dd { margin: 0; min-width: 0; font: 400 var(--code)/1.5 var(--mono); overflow-wrap: anywhere; } .kv > div.block dd { display: contents; } .kv > div.block dd pre { grid-column: 1 / -1; grid-row: 2; } .kv > div.block dd .act { grid-column: 2; grid-row: 1; }
+.kv dd { flex: 1 1 140px; margin: 0; min-width: 0; font: 400 var(--code)/1.5 var(--mono); overflow-wrap: anywhere; } .kv > div.block dd { display: contents; } .kv > div.block dd pre { grid-column: 1 / -1; grid-row: 2; } .kv > div.block dd .act { grid-column: 2; grid-row: 1; }
 .result { min-width: 0; } .result .code-head { padding-left: 0; }
 .out.shell b { display: block; margin-top: 4px; font-weight: 600; color: var(--muted); } .out.shell i { color: var(--muted); }
 .truncated { margin-top: 4px; font-size: var(--small); color: var(--amber); }

@@ -83,11 +83,11 @@ const UserMessage = register('message.user', function StockUser({ it, session }:
   return html`<div class=${'user' + (it.undone ? ' undone' : '')} data-mux="msg-user">
     ${chips && files.length > 0 && html`<${Sent} text=${String(it.text)}>${() => null}<//>`}
     ${!chips && files.length > 0 && html`<p class="attached">${files.map((f) => html`<span key=${f} title=${f}><${Icon} name="file" size=${12}/>${f.split(/[\\/]/).pop()}</span>`)}</p>`}
-    <div class="said"><div class="meta">${it.steer && html`<span class="steer">sent while the agent was working</span>`}${it.undone && html`<span class="steer">undone</span>`}
-      ${it.at > 0 && opt('showTimestamps', true) && html`<time>${time(it.at)}</time>`}
+    <div class="said"><div class="meta">${it.at > 0 && opt('showTimestamps', true) && html`<time>${time(it.at)}</time>`}
       <span class="acts"><${CopyButton} text=${text} label="Copy message" what="Message copied."/>
       ${session && html`<button type="button" class="act" title="Put into the message box" aria-label="Put into the message box" onClick=${() => { session.draft.value = text; focusComposer(); }}><${Icon} name="edit" size=${14}/></button>`}</span></div>
-    ${text && html`<div class="bubble">${long ? html`<${Clamp} lines=${10} fold=${true} more=${`Show all ${lines} lines`}>${paragraphs}<//>` : paragraphs}</div>`}</div></div>`;
+    ${text && html`<div class="bubble">${long ? html`<${Clamp} lines=${10} fold=${true} more=${lines > 10 ? `Show all ${lines} lines` : 'Show all'}>${paragraphs}<//>` : paragraphs}</div>`}
+      ${(it.steer || it.undone) && html`<p class="how">${[it.steer && 'sent while the agent worked', it.undone && 'undone'].filter(Boolean).join(' · ')}</p>`}</div></div>`;
 });
 export const focusComposer = () => requestAnimationFrame(() => (document.querySelector('[data-mux=composer-input]') as HTMLElement | null)?.focus());
 
