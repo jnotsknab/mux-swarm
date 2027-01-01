@@ -64,6 +64,7 @@ public sealed class DaemonProcessTests : IDisposable
         first.Kill();
         first.WaitForExit();
         await Until(async () => (await Triggers(second))[0].GetProperty("state").GetString() == "on", "nobody took over");
+        await Until(() => { var said = _mine[1].Said; lock (said) return said.ToString().Contains("Watching:"); }, "the second process does not watch");
         await Drop("two.txt");
         await Until(() => Runs("two.txt") > 0, "the second process did not run it");
         await Task.Delay(2000);

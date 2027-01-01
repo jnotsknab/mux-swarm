@@ -345,7 +345,7 @@ public static class DaemonCommand
         foreach (var t in triggers)
         {
             var state = App.DaemonRunner?.StateOf(t) ?? (t.Muted ? "muted" : DaemonHost.WhyNot(t) ?? (DaemonHost.ChildKind is null ? "stopped" : "on"));
-            var next = state is "on" or DaemonRunner.Elsewhere && t.Type == "cron" && CronExpression.Parse(t.Schedule ?? "")?.GetNextOccurrence(DateTime.Now) is { } at ? $", next {at:ddd HH:mm}" : "";
+            var next = state is "on" or DaemonRunner.Elsewhere && t.Type == "cron" && CronExpression.Parse(t.Schedule ?? "")?.GetNextOccurrence(DateTime.Now) is { } at ? $", next {at:ddd d MMM HH:mm}" : "";
             sb.AppendLine($"  {t.Id} [{t.Type}, {(DaemonHost.IsSaved(t.Id) ? "saved" : "this session only")}] {state}{next}: {DaemonRunner.TriggerDetail(t)}");
         }
         var jobs = DetachedRunner.Jobs();
