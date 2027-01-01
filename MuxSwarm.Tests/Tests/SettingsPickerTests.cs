@@ -232,6 +232,19 @@ public class SettingsPickerDriverTests
         Assert.Equal("new-secret",App.Config.Serve.Auth.Token);
     }
     [Fact]
+    public void TurningSignInOnWithoutATokenSaysItDoesNotProtectYet()
+    {
+        using var scope=new Scope(true);
+        App.Config.Serve.Auth.Token="";
+        var result=TuiConfigCommands.Handle("/set serve.auth.enabled true");
+        Assert.True(result.Ok,result.Message);
+        Assert.Contains("NOT PROTECTED YET",result.Message);Assert.Contains("/set serve.auth.token",result.Message);
+        App.Config.Serve.Auth.Token="a-secret";
+        Assert.DoesNotContain("NOT PROTECTED",TuiConfigCommands.Handle("/set serve.auth.enabled true").Message);
+        App.Config.Serve.Auth.Token="";
+        Assert.DoesNotContain("NOT PROTECTED",TuiConfigCommands.Handle("/set serve.auth.enabled false").Message);
+    }
+    [Fact]
     public void ReflectedSwarmPersistsAndStaleBaselineRejectsWithoutOverwriting()
     {
         using var scope=new Scope(true);

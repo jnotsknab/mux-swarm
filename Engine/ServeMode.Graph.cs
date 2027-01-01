@@ -8,8 +8,7 @@ public static partial class ServeMode
     private static async Task HandleTriggerFire(HttpContext context)
     {
         var id = context.Request.RouteValues["id"]?.ToString() ?? "";
-        var trigger = (App.Config.Daemon?.Triggers ?? []).FirstOrDefault(t =>
-            string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase));
+        var trigger = State.DaemonHost.Find(id);
         if (trigger is null)
         {
             await WriteJson(context, 404, new { error = $"No such trigger: {id}" });

@@ -22,14 +22,14 @@ internal static class NativeToolSecurity
 
     /// <summary>
     /// True only when there is a live human on the other end of the console who can answer an
-    /// elevation prompt. False under stdio/serve (NDJSON), ACP, a captured sub-agent lane, or the
-    /// daemon - all of which must AUTO-DENY rather than block on input that will never come.
+    /// elevation prompt. False under stdio/serve (NDJSON), ACP, a captured sub-agent lane, or a
+    /// daemon run - all of which must AUTO-DENY rather than block on input that will never come.
     /// </summary>
     public static bool IsInteractive =>
         !MuxConsole.StdioMode
         && !MuxConsole.AcpActive
         && !MuxConsole.InSubAgentCapture
-        && App.DaemonRunner is null;
+        && !MuxSwarm.State.DaemonRunner.InRun;
 
     /// <summary>
     /// Canonicalize a user-supplied path to a comparable absolute form: full path + resolved

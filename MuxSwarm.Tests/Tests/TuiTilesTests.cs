@@ -139,6 +139,77 @@ public class TuiTilesTests : IDisposable
         Assert.All(tiles, b => Assert.Empty(b.Combination));
     }
 
+    private const string Board = """
+        {"type":"box","children":[
+          {"type":"list","key":"todo","items":[{"value":"1","label":"buy milk","detail":"today"},{"value":"2","label":"ship it"}]},
+          {"type":"box","dir":"row","gap":1,"children":[
+            {"type":"button","key":"left","label":"Column left","hotkey":"h"},{"type":"button","key":"right","label":"Column right","hotkey":"l"},
+            {"type":"button","key":"up","label":"Up","hotkey":"k"},{"type":"button","key":"down","label":"Down","hotkey":"j"},
+            {"type":"button","key":"delete","label":"Delete","hotkey":"d"}]}]}
+        """;
+
+    private static (string[] Plain, string[] Ansi, List<(int Row, int Col, int Width, int Payload)> Hits) Body(ExtensionPanelView view, int width)
+    {
+        var hits = new List<(int Row, int Col, int Width, int Payload)>();
+        var ansi = view.RenderBody(width, 20, hits).Select(TuiMarkup.ToAnsi).ToArray();
+        return ([.. ansi.Select(TuiMarkup.StripAnsi)], ansi, hits);
+    }
+
+    [Fact]
+    public void TheChosenRow_IsInverseOverItsWidth_OnlyWhereTheKeysAre()
+    {
+        Open("el", Board, "screen");
+        var view = new ExtensionPanelView(ExtensionPanels.Get("demo", "el")!);
+        var (plain, ansi, _) = Body(view, 40);
+        Assert.Contains("\u001b[7m", ansi[0]);
+        Assert.DoesNotContain("\u001b[7m", ansi[1]);
+        Assert.Equal(" \u203a buy milk  today".PadRight(39), plain[0]);
+        view.Handle(new ConsoleKeyInfo('\0', ConsoleKey.DownArrow, false, false, false), 5);
+        Assert.Contains("\u001b[7m", Body(view, 40).Ansi[1]);
+        view.ShowFocus = false;
+        Assert.DoesNotContain(Body(view, 40).Ansi, r => r.Contains("\u001b[7m"));
+    }
+
+    [Theory]
+    [InlineData(100, " [ h: Column left ] [ l: Column right ] [ k: Up ] [ j: Down ] [ d: Delete ]")]
+    [InlineData(66, " [h: Column left] [l: Column right] [k: Up] [j: Down] [d: Delete]")]
+    [InlineData(56, " [h: Column left] [l: Column rig\u2026] [k: Up] [j: Down] +d")]
+    [InlineData(30, " [h: Column left] +l k j d")]
+    [InlineData(12, " +h l k j d")]
+    public void ButtonRow_ShortensNamesReadably_ThenNamesTheKeys(int width, string expected)
+    {
+        Open("el", Board, "screen");
+        var view = new ExtensionPanelView(ExtensionPanels.Get("demo", "el")!);
+        var (plain, _, hits) = Body(view, width);
+        Assert.Equal(expected, plain[2].TrimEnd());
+        Assert.True(TuiMarkup.Width(plain[2].TrimEnd()) < width);
+        // Every button can be clicked, also one of which only the key is shown.
+        var pressed = hits.Where(h => h.Row == 2).Select(h => view.Click(ExtensionPanelView.DecodeHit(h.Payload).Index).Key);
+        Assert.Equal(["left", "right", "up", "down", "delete"], pressed);
+    }
+
+    [Theory]
+    [InlineData(20)]
+    [InlineData(30)]
+    [InlineData(56)]
+    public void TheFocusedButton_IsAlwaysThere(int width)
+    {
+        Open("el", Board, "screen");
+        var view = new ExtensionPanelView(ExtensionPanels.Get("demo", "el")!);
+        for (int i = 0; i < 5; i++) view.Handle(new ConsoleKeyInfo('\t', ConsoleKey.Tab, false, false, false), 5);
+        Assert.Equal("delete", view.FocusedKey);
+        Assert.Contains("[d: Delete]", Body(view, width).Plain[2]);
+    }
+
+    [Fact]
+    public void ASingleNarrowButton_KeepsItsKey()
+    {
+        Open("el", """{"type":"button","key":"b","label":"Create card","hotkey":"h"}""", "screen");
+        var view = new ExtensionPanelView(ExtensionPanels.Get("demo", "el")!);
+        Assert.Equal(" [h: Create\u2026]", Body(view, 14).Plain[0]);
+        Assert.Equal(" [h]", Body(view, 8).Plain[0]);
+    }
+
     [Fact]
     public void NewElements_Draw_AndControlSequencesAreRemoved()
     {

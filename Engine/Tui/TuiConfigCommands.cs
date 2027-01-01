@@ -464,7 +464,10 @@ internal static partial class TuiConfigCommands
             {
                 if (!TryBool(v, out bool on)) return Bad($"serve.auth.enabled expects a boolean (got '{v}').");
                 Cfg.Serve.Auth.Enabled = on;
-                return Save($"serve.auth.enabled = {on}. Saved (applies on next --serve).");
+                return Save($"serve.auth.enabled = {on}. Saved (applies on next --serve)."
+                    + (on && ServeMode.ResolvedAuthToken(Cfg.Serve.Auth) is null
+                        ? " NOT PROTECTED YET: no token is set, so sign-in stays off. Set one with /set serve.auth.token <long random secret>, "
+                          + "or /set serve.auth.token {MUX_SERVE_TOKEN} and that environment variable, then restart --serve." : ""));
             },
         },
         new Key
@@ -1326,14 +1329,14 @@ internal static partial class TuiConfigCommands
     /// </summary>
     private static Result RunInboundWebhookWizard(string? idArg)
     {
-        Cfg.Daemon ??= new DaemonConfig();
+        MuxSwarm.State.DaemonHost.Sync();
 
         string id = !string.IsNullOrWhiteSpace(idArg) ? idArg!.Trim()
             : MuxConsole.Prompt("Webhook id (becomes the route /api/hook/<id>, single word)").Trim();
         if (string.IsNullOrWhiteSpace(id)) return Bad("A webhook id is required.");
         if (id.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0 || id.Contains(' '))
             return Bad($"Invalid id '{id}'. Use a single file-system-safe word.");
-        if (Cfg.Daemon.Triggers.Exists(t => string.Equals(t.Id, id, System.StringComparison.OrdinalIgnoreCase)))
+        if (MuxSwarm.State.DaemonHost.Find(id) is not null)
             return Bad($"A daemon trigger with id '{id}' already exists in config.json.");
 
         string goal = MuxConsole.Prompt("Goal to run when it fires (use {payload} for the POST body)",
@@ -1366,7 +1369,7 @@ internal static partial class TuiConfigCommands
 
         try
         {
-            Cfg.Daemon.Triggers.Add(new DaemonTrigger
+            if (MuxSwarm.State.DaemonHost.Save(new DaemonTrigger
             {
                 Id = id,
                 Type = "webhook",
@@ -1375,8 +1378,7 @@ internal static partial class TuiConfigCommands
                 Agent = agent,
                 Secret = secret,
                 PayloadLimit = payloadLimit,
-            });
-            PersistAppConfig();
+            }) is { } error) return Bad($"Failed to create inbound webhook: {error}");
             return Ok(
                 $"Created inbound webhook trigger '{id}'.\n" +
                 $"  route:  POST /api/hook/{id}\n" +

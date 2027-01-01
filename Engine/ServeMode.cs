@@ -797,6 +797,23 @@ public static partial class ServeMode
         });
     }
 
+    /// <summary>
+    /// Sign-in as <c>GET /api/config</c> reports it (<c>serve.auth</c>), from what this server enforces and not from
+    /// the setting: <c>"on"</c>, <c>"no-token"</c> (turned on, but no token resolves, so nothing is protected) or
+    /// <c>"off"</c>. A setting changed since the start counts as <c>"off"</c> until the restart that applies it.
+    /// </summary>
+    internal static string AuthState
+    {
+        get
+        {
+            var auth = App.Config.Serve?.Auth;
+            bool token = ResolvedAuthToken(auth) is not null;
+            // A thread always asks for its own token; what the user meets is the sign-in of the server in front of it.
+            if (_isThreadChild ? token : _authEnabled) return "on";
+            return auth is { Enabled: true } && !token ? "no-token" : "off";
+        }
+    }
+
     /// <summary>Test seam: turn the serve auth gate on with <paramref name="token"/>, or off with null.</summary>
     internal static void SetAuthForTests(string? token)
     {

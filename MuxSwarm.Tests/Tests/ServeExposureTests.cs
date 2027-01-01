@@ -177,6 +177,20 @@ public sealed class ServeExposureTests : IDisposable
         App.Config.Serve.Editor.AutoFetch = false;
     }
 
+    [Theory]
+    [InlineData(false, "", null, "off")]
+    [InlineData(true, "", null, "no-token")]
+    [InlineData(true, "{MUX_TEST_TOKEN_THAT_IS_NOT_SET}", null, "no-token")]
+    [InlineData(true, "secret", null, "off")]          // saved, but this server started without it
+    [InlineData(true, "secret", "secret", "on")]
+    [InlineData(false, "", "secret", "on")]            // turned off in the file, still enforced until the restart
+    public void Auth_state_is_what_the_server_enforces(bool setting, string token, string? enforced, string expected)
+    {
+        App.Config.Serve.Auth = new ServeAuthConfig { Enabled = setting, Token = token };
+        ServeMode.SetAuthForTests(enforced);
+        Assert.Equal(expected, ServeMode.AuthState);
+    }
+
     [Fact]
     public void Auth_on_means_not_exposed()
     {

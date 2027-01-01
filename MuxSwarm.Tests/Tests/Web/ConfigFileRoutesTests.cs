@@ -159,12 +159,34 @@ public sealed class ConfigFileRoutesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Config_SaysWhetherSignInIsEnforced()
+    {
+        App.Config.Serve.Auth = new ServeAuthConfig { Enabled = true };
+        using var json = JsonDocument.Parse(await _http.GetStringAsync("/api/config"));
+        Assert.Equal("no-token", json.RootElement.GetProperty("serve").GetProperty("auth").GetString());
+    }
+
+    [Fact]
     public async Task ATrigger_IsAddedAndRemoved_BesideTheEditedOnes()
     {
         Assert.Equal(HttpStatusCode.Created, (await Post("/api/daemon/trigger", """{"id":"mine2","type":"cron","schedule":"0 2 * * *","goal":"go"}""")).StatusCode);
         Assert.Equal(["byhand", "mine2"], Saved().Daemon!.Triggers.Select(t => t.Id));
         Assert.Equal(HttpStatusCode.OK, (await _http.DeleteAsync("/api/daemon/mine2")).StatusCode);
         Assert.Equal(["byhand"], Saved().Daemon!.Triggers.Select(t => t.Id));
+    }
+
+    [Fact]
+    public async Task MutingATrigger_IsSaved_AndItHasNoNextRun()
+    {
+        App.Config.Daemon = new DaemonConfig();
+        var answer = await Post("/api/daemon/byhand/toggle", """{"enabled":false}""");
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        Assert.True(Assert.Single(Saved().Daemon!.Triggers).Muted);
+        using var list = JsonDocument.Parse(await _http.GetStringAsync("/api/daemon"));
+        var item = list.RootElement.GetProperty("items")[0];
+        Assert.Equal((false, "muted", false), (item.GetProperty("enabled").GetBoolean(), item.GetProperty("state").GetString(), item.TryGetProperty("nextFire", out _)));
+        Assert.Equal(HttpStatusCode.OK, (await Post("/api/daemon/byhand/toggle", """{"enabled":true}""")).StatusCode);
+        Assert.False(Assert.Single(Saved().Daemon!.Triggers).Muted);
     }
 
     [Theory]

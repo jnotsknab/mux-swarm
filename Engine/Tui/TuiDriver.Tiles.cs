@@ -599,7 +599,7 @@ internal sealed partial class TuiDriver
             {
                 bool cur = i == _sessionSel && _tileKeys == panel;
                 controls.Add((lines.Count, 1, width, MouseTargetKind.TileRow, i, panel));
-                lines.Add($"{(cur ? $"[{TuiComponents.Accent}]\u203a[/]" : " ")}[{(cur ? TuiComponents.Text + " bold" : TuiComponents.Text)}]{Spectre.Console.Markup.Escape(_tileSessions[i].Label)}[/]");
+                lines.Add(cur ? ExtensionPanelView.SelectedRow(_tileSessions[i].Label.TrimStart(), width) : $" [{TuiComponents.Text}]{Spectre.Console.Markup.Escape(_tileSessions[i].Label)}[/]");
             }
             return Clip(lines);
         }

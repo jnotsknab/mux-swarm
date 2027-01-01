@@ -8,11 +8,12 @@ namespace MuxSwarm.State;
 /// in-house daemon (<see cref="DaemonRunner"/>) without restarting the process. Mirrors the
 /// <c>/kanban</c> subcommand pattern.
 ///
-///   /daemon on | off            start / stop the daemon (boot triggers from config.json)
+///   /daemon on | off            start / stop the daemon and save that (triggers from config.json)
 ///   /daemon jobs | list         list active triggers (boot + runtime) and detached jobs
 ///   /daemon cron "&lt;expr&gt;" &lt;mode&gt; &lt;goal&gt;   add a cron trigger at runtime
 ///   /daemon watch &lt;glob&gt; &lt;mode&gt; &lt;goal&gt;       add a file-watch trigger at runtime
-///   /daemon cancel &lt;id&gt;         cancel a runtime trigger
+///   /daemon mute | unmute &lt;id&gt;  keep a trigger from firing, saved
+///   /daemon cancel &lt;id&gt;         stop a trigger; a saved one can also be removed
 ///
 /// When <c>cron</c>/<c>watch</c> are invoked with missing or partial arguments, an interactive
 /// wizard walks the user through building the trigger (mirrors <c>/newagent</c> and
@@ -23,51 +24,10 @@ namespace MuxSwarm.State;
 /// the raw line as an <c>agent:Name</c> mode token).
 ///
 /// Runtime triggers can optionally be persisted to config.json (the user is prompted), so they
-/// survive a restart. Boot triggers are unaffected.
+/// survive a restart.
 /// </summary>
 public static class DaemonCommand
 {
-    /// <summary>
-    /// Public entry point for the serve layer: ensure the DaemonRunner is started (lazily create +
-    /// Start), returning it or null on failure. Mirrors "/daemon on" without the console chrome so
-    /// the web API can start the daemon the same way the REPL does.
-    /// </summary>
-    public static DaemonRunner? EnsureStarted() => EnsureRunner();
-
-    /// <summary>Stop the DaemonRunner if running (mirrors "/daemon off"). Returns true if one was
-    /// stopped, false when nothing was running.</summary>
-    public static bool Stop()
-    {
-        if (App.DaemonRunner is not null)
-        {
-            _ = App.DaemonRunner.DisposeAsync();
-            App.DaemonRunner = null;
-            return true;
-        }
-        return false;
-    }
-
-    /// <summary>Ensure a started DaemonRunner exists (lazily create + Start), or null on failure.</summary>
-    private static DaemonRunner? EnsureRunner()
-    {
-        if (App.DaemonRunner is { IsStarted: true } r) return r;
-        try
-        {
-            App.Config.Daemon ??= new DaemonConfig();
-            App.DaemonRunner ??= new DaemonRunner(App.Config.Daemon);
-            App.DaemonRunner.Start(
-                chatClientFactory: modelId => App.CreateChatClient(modelId),
-                mcpTools: App.GetMcpTools()!.Cast<AITool>().ToList(),
-                agentModels: Common.LoadAgentModels());
-            return App.DaemonRunner;
-        }
-        catch (System.Exception ex)
-        {
-            MuxConsole.WriteWarning($"[daemon] Could not start: {ex.Message}");
-            return null;
-        }
-    }
-
     public static void Run(string raw)
     {
         var line = (raw ?? "").Trim();
@@ -89,27 +49,19 @@ public static class DaemonCommand
 
         switch (verb)
         {
-            case "on": case "start":
-                if (EnsureRunner() is not null) MuxConsole.WriteSuccess("Daemon running.");
-                else MuxConsole.WriteError("Daemon failed to start.");
-                return;
+            case "on": case "start": TurnOn(); return;
             case "off": case "stop":
-                if (App.DaemonRunner is not null)
-                {
-                    _ = App.DaemonRunner.DisposeAsync();
-                    App.DaemonRunner = null;
-                    MuxConsole.WriteSuccess("Daemon stopped.");
-                }
-                else MuxConsole.WriteInfo("Daemon is not running.");
+                if (DaemonHost.TurnOff() is { } off) MuxConsole.WriteWarning($"Daemon stopped, but that could not be saved, so only until the next start: {off}");
+                else MuxConsole.WriteSuccess("Daemon stopped. It stays off after a restart, until /daemon on.");
                 return;
             case "cron":  AddCron(rest); return;
             case "watch": AddWatch(rest); return;
             case "fire": case "run": Fire(rest); return;
             case "cancel": case "kill":
                 if (rest.Length == 0) { MuxConsole.WriteWarning("Usage: /daemon cancel <id>"); return; }
-                if (App.DaemonRunner?.CancelTrigger(rest) == true) MuxConsole.WriteSuccess($"Daemon trigger {rest} cancelled.");
-                else MuxConsole.WriteWarning($"No runtime daemon trigger '{rest}'.");
+                Cancel(rest);
                 return;
+            case "mute": case "unmute": Mute(rest, verb == "mute"); return;
             case "help": case "?":
                 MuxConsole.WritePanel("Daemon commands", string.Join("\n", HelpLines));
                 return;
@@ -119,11 +71,45 @@ public static class DaemonCommand
         }
     }
 
+    private static void TurnOn()
+    {
+        var error = DaemonHost.TurnOn();
+        if (DaemonHost.ChildKind is { } kind) MuxConsole.WriteSuccess($"Daemon turned on. This is {kind}: the main Mux process runs the schedules.");
+        else if (App.DaemonRunner is { IsStarted: true } runner) { MuxConsole.WriteSuccess("Daemon running, also after a restart."); MuxConsole.WriteInfo(DaemonHost.Summary(runner)); }
+        else MuxConsole.WriteError("Daemon failed to start.");
+        if (error is not null) MuxConsole.WriteWarning($"[daemon] Not saved, so only until the next start: {error}");
+    }
+
+    // /daemon cancel <id>: stop it now; a saved one can also be removed from Config.json.
+    private static void Cancel(string id)
+    {
+        DaemonHost.Sync();
+        if (App.DaemonRunner?.CancelTrigger(id) == true) { MuxConsole.WriteSuccess($"[daemon] {id} cancelled. It was not saved."); return; }
+        if (DaemonHost.Find(id) is not { } trigger) { MuxConsole.WriteWarning($"No daemon trigger '{id}' (ids: /daemon jobs)."); return; }
+        if (DaemonHost.SetMuted(trigger, true) is { } error) { MuxConsole.WriteWarning($"[daemon] Could not write Config.json: {error}"); return; }
+        App.DaemonRunner?.StopRun(trigger.Id);
+        MuxConsole.WriteSuccess($"[daemon] {trigger.Id} stopped.");
+        if (!MuxConsole.Confirm($"Also remove the saved {trigger.Id} from Config.json?", false))
+            MuxConsole.WriteMuted($"[daemon] {trigger.Id} stays saved and muted. /daemon unmute {trigger.Id} starts it again.");
+        else if (DaemonHost.Remove(trigger.Id) is { } failed) MuxConsole.WriteWarning($"[daemon] Could not write Config.json: {failed}");
+        else MuxConsole.WriteSuccess($"[daemon] {trigger.Id} removed.");
+    }
+
+    private static void Mute(string id, bool muted)
+    {
+        DaemonHost.Sync();
+        if (id.Length == 0) MuxConsole.WriteWarning($"Usage: /daemon {(muted ? "mute" : "unmute")} <id> (ids: /daemon jobs)");
+        else if (DaemonHost.Find(id) is not { } trigger) MuxConsole.WriteWarning($"No daemon trigger '{id}' (ids: /daemon jobs).");
+        else if (DaemonHost.SetMuted(trigger, muted) is { } error) MuxConsole.WriteWarning($"[daemon] Could not write Config.json: {error}");
+        else MuxConsole.WriteSuccess(muted ? $"[daemon] {trigger.Id} muted: it does not fire until /daemon unmute {trigger.Id}. /daemon fire {trigger.Id} still runs it." : $"[daemon] {trigger.Id} unmuted.");
+    }
+
     // /daemon fire <id>: run one trigger's goal now, outside its schedule.
     private static void Fire(string id)
     {
         if (id.Length == 0) { MuxConsole.WriteWarning("Usage: /daemon fire <id> (ids: /daemon jobs)"); return; }
         if (App.DaemonRunner is not { IsStarted: true } runner) { MuxConsole.WriteWarning("Start the daemon first: /daemon on"); return; }
+        DaemonHost.Sync();
         if (runner.FindTrigger(id) is not { } trigger) { MuxConsole.WriteWarning($"No daemon trigger '{id}' (ids: /daemon jobs)."); return; }
         switch (runner.FireNow(trigger))
         {
@@ -319,26 +305,20 @@ public static class DaemonCommand
 
     private static void Commit(DaemonTrigger trig, string label)
     {
-        var runner = EnsureRunner();
-        if (runner is null) return;
-        var id = runner.AddTriggerRuntime(trig);
-        if (id is null) return;
-        MuxConsole.WriteSuccess($"[daemon] Added {id}: {label}.");
-
-        // Offer to persist so it survives a restart.
-        if (MuxConsole.Confirm("Persist this trigger to config.json (survives restart)?", false))
+        trig.Id = DaemonHost.FreeId("rt");
+        bool child = DaemonHost.ChildKind is not null;
+        if (!child && !MuxConsole.Confirm($"Save {trig.Id} to config.json, so that it also runs after a restart?", false))
         {
-            try
-            {
-                App.Config.Daemon ??= new DaemonConfig();
-                App.Config.Daemon.Enabled = true;
-                App.Config.Daemon.Triggers.Add(trig);
-                Common.SaveConfig(App.Config);
-                MuxConsole.WriteSuccess("[daemon] Saved to config.json.");
-            }
-            catch (System.Exception ex) { MuxConsole.WriteWarning($"[daemon] Persist failed: {ex.Message}"); }
+            if (DaemonHost.Start()?.AddTriggerRuntime(trig) is { } id) MuxConsole.WriteSuccess($"[daemon] Added {id}: {label}. Not saved: it ends with this Mux.");
+            return;
         }
-        else MuxConsole.WriteMuted("[daemon] Ephemeral (gone on restart).");
+
+        // Saving turns the daemon on. Older triggers of a daemon that was off must not start behind the user's back.
+        var others = App.Config.Daemon is { Enabled: true } ? [] : (App.Config.Daemon?.Triggers ?? []).Where(t => !t.Muted).Select(t => t.Id).ToList();
+        if (others.Count > 0 && !MuxConsole.Confirm($"This turns the daemon on. Also start what is already saved ({string.Join(", ", others)})? No mutes it.", false)
+            && DaemonStore.SetMuted(others, true) is { } mute) { MuxConsole.WriteWarning($"[daemon] Not saved: {mute}"); return; }
+        if (DaemonHost.Save(trig, turnOn: true) is { } error) { MuxConsole.WriteWarning($"[daemon] Not saved: {error}"); return; }
+        MuxConsole.WriteSuccess($"[daemon] Saved {trig.Id}: {label}. It runs whenever Mux runs{(child ? ", in the main Mux process" : "")}.");
     }
 
     private static string DescribeCron(DaemonTrigger t)
@@ -356,14 +336,17 @@ public static class DaemonCommand
     private static void RenderStatus()
     {
         var sb = new System.Text.StringBuilder();
-        bool running = App.DaemonRunner is { IsStarted: true };
-        sb.AppendLine($"Daemon: {(running ? "running" : "stopped")}");
-        if (running)
+        DaemonHost.Sync();
+        bool on = App.Config.Daemon is { Enabled: true };
+        sb.AppendLine(DaemonHost.ChildKind is { } kind ? $"Daemon: {(on ? "on" : "off")}. This is {kind}: the main Mux process runs the schedules."
+            : $"Daemon: {(on ? "running" : App.DaemonRunner is null ? "off (/daemon on starts what is saved)" : "off, only the schedules of this session run")}");
+        var triggers = DaemonHost.All();
+        if (triggers.Count == 0) sb.AppendLine("  (no triggers)");
+        foreach (var t in triggers)
         {
-            var triggers = App.DaemonRunner!.ListTriggers();
-            if (triggers.Count == 0) sb.AppendLine("  (no triggers)");
-            foreach (var (id, type, detail, runtime) in triggers)
-                sb.AppendLine($"  {id} [{type}{(runtime ? ",runtime" : "")}] {detail}");
+            var state = App.DaemonRunner?.StateOf(t) ?? (t.Muted ? "muted" : DaemonHost.WhyNot(t) ?? (DaemonHost.ChildKind is null ? "stopped" : "on"));
+            var next = state is "on" or DaemonRunner.Elsewhere && t.Type == "cron" && CronExpression.Parse(t.Schedule ?? "")?.GetNextOccurrence(DateTime.Now) is { } at ? $", next {at:ddd d MMM HH:mm}" : "";
+            sb.AppendLine($"  {t.Id} [{t.Type}, {(DaemonHost.IsSaved(t.Id) ? "saved" : "this session only")}] {state}{next}: {DaemonRunner.TriggerDetail(t)}");
         }
         var jobs = DetachedRunner.Jobs();
         if (jobs.Count > 0)
@@ -391,12 +374,13 @@ public static class DaemonCommand
     private static readonly string[] HelpLines =
     {
         "/daemon (alias /da) - runtime control of the in-house daemon.",
-        "  /daemon on | off                       start / stop the daemon",
+        "  /daemon on | off                       start / stop the daemon (saved: also after a restart)",
         "  /daemon jobs                           list triggers + detached jobs",
         "  /daemon cron [\"<expr|phrase>\"] [mode] [goal]   add a cron trigger (bare = interactive builder)",
         "  /daemon watch [<glob>] [mode] [goal]   add a file-watch trigger (bare = interactive builder)",
         "  /daemon fire <id>                      run a trigger's goal now",
-        "  /daemon cancel <id>                    cancel a runtime trigger",
+        "  /daemon mute | unmute <id>             keep a trigger from firing (saved); fire still runs it",
+        "  /daemon cancel <id>                    stop a trigger, and remove it from config.json if you want",
         "    mode: agent | swarm | pswarm | agent:<Name>  (agent:<Name> pins a specific agent)",
         "    cron schedule accepts plain English (\"every weekday at 9am\") or a raw 5-field cron.",
     };

@@ -191,7 +191,7 @@ public struct Help
         "  --bind <addr>              Listen address for --serve/--telemetry this run (overrides serveAddress; not saved)",
         "  --selftest [checks]        Run built-in end-to-end checks and exit (CI harness; e.g. proxy)",
         "  --telemetry [port]         Start the telemetry dashboard (default 6725; token/cost metrics, all-time)",
-        "  --daemon                   Start daemon mode (file watch, cron, status, webhook triggers from config.json)",
+        "  --daemon                   Wait for the saved triggers at the start, also status and bridge ones in a terminal",
         "  --join <link>              Join a shared session as a guest (no config needed), then exit",
         "  --register                 Register mux-swarm as an OS service (survives reboots)",
         "  --remove                   Unregister mux-swarm OS service",

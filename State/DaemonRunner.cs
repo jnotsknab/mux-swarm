@@ -11,13 +11,12 @@ namespace MuxSwarm.State;
 /// fire goals into the existing orchestrators. Status triggers monitor resources
 /// and optionally restart them on failure.
 ///
-/// Start via --daemon CLI flag. Watchdog wraps the process externally.
+/// Started by <see cref="DaemonHost"/>. Watchdog wraps the process externally.
 /// </summary>
 public sealed partial class DaemonRunner : IAsyncDisposable
 {
-    private readonly DaemonConfig _config;
+    private DaemonConfig _config;
     private readonly CancellationTokenSource _cts = new();
-    private readonly List<Task> _workers = [];
     private readonly ConcurrentDictionary<string, DateTime> _lastFired = new();
     // Per-TRIGGER last-fired time (UTC), recorded on every FireGoal, so the web UI can
     // show a "last fired" idle status. Distinct from _lastFired (which is cooldown-keyed).
@@ -25,7 +24,10 @@ public sealed partial class DaemonRunner : IAsyncDisposable
 
     /// <summary>Last time a trigger fired its goal (UTC), or null if it never has this session.</summary>
     public DateTime? LastFired(string id)
-        => _lastFiredByTrigger.TryGetValue(id ?? "", out var t) ? t : null;
+    {
+        DateTime? here = _lastFiredByTrigger.TryGetValue(id ?? "", out var t) ? t : null;
+        return Shared && DaemonStore.LastFired(id ?? "") is { } any && !(here > any) ? any : here;
+    }
     private readonly ConcurrentDictionary<string, int> _consecutiveFailures = new();
 
     // Inbound webhook triggers: each "webhook" loop registers a queue keyed by trigger id. The serve
@@ -39,12 +41,6 @@ public sealed partial class DaemonRunner : IAsyncDisposable
 
     private readonly Dictionary<string, Func<Task>> _restartHandlers = new(StringComparer.OrdinalIgnoreCase);
     private volatile bool _killed;
-
-    // Runtime-added triggers (via /daemon cron|watch): each gets its own CTS so it can be cancelled
-    // individually without tearing down the whole daemon. The boot triggers share _cts.
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource> _runtimeCts = new(StringComparer.OrdinalIgnoreCase);
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DaemonTrigger> _runtimeTriggers = new(StringComparer.OrdinalIgnoreCase);
-    private int _runtimeSeq;
 
     private static readonly HttpClient HttpClient = new()
     {
@@ -90,10 +86,6 @@ public sealed partial class DaemonRunner : IAsyncDisposable
         _mcpTools = mcpTools;
         _agentModels = agentModels;
 
-        var ct = _cts.Token;
-
-        MuxConsole.WriteInfo($"Daemon starting {_config.Triggers.Count} trigger(s)...");
-
         HookWorker.Enqueue(new HookEvent
         {
             Event = "daemon_start",
@@ -101,20 +93,7 @@ public sealed partial class DaemonRunner : IAsyncDisposable
             Timestamp = DateTimeOffset.UtcNow
         });
 
-        foreach (var trigger in _config.Triggers)
-        {
-            var worker = trigger.Type.ToLowerInvariant() switch
-            {
-                "watch" => RunWatchLoop(trigger, ct),
-                "cron" => RunCronLoop(trigger, ct),
-                "status" => RunStatusLoop(trigger, ct),
-                "bridge" => RunBridgeLoop(trigger, ct),
-                "webhook" => RunWebhookLoop(trigger, ct),
-                _ => LogUnknownTrigger(trigger)
-            };
-
-            _workers.Add(worker);
-        }
+        Apply(_config);
 
         // Each loop above registers itself (e.g. a webhook's queue) synchronously before its first
         // await, so every boot trigger is live once the loop has run.
@@ -132,64 +111,7 @@ public sealed partial class DaemonRunner : IAsyncDisposable
     /// a runtime trigger can fire a goal).</summary>
     public bool IsStarted => _chatClientFactory is not null;
 
-    /// <summary>
-    /// Add and immediately start a trigger at runtime (via /daemon cron|watch), independent of the
-    /// boot config. The trigger gets its own CancellationTokenSource so <see cref="CancelTrigger"/>
-    /// can stop just this one. Returns the assigned id, or null when the daemon isn't started yet or
-    /// the type is unsupported for runtime add ("cron", "watch" and "webhook").
-    /// </summary>
-    public string? AddTriggerRuntime(DaemonTrigger trigger)
-    {
-        if (!IsStarted) { MuxConsole.WriteWarning("[daemon] Not started yet; cannot add a runtime trigger."); return null; }
-        var type = (trigger.Type ?? "").ToLowerInvariant();
-        if (type is not ("cron" or "watch" or "webhook"))
-        {
-            MuxConsole.WriteWarning($"[daemon] Runtime add supports cron|watch|webhook (got '{trigger.Type}').");
-            return null;
-        }
-        if (string.IsNullOrWhiteSpace(trigger.Id))
-            trigger.Id = $"rt{System.Threading.Interlocked.Increment(ref _runtimeSeq)}";
-
-        var cts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
-        _runtimeCts[trigger.Id] = cts;
-        _runtimeTriggers[trigger.Id] = trigger;
-
-        var worker = type switch
-        {
-            "watch"   => RunWatchLoop(trigger, cts.Token),
-            "cron"    => RunCronLoop(trigger, cts.Token),
-            "webhook" => RunWebhookLoop(trigger, cts.Token),
-            _         => LogUnknownTrigger(trigger),
-        };
-        _workers.Add(worker);
-        return trigger.Id;
-    }
-
-    /// <summary>Cancel one runtime-added trigger by id. Returns false when no such runtime trigger.</summary>
-    public bool CancelTrigger(string id)
-    {
-        var key = (id ?? "").Trim();
-        if (_runtimeCts.TryRemove(key, out var cts))
-        {
-            try { cts.Cancel(); } catch { /* already disposed */ }
-            _runtimeTriggers.TryRemove(key, out _);
-            return true;
-        }
-        return false;
-    }
-
-    /// <summary>Snapshot of all known triggers: boot (from config) + runtime-added, with a flag.</summary>
-    public IReadOnlyList<(string Id, string Type, string Detail, bool Runtime)> ListTriggers()
-    {
-        var list = new List<(string, string, string, bool)>();
-        foreach (var t in _config.Triggers)
-            list.Add((t.Id, t.Type, TriggerDetail(t), false));
-        foreach (var t in _runtimeTriggers.Values)
-            list.Add((t.Id, t.Type, TriggerDetail(t), true));
-        return list;
-    }
-
-    private static string TriggerDetail(DaemonTrigger t) => t.Type.ToLowerInvariant() switch
+    internal static string TriggerDetail(DaemonTrigger t) => t.Type.ToLowerInvariant() switch
     {
         "cron"   => $"{t.Schedule} -> {t.Mode}:{t.Agent ?? "(default)"}",
         "watch"  => $"{t.Path} -> {t.Mode}:{t.Agent ?? "(default)"}",
@@ -199,8 +121,11 @@ public sealed partial class DaemonRunner : IAsyncDisposable
         _        => "",
     };
 
+    private int _disposed;
+
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _cts.Cancel();
 
         foreach (var (_, proc) in _bridgeProcesses)
@@ -217,7 +142,7 @@ public sealed partial class DaemonRunner : IAsyncDisposable
 
         try
         {
-            await Task.WhenAll(_workers).WaitAsync(TimeSpan.FromSeconds(10));
+            await Task.WhenAll(_entries.Values.Select(e => e.Work)).WaitAsync(TimeSpan.FromSeconds(10));
         }
         catch
         {
@@ -285,8 +210,7 @@ public sealed partial class DaemonRunner : IAsyncDisposable
         watcher.Created += OnFileEvent;
         watcher.Changed += OnFileEvent;
 
-        using (MuxConsole.BeginServeOrigin("daemon", $"daemon:{trigger.Id}"))
-            MuxConsole.WriteSuccess($"[Daemon:{trigger.Id}] Watching: {trigger.Path} (cooldown {trigger.EffectiveInterval}s)");
+        Note(trigger, $"Watching: {trigger.Path} (cooldown {trigger.EffectiveInterval}s)", success: true);
 
         try
         {
@@ -297,6 +221,7 @@ public sealed partial class DaemonRunner : IAsyncDisposable
                 var batch = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 while (pendingFiles.TryDequeue(out var file))
                     batch.Add(file);
+                if (!MayFire(trigger, ct)) continue;
 
                 foreach (var filePath in batch)
                 {
@@ -343,8 +268,9 @@ public sealed partial class DaemonRunner : IAsyncDisposable
         }
     }
 
-    private async Task RunCronLoop(DaemonTrigger trigger, CancellationToken ct)
+    private async Task RunCronLoop(Entry entry, CancellationToken ct)
     {
+        var trigger = entry.Trigger;
         if (string.IsNullOrEmpty(trigger.Schedule))
         {
             MuxConsole.WriteWarning($"[Daemon:{trigger.Id}] Cron trigger has no schedule.");
@@ -358,17 +284,17 @@ public sealed partial class DaemonRunner : IAsyncDisposable
             return;
         }
 
-        // Tag scheduling chatter with origin=daemon so it routes to the web app's daemon
-        // lane (which filters it as noise) instead of leaking into the main transcript.
-        using (MuxConsole.BeginServeOrigin("daemon", $"daemon:{trigger.Id}"))
-            MuxConsole.WriteSuccess($"[Daemon:{trigger.Id}] Cron scheduled: {trigger.Schedule}");
+        Note(trigger, $"Cron scheduled: {trigger.Schedule}", success: true);
+        DateTime? last = null, missed = entry.Since;      // a time that passed between two owners is made up for
 
         try
         {
             while (!ct.IsCancellationRequested)
             {
-                var now = DateTime.Now;
-                var next = cron.GetNextOccurrence(now);
+                var now = Clock();
+                // A timer may end a moment early; the minute it was for is done all the same.
+                var next = cron.GetNextOccurrence(missed ?? (last is { } done && done > now && done - now < TimeSpan.FromMinutes(1) ? done : now));
+                missed = null;
 
                 if (next is null)
                 {
@@ -377,11 +303,11 @@ public sealed partial class DaemonRunner : IAsyncDisposable
                     break;
                 }
 
-                var delay = next.Value - now;
-                using (MuxConsole.BeginServeOrigin("daemon", $"daemon:{trigger.Id}"))
-                    MuxConsole.WriteMuted($"[Daemon:{trigger.Id}] Next fire: {next.Value:HH:mm:ss} ({delay.TotalMinutes:F1}m)");
+                Note(trigger, $"Next fire: {next.Value:HH:mm:ss} ({(next.Value - now).TotalMinutes:F1}m)");
 
-                await Task.Delay(delay, ct);
+                await WaitUntil(next.Value, ct);
+                last = next;
+                if (!MayFire(trigger, ct) || (Shared && entry.Saved && !DaemonStore.Claim(trigger.Id, next.Value))) continue;
 
                 var goal = SubstituteGoalTemplate(
                     trigger.Goal ?? "Scheduled task",
@@ -423,8 +349,7 @@ public sealed partial class DaemonRunner : IAsyncDisposable
         }
 
         var interval = trigger.EffectiveInterval > 0 ? trigger.EffectiveInterval : 30;
-        MuxConsole.WriteSuccess(
-            $"[Daemon:{trigger.Id}] Status check: {trigger.Check} (every {interval}s, restart={trigger.Restart})");
+        Note(trigger, $"Status check: {trigger.Check} (every {interval}s, restart={trigger.Restart})", success: true);
 
         _consecutiveFailures[trigger.Id] = 0;
 
@@ -790,6 +715,15 @@ public sealed partial class DaemonRunner : IAsyncDisposable
     private async Task<GoalOutcome> FireGoal(DaemonTrigger trigger, string goal, CancellationToken ct, bool stateless = false)
     {
         _lastFiredByTrigger[trigger.Id] = DateTime.UtcNow;
+        if (Shared) DaemonStore.SaveFired(trigger.Id, DateTime.UtcNow);
+        InRunFlow.Value = true;      // ends with this method
+        if (OnFire is { } fake) { await fake(trigger, goal, ct); return new GoalOutcome(true, null, null); }
+        if (Shared)
+        {
+            // As they are now: a refresh connects the servers again, and /setmodel changes the models.
+            await App.McpSettledAsync();
+            (_mcpTools, _agentModels) = (App.GetMcpTools()?.Cast<AITool>().ToList() ?? [], Common.LoadAgentModels());
+        }
         if (_chatClientFactory is null || _mcpTools is null || _agentModels is null)
         {
             MuxConsole.WriteWarning(
@@ -917,6 +851,8 @@ public sealed partial class DaemonRunner : IAsyncDisposable
         Accepted,
         /// <summary>No active webhook loop owns the id.</summary>
         Unknown,
+        /// <summary>The trigger is muted.</summary>
+        Muted,
         /// <summary>The trigger fired within its cooldown; retry after the given seconds.</summary>
         Cooldown,
     }
@@ -932,6 +868,7 @@ public sealed partial class DaemonRunner : IAsyncDisposable
         deliveryId = "";
         retryAfterSeconds = 0;
         if (!_webhookQueues.TryGetValue(id ?? "", out var entry)) return WebhookEnqueue.Unknown;
+        if (entry.Trigger.Muted) return WebhookEnqueue.Muted;
         uint cooldown = entry.Trigger.EffectiveInterval;
         // One lock per trigger (its queue) covers the cooldown check-then-set (Kestrel runs requests in
         // parallel) AND the enqueue, which must not race the loop's shutdown removal + drain.
@@ -977,8 +914,7 @@ public sealed partial class DaemonRunner : IAsyncDisposable
         var signal = new SemaphoreSlim(0);
         _webhookQueues[trigger.Id] = (queue, signal, trigger);
 
-        MuxConsole.WriteSuccess(
-            $"[Daemon:{trigger.Id}] Webhook ready: POST /api/hook/{trigger.Id} (cooldown {trigger.EffectiveInterval}s)");
+        Note(trigger, $"Webhook ready: POST /api/hook/{trigger.Id} (cooldown {trigger.EffectiveInterval}s)", success: true);
 
         try
         {

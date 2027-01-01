@@ -74,7 +74,7 @@ internal class App
 
     public static DaemonRunner? DaemonRunner;
 
-    /// <summary>True from startup (when <c>--daemon</c> is requested and enabled) until
+    /// <summary>True from startup (when saved schedules will run in this process) until
     /// <see cref="DaemonRunner"/> is created, so <c>/api/health</c> reports <c>daemon: "starting"</c>
     /// during the boot window instead of <c>"off"</c>.</summary>
     public static volatile bool DaemonPending;
@@ -169,6 +169,12 @@ internal class App
 
     /// <summary>True once the background MCP connect phase has finished (or none was started).</summary>
     internal static bool McpReady => McpInitTask is not { IsCompleted: false };
+
+    /// <summary>Wait for the background MCP connect phase, whatever came of it.</summary>
+    internal static async Task McpSettledAsync()
+    {
+        if (McpInitTask is { } task) try { await task; } catch { /* reported where the tools are needed */ }
+    }
 
     /// <summary>Strict MCP mode: every enabled server must connect, so sessions wait for MCP before they open.</summary>
     internal static bool McpStrictMode => _mcpStrictMode;
@@ -359,6 +365,8 @@ internal class App
         args = MuxSwarm.State.Relauncher.WaitForPredecessorAndStrip(args);
         MuxSwarm.State.Relauncher.OriginalArgs = args;
 
+        bool Typed(string flag) => args.Contains(flag, StringComparer.OrdinalIgnoreCase);
+        bool daemonTyped = Typed("--daemon"), stdioTyped = Typed("--stdio") && !Typed("--serve");
         args = MergeStartupArgs(Config.StartupArgs, args);
         var parsed = ParseArgs(args);
         MiniMode.Enabled = _cliMini || Config.Minimal;   // after ParseArgs: --mini is set there
@@ -450,7 +458,11 @@ internal class App
         // A serve thread never runs the daemon (even via startupArgs): triggers and bridges stay in the main process,
         // nor the telemetry dashboard (its fixed port belongs to the main process).
         if (ServeThreads.IsChild) parsed = parsed with { DaemonMode = false, TelemetryPort = null };
-        DaemonPending = parsed.DaemonMode && Config.Daemon is { Enabled: true };
+        // Saved schedules run in every terminal and server, never in a process another Mux or program started for one task.
+        var childKind = DaemonHost.KindOfChild(ServeThreads.IsChild, Environment.GetEnvironmentVariable("MUX_JOB") == "1", parsed.AcpMode,
+            !string.IsNullOrWhiteSpace(parsed.Goal), stdioTyped || MuxConsole.StdioMode && parsed.ServePort is not > 0, daemonTyped);
+        DaemonHost.Follow(childKind);
+        DaemonPending = childKind is null && Config.Daemon is { Enabled: true };
         if (parsed.ServePort > 0)
             await ServeMode.StartAsync((int)parsed.ServePort);
 
@@ -555,34 +567,14 @@ internal class App
             return Environment.ExitCode;
         }
         
-        if (parsed.DaemonMode && Config.Daemon is { Enabled: true })
+        if (parsed.DaemonMode && childKind is null)
         {
-            DaemonRunner = new DaemonRunner(Config.Daemon);
-            DaemonPending = false;   // health now tracks DaemonRunner.TriggersReady
-            
-            if (ServePort > 0)
-            {
-                foreach (var trigger in Config.Daemon.Triggers
-                             .Where(t => t.Type == "status" && t.Restart &&
-                                         t.Check != null && t.Check.Contains($":{ServePort}")))
-                {
-                    DaemonRunner.RegisterRestart(trigger.Check!,
-                        () => ServeMode.StartAsync(ServePort));
-                }
-            }
-
             MuxConsole.EndQuietStartup();
             HookWorker.ConfirmPending();
-            await EnsureMcpReadyAsync();
-            DaemonRunner.Start(
-                chatClientFactory: modelId => CreateChatClient(modelId),
-                mcpTools: McpTools!.Cast<AITool>().ToList(),
-                agentModels: Common.LoadAgentModels());
-
-            MuxConsole.WriteInfo("[daemon] Running in background.");
-            OtelLogger.Info("Daemon enabled and initialized successfully in background");
+            if (DaemonPending) await EnsureMcpReadyAsync();
+            await DaemonHost.BootAsync(asked: true);
         }
-        
+
         if (OnboardRequested)
         {
             OnboardRequested = false;
@@ -607,6 +599,7 @@ internal class App
         MuxConsole.EnableDockedFooter(topLevel: true);
         MuxConsole.EndQuietStartup();
         HookWorker.ConfirmPending();   // in the frame modal when the frame engine is up
+        if (!parsed.DaemonMode) _ = Task.Run(() => DaemonHost.BootAsync(asked: false));
         // Interactive loop
         while (!Environment.HasShutdownStarted)
         {

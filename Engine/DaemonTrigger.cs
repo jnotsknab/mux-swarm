@@ -12,6 +12,10 @@ public class DaemonTrigger
     public string Type { get; set; } = "";
 
 
+    /// <summary>A muted trigger stays saved but does not fire (a muted bridge or status check does not run). "Fire now" still works.</summary>
+    [JsonPropertyName("muted"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Muted { get; set; }
+
     /// <summary>Glob path for file watch triggers (supports {file} substitution in goal).</summary>
     [JsonPropertyName("path")]
     public string? Path { get; set; }

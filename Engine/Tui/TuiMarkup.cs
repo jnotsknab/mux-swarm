@@ -16,20 +16,22 @@ internal readonly record struct TuiStyle(
     bool Italic,
     bool Underline,
     (byte R, byte G, byte B)? Bg = null,
-    bool Strike = false)
+    bool Strike = false,
+    bool Invert = false)
 {
     public static readonly TuiStyle None = new(null, false, false, false, false, null);
 
     /// <summary>SGR prefix emitting this style (empty when no attributes are set).</summary>
     public string ToAnsi()
     {
-        if (Fg is null && Bg is null && !Bold && !Dim && !Italic && !Underline && !Strike) return "";
+        if (Fg is null && Bg is null && !Bold && !Dim && !Italic && !Underline && !Strike && !Invert) return "";
         var sb = new StringBuilder();
         if (Bold) sb.Append(Ansi.Bold);
         if (Dim) sb.Append(Ansi.Dim);
         if (Italic) sb.Append(Ansi.Italic);
         if (Underline) sb.Append(Ansi.Underline);
         if (Strike) sb.Append(Ansi.Strike);
+        if (Invert) sb.Append(Ansi.Invert);
         if (Fg is { } c) sb.Append(Ansi.Fg(c.R, c.G, c.B));
         if (Bg is { } bc) sb.Append(Ansi.Bg(bc.R, bc.G, bc.B));
         return sb.ToString();
@@ -148,6 +150,7 @@ internal static class TuiMarkup
                 case "italic": case "i": style = style with { Italic = true }; break;
                 case "underline": case "u": style = style with { Underline = true }; break;
                 case "strikethrough": case "strike": case "s": style = style with { Strike = true }; break;
+                case "invert": style = style with { Invert = true }; break;
                 default:
                     var col = ResolveColor(tok);
                     if (col is { } c) style = style with { Fg = c };
@@ -639,6 +642,7 @@ internal static class TuiMarkup
         if (s.Italic) parts.Add("italic");
         if (s.Underline) parts.Add("underline");
         if (s.Strike) parts.Add("strikethrough");
+        if (s.Invert) parts.Add("invert");
         if (s.Fg is { } c) parts.Add($"#{c.R:X2}{c.G:X2}{c.B:X2}");
         if (s.Bg is { } b) { parts.Add("on"); parts.Add($"#{b.R:X2}{b.G:X2}{b.B:X2}"); }
         return parts.Count == 0 ? "" : "[" + string.Join(" ", parts) + "]";
