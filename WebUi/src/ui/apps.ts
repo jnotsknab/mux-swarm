@@ -1,13 +1,12 @@
 // The Extensions panel (open now, installed, included with Mux, new) and the Source panel that edits them while they run.
 import { html, signal, useEffect, useState } from 'mux';
 import { api } from '../api.js';
-import { toast, cur } from '../app.js';
+import { toast, cur, config } from '../app.js';
 import { Access } from './access.js';
 import { Icon } from './icons.js';
 import { partNames } from './parts.js';
-import { submit } from './composer.js';
 import { ask } from './pop.js';
-import { exts, extInfo, openPanel, layoutHook, post, tell, compose, type Ext } from './ext.js';
+import { exts, extInfo, openPanel, layoutHook, post, tell, compose, refreshExts, type Ext } from './ext.js';
 
 const STATE: Record<string, string> = { on: 'On', disabled: 'Off', untrusted: 'Not trusted', closed: 'Not opened', waiting: 'Waits for you', error: 'Error' };
 const TEMPLATE: Record<string, string> = { blank: 'Blank', checklist: 'Checklist (browser and terminal)', timer: 'Focus timer' };
@@ -83,17 +82,24 @@ function Detail({ x }: { x: Ext }) {
     ${x.log.length > 0 && html`<h3>Process output</h3><pre>${x.log.join('\n')}</pre>`}</div>`;
 }
 
+/** Says in one line that the agent cannot build or open extensions, and does what `/extensions on` does. Nothing is added unasked. */
+const said = signal('');
+function TurnOn() {
+  const [busy, setBusy] = useState(false), off = !extInfo.value.enabled, agent: string = cur().info.value.agent || '', allowed = config.value.serve?.accessFromPage !== false;
+  if (!extInfo.value.ready || (!off && !extInfo.value.without.includes(agent))) return said.value ? html`<p class="ext-tell" role="status">${said.value}</p>` : null;
+  const on = async () => { setBusy(true); const r = await tell(post('/api/extensions-on', agent ? { agent } : {})); if (r) { said.value = r.message; await refreshExts(); } setBusy(false); };
+  return html`<div class="ext-tell" role="status"><span class="grow">${off ? 'Extensions are off. They add panels, tools, commands and looks, and the agent can write new ones for you.'
+    : `${agent} has no tools for extensions, so it cannot build or open them for you.`}${!allowed && html` This server is reachable without sign-in, so the page may not change it: type <code>/extensions on</code> on the computer that runs Mux.`}</span>
+    ${allowed && html`<button class="btn main" disabled=${busy} onClick=${on}>${off ? 'Turn them on' : 'Give it the tools'}</button>`}</div>`;
+}
+
 export function Extensions() {
   const list = exts.value, x = list.find((e) => e.name === chosen.value) || list.find(isOpen) || list.find((e) => !included(e)) || list[0];
-  if (extInfo.value.ready && !extInfo.value.enabled) {
-    const run = (line: string) => { cur().draft.value = line; void submit(cur()); };
-    return html`<div class="pad scroll"><h2>Extensions</h2><p>Extensions are off. They add panels, tools, commands and looks, and the agent can write new ones for you.</p>
-      <div class="row"><button class="btn main" onClick=${() => run('/extensions on')}>Turn them on</button></div></div>`;
-  }
+  if (extInfo.value.ready && !extInfo.value.enabled) return html`<div class="pad scroll"><h2>Extensions</h2><${TurnOn}/></div>`;
   const group = (title: string, l: Ext[], none: string) => {
     return html`<h3>${title}</h3>${l.length ? html`<ul class="ext-list">${l.map((e) => html`<li key=${e.name}><button aria-current=${e === x} onClick=${(ev: any) => { chosen.value = e.name; const main = ev.currentTarget.closest('.ext').querySelector('.ext-main'); if (main.offsetLeft < 40) requestAnimationFrame(() => main.scrollIntoView({ block: 'start', behavior: 'smooth' })); }}><span class=${'mark ' + (failing(e) ? 'bad' : e.state === 'on' ? 'ok' : e.state === 'waiting' ? 'wait' : '')}></span><b class="marked">${e.name}</b><small>${stopped(e) ? 'Stopped' : outdated(e.name) ? 'Update available' : STATE[e.state] || e.state}</small></button></li>`)}</ul>` : html`<p class="muted">${none}</p>`}`;
   };
-  return html`<div class="ext scroll"><div class="ext-side">${group('Open now', list.filter(isOpen), 'None. Installed ones work without being opened.')}${group('Installed', list.filter((e) => !isOpen(e) && !included(e)), 'None yet.')}<${Gallery}/><${NewExtension}/></div>
+  return html`<div class="ext scroll"><${TurnOn}/><div class="ext-side">${group('Open now', list.filter(isOpen), 'None. Installed ones work without being opened.')}${group('Installed', list.filter((e) => !isOpen(e) && !included(e)), 'None yet.')}<${Gallery}/><${NewExtension}/></div>
     ${x ? html`<${Detail} key=${x.name} x=${x}/>` : html`<div class="ext-main"><h2>Nothing here yet</h2><p>Ask the agent for the view you are missing. It writes an extension and opens it as a panel.</p><p class="muted">An extension can also replace these parts: ${partNames().join(', ')}.</p></div>`}</div>`;
 }
 

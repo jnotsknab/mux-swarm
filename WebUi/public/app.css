@@ -751,3 +751,6 @@ header > .face { margin-left: 12px; } @media (max-width: 760px) { header > .hb +
 @keyframes face-breathe { 50% { transform: scaleY(.95); } }
 :root[data-motion="less"] .face :is(.fig, .eyes) { animation: none; }
 }
+
+/* What the agent lacks to build and open extensions, over both columns of the panel. */
+.ext-tell { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 12px 14px; padding: 8px 12px; border: 1px solid var(--edge); border-radius: var(--radius); background: var(--tint); } .ext-tell .grow { flex: 1 1 240px; }

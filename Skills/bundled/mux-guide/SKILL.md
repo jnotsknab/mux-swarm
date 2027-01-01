@@ -26,7 +26,7 @@ The user lives in Mux: in the web page or in the terminal. What they wish for sh
 |---|---|
 | "spice up", "make it nicer", "make it mine", a mood ("old sci-fi terminal") | A look for the whole page. Read `extensions/references/themes.md`, write a theme for the mood, `app_open`, `ui_look`. In a hurry or no mood given: a fitting listed theme with an accent and fonts. |
 | "too bright", "too dark", "too small", "hard to read", "too cramped" | `ui_look` at once: scheme or a darker theme, `fontSize` +2 to +3, `lineHeight`, `spacing`, `readingWidth`. All parts of the wish in one call. |
-| "I want to watch / listen to X while you work" | An extension with the player, docked at the right: recipe "Video beside the chat" in `extensions/references/recipes.md`. |
+| "I want to watch / listen to X while you work" | An extension with the player, docked at the right: recipes "Video beside the chat" and "Sound that plays on" in `extensions/references/recipes.md`. |
 | "I want to see my CPU / the build / the log", "keep an eye on" | An extension with a small process that pushes values: recipe "Something on this computer". |
 | "show me X", "put X next to the chat" | What exists first: `files`, `workspace` (editor), `log`, `browser`, `graph`, `sessions` panels with `ui_layout`; one that comes with Mux, with `app_open` (its description lists them: notes `vault`, `kanban`, slides, 3D, office); else a small extension of your own. "My notes": `app_open` vault, then at once `app_tool` vault `folder`, which finds their folder; without that it shows samples. |
 | "do these in the background and tell me" | See Background work below. |
@@ -77,7 +77,7 @@ tiles, `ui_look {"theme":...}` sets the colour theme. "Show me the board next to
 3. With neither: offer `/sub` (sub-agents), or a new thread for each task. Do not do the tasks in the chat and call it background.
 
 ## When these tools are missing
-Setups from before 0.16 do not give agents `app_open`, `ui_layout` and `ui_look`. Then do not search files or ask what is meant: tell the user the one step: type **`/extensions on`** (it turns
+No `app_open`, `ui_layout` and `ui_look` in your tools: extensions are off, or this agent was not given them (setups from before 0.16). Do not work around it, search files or ask what is meant: tell the user the one step: type **`/extensions on`** (it turns
 them on and gives you the tools; `/extensions on <agent>` for another one), then start a new session with `/qc`. By hand:
 `extensions.enabled: true` in Config.json and `"Extensions"` in the agent's `mcpServers` in Swarm.json (`"Apps"` there is the same thing under its old name).
 

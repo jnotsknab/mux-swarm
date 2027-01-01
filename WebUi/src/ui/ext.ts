@@ -17,7 +17,7 @@ export interface Ext {
 interface Entry { id: string; ext: string; comp: Ext['components'][0]; rev: string; seen: string; C: any; error: string | null }
 
 export const exts = signal<Ext[]>([]);
-export const extInfo = signal<{ enabled: boolean; templates: string[]; ready: boolean }>({ enabled: false, templates: [], ready: false });
+export const extInfo = signal<{ enabled: boolean; templates: string[]; ready: boolean; without: string[] }>({ enabled: false, templates: [], ready: false, without: [] });
 /** The words of the activity line, in the order and rhythm of the terminal. An extension may replace them at any time. */
 export const thinking = signal<{ words: string[]; intervalMs: number; suffix: string }>({ words: [], intervalMs: 2000, suffix: '' });
 export const registry = signal<Record<string, Entry>>({});
@@ -164,6 +164,8 @@ function sync() {
   }
   for (const [k, l] of links) if (!css.has(k)) { l.remove(); links.delete(k); }
   const gone = Object.keys(registry.peek()).filter((id) => !want.has(id));
+  // What an extension keeps outside its panels (a player) hears that it was closed or turned off.
+  for (const name of new Set(gone.map((id) => id.split('/')[0]))) if (!exts.peek().some((x) => x.name === name && x.state === 'on')) dispatchEvent(new CustomEvent('mux:ext-off', { detail: name }));
   for (const id of gone) {
     const part = registry.peek()[id].comp.replaces;
     loading.delete(id);
@@ -175,7 +177,7 @@ export async function refreshExts() {
   try {
     const r = await api('/api/ext');
     exts.value = r.extensions || [];         // first the list: "ready" with an old list would look as if everything were gone
-    extInfo.value = { enabled: !!r.enabled, templates: r.templates || [], ready: true };
+    extInfo.value = { enabled: !!r.enabled, templates: r.templates || [], ready: true, without: r.withoutTools || [] };
     const t = r.thinking;
     if (t?.words?.length && JSON.stringify(t) !== JSON.stringify(thinking.peek())) thinking.value = t;
     sync();

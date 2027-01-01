@@ -65,8 +65,9 @@ public static partial class ServeMode
         app.MapGet("/api/ext", (HttpContext c) => WriteJson(c, 200, new
         {
             enabled = App.Config.Extensions.Enabled, appsDir = ExtensionHub.AppsDirectory, templates = ExtensionHub.Templates,
-            extensions = ExtensionHub.List(), thinking = Thinking(),
+            extensions = ExtensionHub.List(), withoutTools = AppsSetup.WithoutTools(), thinking = Thinking(),
         }));
+        app.MapPost("/api/extensions-on", HandleExtensionsOn);
         app.MapPost("/api/ext/{name}/call", HandleAppCall);
         app.Map("/api/ext/{name}/ws", HandleAppSocket);
         app.MapPost("/api/ext/{name}/report", HandleAppReport);
@@ -115,6 +116,20 @@ public static partial class ServeMode
             var why = ExtensionLayout.Apply("api", await ReadBody(c));
             await WriteJson(c, why is null ? 200 : 400, new { error = why });
         });
+    }
+
+    /// <summary><c>POST /api/extensions-on</c> <c>{"agent": name}</c> (optional): what <c>/extensions on</c> does. Only for a
+    /// signed-in user or on a server for this computer alone, like the other switches (<see cref="AccessChangeAllowed"/>).</summary>
+    private static async Task HandleExtensionsOn(HttpContext context)
+    {
+        if (!AccessChangeAllowed)
+        {
+            await WriteJson(context, 403, new { error = "This server is reachable from other devices without sign-in, so this cannot be changed from the page. On the computer that runs Mux, type /extensions on." });
+            return;
+        }
+        var (ok, message) = AppsSetup.TurnOn(Str(await ReadBody(context), "agent"));
+        if (ok) MuxConsole.WriteSuccess(message);
+        await WriteJson(context, ok ? 200 : 409, ok ? new { message } : new { error = message });
     }
 
     /// <summary>The words of the activity indicator: <c>words</c> in the order the terminal shows them, <c>intervalMs</c>, <c>suffix</c>.

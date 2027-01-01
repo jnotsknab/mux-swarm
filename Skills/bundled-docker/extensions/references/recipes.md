@@ -60,6 +60,53 @@ Then `ui_layout [{"op":"dock","panel":"video/view","side":"right"},{"op":"dockSi
 Other players work the same way with their embed address (Vimeo `player.vimeo.com/video/<id>`, Twitch `player.twitch.tv/?channel=<name>&parent=<host of this page>`,
 Spotify `open.spotify.com/embed/...`). For a site that forbids frames use the `browser` panel: `ui_layout [{"op":"open","panel":"browser","side":"right"}]`.
 
+## Sound that plays on (radio, music)
+What must go on while the panel is closed, moved or reloaded does not belong into the view: closing a panel removes everything in it. Keep it in
+`host.signal(name, null)`, which lives as long as the page and is the same for every panel and every later version of the extension. The view
+only shows it. `mux:ext-off` tells when the extension was closed or turned off: stop there. A task that must outlive the page (a download, a render) belongs into main.py.
+
+`apps/radio/extension.json`
+```json
+{ "name": "radio", "version": "1.0.0", "description": "Plays a stream or a sound file by its address.",
+  "web": { "api": 1, "components": [{ "id": "view", "module": "view.js", "slot": "panel", "title": "Radio", "icon": "play" }] } }
+```
+`apps/radio/web/view.js`
+```js
+import { html, Icon, useEffect, useState, useStored } from 'mux';
+
+// One player for the page, made at the first use.
+function player(host) {
+  const kept = host.signal('player', null);
+  if (!kept.peek()) {
+    const audio = new Audio();
+    addEventListener('mux:ext-off', (e) => { if (e.detail === host.name) { audio.pause(); audio.removeAttribute('src'); } });
+    kept.value = audio;
+  }
+  return kept.peek();
+}
+
+function View({ host }) {
+  const audio = player(host), [address, setAddress] = useStored(host, 'address', ''), [, draw] = useState(0), [wrong, setWrong] = useState('');
+  // Only what changes a word or a button draws the view again. Not timeupdate: it comes several times a second.
+  useEffect(() => {
+    const seen = () => draw((n) => n + 1), failed = () => { if (audio.src) setWrong('This address cannot be played.'); };
+    for (const t of ['play', 'pause', 'playing', 'waiting']) audio.addEventListener(t, seen);
+    audio.addEventListener('error', failed);
+    return () => { for (const t of ['play', 'pause', 'playing', 'waiting']) audio.removeEventListener(t, seen); audio.removeEventListener('error', failed); };
+  }, [audio]);
+  const toggle = () => {
+    setWrong('');
+    if (!audio.paused) { audio.pause(); return; }
+    if (audio.src !== address) audio.src = address;
+    audio.play().catch((e) => e.name !== 'AbortError' && setWrong('It did not start: ' + e.message));
+  };
+  return html`<div class="pad scroll"><div class="row"><input class="field" aria-label="Address of the sound" placeholder="https address of a stream or a sound file" value=${address} onInput=${(e) => setAddress(e.target.value.trim())}/>
+    <button class="btn main" disabled=${!address} onClick=${toggle}><${Icon} name=${audio.paused ? 'play' : 'pause'} size=${14}/> ${audio.paused ? 'Play' : 'Pause'}</button></div>
+    ${wrong && html`<p class="muted" role="alert">${wrong}</p>`}</div>`;
+}
+export default { component: View };
+```
+
 ## Something on this computer, live (processor load)
 The page cannot read the computer; a small process can, and pushes each value. The same shape serves for memory, a log, a queue or a build.
 

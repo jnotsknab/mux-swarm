@@ -84,6 +84,39 @@ public sealed class ConfigFileRoutesTests : IAsyncLifetime
         return config;
     }
 
+    private const string Setup = "{\"singleAgent\":{\"name\":\"Lead\",\"model\":\"m\",\"mcpServers\":[\"Shell\"]},\"agents\":[{\"name\":\"Coder\",\"model\":\"m\",\"mcpServers\":[\"Apps\"]}]}";
+
+    /// <summary>The button of the Extensions panel: what it needs, what it changes, and that an open server refuses it.</summary>
+    [Fact]
+    public async Task ExtensionsOn_FromThePage_NeedsSignIn_AndGivesTheNamedAgentTheTools()
+    {
+        var (swarmBefore, swarm, lead) = (_swarm ? File.ReadAllText(PlatformContext.SwarmPath) : null, App.SwarmConfig, SingleAgentOrchestrator.AgentDef);
+        try
+        {
+            File.WriteAllText(PlatformContext.SwarmPath, Setup);
+            App.SwarmConfig = MuxSwarm.Setup.Setup.LoadSwarm();
+            SingleAgentOrchestrator.AgentDef = null;
+            async Task<JsonElement> Listed() => JsonDocument.Parse(await _http.GetStringAsync("/api/ext")).RootElement.Clone();
+            Assert.Equal(["Lead"], (await Listed()).GetProperty("withoutTools").EnumerateArray().Select(x => x.GetString()));
+
+            // Reachable without sign-in, as far as this server knows: refused, and nothing is written.
+            Assert.Equal(HttpStatusCode.Forbidden, (await Post("/api/extensions-on", "{\"agent\":\"Lead\"}")).StatusCode);
+            Assert.Equal(Setup, File.ReadAllText(PlatformContext.SwarmPath));
+
+            ServeMode.SetAuthForTests("secret");
+            Assert.Equal(HttpStatusCode.Conflict, (await Post("/api/extensions-on", "{\"agent\":\"Nobody\"}")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Post("/api/extensions-on", "{\"agent\":\"Lead\"}")).StatusCode);
+            Assert.Empty((await Listed()).GetProperty("withoutTools").EnumerateArray());
+            Assert.Contains("Extensions", JsonDocument.Parse(File.ReadAllText(PlatformContext.SwarmPath)).RootElement.GetProperty("singleAgent").GetProperty("mcpServers").EnumerateArray().Select(x => x.GetString()));
+        }
+        finally
+        {
+            ServeMode.SetAuthForTests(null);
+            (App.SwarmConfig, SingleAgentOrchestrator.AgentDef) = (swarm, lead);
+            if (swarmBefore is null) File.Delete(PlatformContext.SwarmPath); else File.WriteAllText(PlatformContext.SwarmPath, swarmBefore);
+        }
+    }
+
     [Fact]
     public async Task TheWordsOfTheActivityLine_ComeWithTheList_AndFollowAnExtension()
     {

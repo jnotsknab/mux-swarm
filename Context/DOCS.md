@@ -2217,6 +2217,10 @@ listing `Extensions` in `mcpServers` (`Apps`, the name used before, means the sa
 after the session began. It is no way around other settings: `extensions.agents` and every `intercepts` rule apply as in a direct call of
 `<extension>_<tool>`, and an installed extension that was not kept from there needs its entry in the agent's `mcpServers` or `toolPatterns`.
 
+**Why an agent has these tools, or not.** Two settings decide it, and both are needed: `extensions.enabled` in Config.json, and `"Extensions"` (or `"Apps"`) in the `mcpServers`
+of that agent in Swarm.json. A session keeps the tools it began with. The Extensions panel says in one line when extensions are off or the agent of the conversation lacks the tools, with a
+button that does what `/extensions on <agent>` does (`POST /api/extensions-on` `{"agent": name}`; only when signed in or on a server for this computer alone). Nothing is added without that click or command.
+
 **Turning them on.** New installs have extensions on, and `/setup` gives `Extensions` to the default agent and to CodeAgent. An older setup has neither until
 the user types `/extensions on` (or `/extensions on <agent>`): it sets `extensions.enabled`, adds `"Extensions"` to the `mcpServers` of the agent the user talks to (or the named one), changes nothing else, and the
 agent has the tools from its next session on. An installed extension with code still needs its own trust. Old names stay valid: `"Apps"` in `mcpServers`, the folder
@@ -2224,8 +2228,8 @@ agent has the tools from its next session on. An installed extension with code s
 `mini-apps` stays on disk in an older install; it is not loaded beside its successor `extensions`, and its name reads the new one. Delete it if you like.
 
 **Other sites in an extension.** A component may show another site in an `<iframe>`; it runs in its own space. Video players work, go full screen, and keep
-playing when the panel is moved, docked or in another workspace. YouTube needs `referrerpolicy="strict-origin-when-cross-origin"`. Pictures may come from any
-https address; scripts, styles, fonts, sound and video files must be files of the extension.
+playing when the panel is moved, docked or in another workspace. YouTube needs `referrerpolicy="strict-origin-when-cross-origin"`. Pictures, sound and video
+may come from any https address; scripts, styles and fonts must be files of the extension.
 
 **At the terminal** the same tools act on the terminal, when no web page is open: `app_open` puts the extension's terminal view into a tile next to the conversation,
 `ui_layout` moves tiles (`apply`, `resize`, `swap` and `dockSize` are for the web page), `ui_look` sets the colour theme.

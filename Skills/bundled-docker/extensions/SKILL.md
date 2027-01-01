@@ -10,16 +10,20 @@ opened; the user keeps or deletes it in Extensions. Never send them to another p
 user always call it an extension, or by what it is: a panel, a player, a theme.
 
 **Start from a tested one** (`read_skill` with the path):
-- `extensions/references/recipes.md`: video beside the chat, something on this computer live (processor load), files beside the chat.
+- `extensions/references/recipes.md`: video beside the chat, sound that plays on, something on this computer live (processor load), files beside the chat.
 - `extensions/references/themes.md`: restyle the whole page. A look for the page is a theme, never a panel that only looks different itself.
 - Those included with Mux (named in the `app_open` description) open by their name; use one before you build the same.
 - Which kind fits (panel, terminal view, theme, command, tool, footer, hook, replaced part): the table in `mux-guide`. One extension may have several.
+
+**No `app_open` in your tools?** Then extensions are off, or you were not given the tools. Do not work around it (no own server, no page in another
+browser, no files the user has to open): tell the user to type **`/extensions on`**, then `/qc`, and to ask again. Only the user can turn this on.
 
 ## Steps
 1. Write the files with your file tools. 2. `app_open` with the folder name: it says whether the page really drew it.
 3. On `FAILED` or "not confirmed" read `errors.log` in the folder, fix, save. Saved files reload by themselves.
 4. Place it: `ui_layout` (a dock for media and gauges, beside the chat for work). A theme: `ui_look {"theme":"<id>"}`.
-5. Tell the user in a sentence or two what it does and that they can keep or delete it in Extensions.
+5. The layout is shared by all browsers of the user. To try something out, read it first (`ui_layout` without ops) and put it back afterwards, or use a copy of Mux of your own.
+6. Tell the user in a sentence or two what it does and that they can keep or delete it in Extensions.
 
 ```
 apps/<name>/extension.json     name must equal the folder: lower-case letters, digits, dashes
@@ -61,6 +65,8 @@ export default { component: View };
   (`<button aria-current=${on}><span class="marked">${name}</span></button>`). The page prints them on its own plate; keep icons and badges outside `marked`. Never a coloured bar on
   the left (no thick or coloured `border-left`, no `inset 3px 0 0` shadow, no `::before` strip), not for notices or quotes either: outline a notice
   with `1px solid var(--amber)`. A selection must not move or resize anything.
+- **Draw only what changed.** Never rebuild the whole view several times a second: a clock, a level or a position writes into its own small element or
+  component. No timers while `document.hidden`. While the user drags a border the page is marked (`document.querySelector('.ws.held')`): skip heavy drawing then.
 - A panel can be 300 to 1400 px wide: use flex wrap or grid auto-fill. Say what an empty panel is for. No explanation texts beyond that.
 
 ## Other sites, media, data
@@ -69,7 +75,8 @@ export default { component: View };
   `referrerpolicy="strict-origin-when-cross-origin"` (YouTube does not start without a referrer). No `sandbox` attribute on players. A site that forbids
   frames stays empty: use the `browser` panel for it.
 - A frame keeps playing when its panel is moved, docked or in another workspace. It restarts when its element is made anew: give it a stable `key`.
-- Pictures may come from any https address. **Scripts, styles, fonts, sound and video files from other sites are blocked**: ship them under `web/`
+- **What must survive** closing, moving or reloading the panel (sound, a running task) lives outside the view: recipe "Sound that plays on".
+- Pictures, sound and video files may come from any https address. **Scripts, styles and fonts from other sites are blocked**: ship them under `web/`
   (`new URL('./file', import.meta.url)`). `fetch` reaches only sites that allow it (CORS); everything else goes through main.py.
 
 ## Optional process (main.py, standard library only)
