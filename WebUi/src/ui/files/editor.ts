@@ -4,7 +4,7 @@ import { ask } from '../pop.js';
 import { Icon } from '../icons.js';
 import { toast } from '../../app.js';
 import { Access } from '../access.js';
-import { lay, ws, act, isPhone } from '../workspace.js';
+import { lay, maxed, ws, act, isPhone } from '../workspace.js';
 import { panelsOf, dockOf, leaves } from '../../core/layout.js';
 import * as docs from './docs.js';
 import { attach, forget } from './monaco.js';
@@ -32,7 +32,7 @@ docs.panelHook.show = (byUser) => {
   dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'workspace' }));
 };
 
-const maximised = () => ws().max === 'workspace';
+const maximised = () => maxed.value === 'workspace';
 
 function Tabs() {
   const ids = docs.order.value;

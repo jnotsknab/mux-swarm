@@ -97,6 +97,106 @@ public sealed class WebNextTweakTests(BrowserFixture browser) : IClassFixture<Br
         Assert.InRange(stored, drawn - 2, drawn + 14);   // a dock with a frame keeps a gutter beside its panel
     }, new() { ["muxui.layout"] = side == "left" ? Layout() : Layout(right: "\"log\"") }, width: width);
 
+    private static string Beside() => Layout(right: "\"log\"").Replace("{\"id\":\"n1\",\"tabs\":[\"chat\"],\"active\":\"chat\"},\"floats\":[]",
+        "{\"id\":\"n1\",\"tabs\":[\"chat\"],\"active\":\"chat\"},\"floats\":[{\"panel\":\"files\",\"x\":0.1,\"y\":0.1,\"w\":0.5,\"h\":0.5}]", StringComparison.Ordinal);
+
+    [BrowserTheory]
+    [InlineData(".sash[aria-label='Resize the right dock']")]
+    [InlineData(".sash[aria-label='Resize the left dock']")]
+    [InlineData(".corner")]
+    [InlineData(".tab[data-tab=files]")]
+    public Task ADrag_DrawsOncePerFrame_LeavesThePanelsAlone_AndIsWrittenOnce(string handle) => Run(async (page, _) =>
+    {
+        await page.WaitForTimeoutAsync(900);
+        var sent = 0;
+        page.Request += (_, r) => { if (r.Url.Contains("/api/layout/state")) Interlocked.Increment(ref sent); };
+        await page.EvaluateAsync("""
+            () => {
+              const n = window.__n = { stored: 0, drawn: 0, inside: 0 }, set = Storage.prototype.setItem;
+              Storage.prototype.setItem = function (k, v) { if (k === 'muxui.layout') n.stored++; return set.call(this, k, v); };
+              new MutationObserver(l => { n.drawn += l.some(m => m.attributeName === 'style' && m.target.matches('.pane')); n.inside += l.filter(m => m.target.closest?.('.pane') && !m.target.matches('.pane')).length; })
+                .observe(document.querySelector('.ws'), { subtree: true, childList: true, attributes: true, characterData: true });
+            }
+            """);
+        var b = (await page.Locator(handle).BoundingBoxAsync())!;
+        float x = b.X + b.Width / 2, y = b.Y + Math.Min(b.Height / 2, 300);
+        await page.Mouse.MoveAsync(x, y);
+        await page.Mouse.DownAsync();
+        await page.WaitForTimeoutAsync(200);
+        // Forty moves before the next frame, which is what a fast mouse does to a busy page.
+        var during = await page.EvaluateAsync<int[]>("""
+            async ([x, y]) => {
+              const n = window.__n; n.drawn = n.inside = n.stored = 0;
+              const at = document.elementFromPoint(x, y);
+              for (let i = 1; i <= 40; i++) { at.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, clientX: x - i, clientY: y + i })); await 0; }
+              await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+              return [n.drawn, n.inside, n.stored];
+            }
+            """, new[] { x, y });
+        Assert.Equal([1, 0, 0], during);
+        await page.Mouse.MoveAsync(x - 50, y + 40);
+        await page.Mouse.UpAsync();
+        await page.WaitForTimeoutAsync(900);
+        Assert.Equal(1, await page.EvaluateAsync<int>("() => window.__n.stored"));
+        Assert.Equal(1, sent);
+    }, new() { ["muxui.layout"] = Beside() });
+
+    [BrowserTheory]
+    [InlineData(".sash[aria-label='Resize the right dock']")]
+    [InlineData(".corner")]
+    [InlineData(".tab[data-tab=files]")]
+    public Task ADrag_EndsWithEscapeOrOutsideTheWindow(string handle) => Run(async (page, _) =>
+    {
+        const string kept = "() => localStorage.getItem('muxui.layout')";
+        var panel = page.Locator(handle.Contains("dock") ? ".pane[data-panel=log]" : ".pane[data-panel=files]");
+        async Task Drag(Func<Task> end)
+        {
+            var b = (await page.Locator(handle).BoundingBoxAsync())!;
+            float x = b.X + b.Width / 2, y = b.Y + Math.Min(b.Height / 2, 300);
+            await page.Mouse.MoveAsync(x, y);
+            await page.Mouse.DownAsync();
+            await page.Mouse.MoveAsync(x - 60, y + 30, new() { Steps = 4 });
+            await page.WaitForTimeoutAsync(60);
+            await end();
+            await page.WaitForTimeoutAsync(300);
+            await Expect(page.Locator(".ws.held")).ToHaveCountAsync(0);
+        }
+        var before = (await panel.BoundingBoxAsync())!;
+        var saved = await page.EvaluateAsync<string>(kept);
+        await Drag(async () => { await page.Keyboard.PressAsync("Escape"); await page.Mouse.UpAsync(); });
+        Assert.Equal((before.X, before.Y, before.Width, before.Height), ((await panel.BoundingBoxAsync())! is var a ? (a.X, a.Y, a.Width, a.Height) : default));
+        Assert.Equal(saved, await page.EvaluateAsync<string>(kept));
+        await Drag(async () => { await page.Mouse.MoveAsync(600, -40); await page.Mouse.UpAsync(); });
+        Assert.NotEqual(saved, await page.EvaluateAsync<string>(kept));
+    }, new() { ["muxui.layout"] = Beside() });
+
+    [BrowserFact]
+    public Task ALongList_IsLaidOutInGroups_AndEveryRowIsThere() => Run(async (page, _) =>
+    {
+        var items = Enumerable.Range(0, 500).Select(i => new { name = $"file-{i:000}.ts", path = $"file-{i:000}.ts", isDir = false, size = 10 });
+        await page.RouteAsync("**/api/list/sandbox*", r => r.FulfillAsync(new() { ContentType = "application/json", Body = JsonSerializer.Serialize(new { items }) }));
+        await Panel(page, "files");
+        await Expect(page.Locator(".f-row")).ToHaveCountAsync(500);
+        Assert.Equal("auto", await page.Locator(".f-list > .rows").First.EvaluateAsync<string>("e => getComputedStyle(e).contentVisibility"));
+        Assert.InRange(await page.Locator(".f-list > .rows").CountAsync(), 5, 20);
+        await page.Locator(".f-row").Last.ScrollIntoViewIfNeededAsync();
+        await Expect(page.Locator(".f-row").Last).ToBeInViewportAsync();
+    });
+
+    /// <summary>A size is written to the style attribute with every frame of a drag. A rule that looks at that attribute, or that searches
+    /// the content of a panel, makes the browser go through the whole page each time.</summary>
+    [Fact]
+    public void Stylesheets_DoNotSearchThePage_WhenASizeChanges()
+    {
+        var folder = Path.Combine(FakeServe.RepoRoot(), "WebUi", "public");
+        foreach (var file in Directory.GetFiles(folder, "*.css"))
+        {
+            var css = File.ReadAllText(file);
+            Assert.DoesNotContain("[style", css);
+            Assert.DoesNotMatch(@"\.(pane|frame|chat|ws)(\[[^\]]*\])?:has\(", css);
+        }
+    }
+
     [BrowserFact]
     public Task ADragOverAFrame_KeepsThePointer() => Run(async (page, _) =>
     {

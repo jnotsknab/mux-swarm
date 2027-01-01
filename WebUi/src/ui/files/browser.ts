@@ -1,6 +1,7 @@
 // The sandbox file browser: folders, fuzzy find across them, upload, download and the row actions.
 import { html, signal, useEffect, useRef, useState } from 'mux';
 import { Icon } from '../icons.js';
+import { Rows } from '../rows.js';
 import { api } from '../../api.js';
 import { stored } from '../../app.js';
 import { showFile } from './docs.js';
@@ -120,7 +121,7 @@ export function Files() {
         <button class="link" onClick=${() => openDir('')}>Sandbox</button>${parts.map((p, i) => html`<span aria-hidden="true">/</span>${i === parts.length - 1 ? html`<b>${p}</b>` : html`<button class="link" onClick=${() => openDir(parts.slice(0, i + 1).join('/'))}>${p}</button>`}`)}
         <span class="grow"></span><small>${d ? items.length : ''}</small></nav>`}
     <ul class="f-list">${results ? results.map((e) => row(e, e.path.split('/').slice(0, -1).join('/')))
-      : !d ? html`<li class="muted pad">Loading…</li>` : d.error ? html`<li class="pad note error">${d.error}</li>` : items.length ? items.map((e) => row(e)) : html`<li class="muted pad">Empty. Drop files here to upload them.</li>`}</ul>
+      : !d ? html`<li class="muted pad">Loading…</li>` : d.error ? html`<li class="pad note error">${d.error}</li>` : items.length ? html`<${Rows} height=${30} list=${items.map((e) => row(e))}/>` : html`<li class="muted pad">Empty. Drop files here to upload them.</li>`}</ul>
     ${menu && html`<div popover="auto" ref=${pop} class="menu f-menu" onToggle=${(e: any) => { if (e.newState === 'closed') setMenu(null); }}><ul class="plain">
       ${(menu.e.isDir ? [['open', 'folder', 'Open folder'], ['mention', 'mention', 'Mention'], ['copy', 'copy', 'Copy path'], ['rename', 'edit', 'Rename'], ['delete', 'trash', 'Delete']]
         : [['edit', 'edit', 'Open in editor'], ['view', 'eye', 'Preview'], ['download', 'download', 'Download'], ['mention', 'mention', 'Mention'], ['copy', 'copy', 'Copy path'], ['rename', 'edit', 'Rename'], ['delete', 'trash', 'Delete']])

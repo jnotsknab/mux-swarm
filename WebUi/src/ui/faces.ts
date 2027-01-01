@@ -78,7 +78,7 @@ export function ThreadFace({ id = '', state = 'idle', size = 26, label }: { id?:
   const n = faces.value[id] ?? hash(id) % NAMES.length, s = EYES[state] ? state : 'idle';
   const [path, y, apart = 3.1] = id ? FIGURES[NAMES[n % NAMES.length]] : MAIN, cut = id ? Math.floor(n / NAMES.length) : 0;
   const word = label ?? FACE_WORDS[s];
-  return html`<span class=${`face is-${s} cut-${cut}`} style=${size === 26 ? undefined : `--face:${size}px`} role=${word ? 'img' : undefined} aria-label=${word || undefined} aria-hidden=${word ? undefined : 'true'} title=${word || undefined} data-face=${id ? NAMES[n % NAMES.length] : 'main'}>
+  return html`<span class=${`face is-${s} cut-${cut}${size === 26 ? '' : ' sized'}`} style=${size === 26 ? undefined : `--face:${size}px`} role=${word ? 'img' : undefined} aria-label=${word || undefined} aria-hidden=${word ? undefined : 'true'} title=${word || undefined} data-face=${id ? NAMES[n % NAMES.length] : 'main'}>
     <svg class="fig" viewBox="0 0 24 24"><path d=${path}/></svg>
     <svg class="eyes" viewBox="0 0 24 24">${EYES[s](12 - apart, 12 + apart, y)}</svg>
     ${BADGE[s] && html`<svg class="tell" viewBox="0 0 12 12">${BADGE[s]}</svg>`}</span>`;
