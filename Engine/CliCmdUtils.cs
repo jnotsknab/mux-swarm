@@ -1249,8 +1249,8 @@ public static class CliCmdUtils
         {
             plan = OnboardSnapshot.Look(latest);
             var question = "Take the last setup back?" + (plan.Recorded ? "" : " There is no record of how that setup ended, so only the saved files go back, also what was changed in them since. Nothing is taken away.")
-                + " The present files are kept as a copy in the folder named last.";
-            if (!MuxConsole.ConfirmExact(question, [.. plan.Describe(), ExactText.Visible(plan.Aside)]))
+                + " The present files are copied first.";
+            if (!MuxConsole.ConfirmExact(question, [.. plan.Describe(), "Copies of the present files:\n" + ExactText.Visible(plan.Aside)]))
             {
                 MuxConsole.WriteMuted("Undo cancelled.");
                 return;
