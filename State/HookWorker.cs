@@ -285,6 +285,43 @@ public static class HookWorker
         _loopTask = Task.Run(() => HookProcessLoopAsync(_cts.Token));
     }
 
+    /// <summary>Use these hooks from now on, without a question: for a list the user has accepted before.</summary>
+    internal static void Replace(List<HookConfig> hooks)
+    {
+        StopPersistentHooks();
+        _hooks = hooks;
+        if (Enabled && _cts is not null) StartPersistentHooks();
+    }
+
+    /// <summary>
+    /// Take over the hooks saved in Swarm.json while Mux runs (<c>/refresh</c>, <c>mux_refresh</c>). New and changed ones run
+    /// only after the user saw the command and said yes; where nobody can be asked they wait for the next start.
+    /// Returns what happened, or null when nothing changed.
+    /// </summary>
+    internal static string? Follow(List<HookConfig> saved, Func<string, bool>? ask)
+    {
+        static string Key(HookConfig h) => JsonSerializer.Serialize(h);
+        var had = _hooks.Select(Key).ToHashSet();
+        var fresh = saved.Where(h => !had.Contains(Key(h))).ToList();
+        if (fresh.Count == 0 && saved.Count == _hooks.Count) return null;
+        if (fresh.Count > 0)
+        {
+            var names = string.Join(", ", fresh.Select(h => h.Id));
+            if (ask is null) return $"Hooks not active yet: {names}. The user cannot be asked here; they start with the next start of Mux.";
+            var list = string.Join("\n", fresh.Select(h => $"- {h.Id}, on {string.Join(", ", h.When.Events)}{(h.When.Agent is { } a ? $" of {a}" : "")}{(h.When.Tool is { } t ? $" for {t}" : "")}: {string.Join(' ', [h.Command, .. h.Args ?? []])}"));
+            if (!ask($"Run {(fresh.Count == 1 ? "this hook" : "these hooks")} from now on? A hook is a program that runs by itself, with your rights.\n{list}"))
+                return $"The user did not allow: {names}. Nothing changed; take it out of Swarm.json again, or it starts with the next start of Mux.";
+        }
+        Replace(saved);
+        return "Hooks active now: " + (saved.Count == 0 ? "none" : string.Join(", ", saved.Select(h => h.Id))) + "."
+            + (Enabled ? "" : " Hooks are muted in this session: /hooks on.");
+    }
+
+    /// <summary>How <see cref="Follow"/> asks, or null where nobody can answer (sub-agent, daemon run, a script).</summary>
+    internal static Func<string, bool>? Question =>
+        MuxConsole.AcpActive || MuxConsole.InSubAgentCapture || DaemonRunner.InRun || (MuxConsole.StdioMode && !ServeMode.IsServing)
+            ? null : text => MuxConsole.Confirm(text, defaultValue: false);
+
     public static void Stop()
     {
         if (_cts is null) return;

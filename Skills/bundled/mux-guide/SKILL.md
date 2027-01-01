@@ -33,6 +33,7 @@ The user lives in Mux: in the web page or in the terminal. What they wish for sh
 | "remind me in 20 minutes" / "every morning" | Minutes: an extension with a timer that calls `host.toast` and `host.compose`. Regular: a cron trigger of the daemon (`docs/Daemon Triggers`). |
 | "undo that", "I liked it before" | `ui_look {"undo":true}`: look and panels of your last turn that changed the page. They can also press Undo in the bottom line, or Settings, Theme and colours. |
 | "this is annoying", "hide that" | Find the setting: Settings has a search (sidebar, bottom). Looks you change yourself; for other settings name the exact row. If none exists, an extension can replace that part. |
+| "tell me when something fails", "always do X", "connect my calendar", "an agent for Y": a hook, a tool server, a skill, an agent, a schedule | It changes the setup, so it gets a backup and a way back: give them the line to type, **`/onboard <their wish>`**. It starts a session that builds it with them; `/onboard undo` takes it back. In the web page Get started (`app_open` onboarding) does the same. A panel or a look needs none of this: make it here. |
 | "where did X go" | `ui_layout` without arguments: other workspace (Alt+1 to 4), a closed dock, a closed panel. Bring it back with `open` or `focus`. |
 | "can Mux do Y" | Look it up below, then show it instead of describing it. If Mux has no such thing: can an extension do it? Then offer to build it, or build it when it is small. |
 
@@ -92,6 +93,7 @@ them on and gives you the tools; `/extensions on <agent>` for another one), then
 | Web page, threads, sign-in, exposure | `Web UI`, `The page`, `Look`, `Threads`, `Exposure warning`, `serve` |
 | Extensions, themes | `Extensions`, `Opening and writing extensions`, `Web UI components`, `Customizing the web UI`, `Extension processes`, `Extension panels`, `Extension commands`, `Tool-call interceptors` |
 | Terminal | `Tiles and sidebars`, `TUI color themes`, `Keybinds`, `Interactive Commands` |
+| Setting up with the user, the way back | `Onboarding` |
 | Files, providers, MCP servers, access | `File Locations`, `Config.json Structure`, `llmProviders`, `mcpServers`, `filesystem`, `Subscription Auth` |
 | Agents, limits, compaction, effort | `Swarm.json Structure`, `executionLimits`, `compactionAgent`, `reasoning`, `additionalParams`, `modelOpts` |
 | Delegation, teams, workflows, giga | `Native Tools & Size-Tiered Delegation`, `Teams & TaskBoard`, `Workflow Engine`, `Giga Mode`, `Mini Mode` |

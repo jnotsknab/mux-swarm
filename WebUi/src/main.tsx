@@ -19,7 +19,8 @@ import { applyPrefs } from './ui/apply.js';
 import { startAgentLook } from './ui/agentlook.js';
 import { SAFE } from './ui/lookguard.js';
 import { pref, setPref } from './prefs.js';
-import { Slot, startExts } from './ui/ext.js';
+import { Slot, startExts, exts } from './ui/ext.js';
+import { START, openStart } from './ui/start.js';
 import { graph } from './ui/graph/store.js';
 import { attachHost } from './ui/host.js';
 import { rects, readSpace, panelsOf, clone } from './core/layout.js';
@@ -98,6 +99,7 @@ function entries() {
   const all: any[] = [
     ...sessions.value.slice(0, 3).map((s) => resumeEntry('Recent sessions', s)),
     ...catalog().map((c) => ({ group: 'Panel', text: 'Open ' + c.title, hint: c.from, run: () => openPanel(c.id) })),
+    ...(exts.value.some((x) => x.name === START && x.state === 'on') ? [] : [{ group: 'Panel', text: 'Open Get started', hint: 'set up, tour, what is new', run: () => void openStart() }]),
     { group: 'Session', text: 'New thread', run: () => { newThread(); toChat(); } },
     ...[['', 'Main'] as [string, string], ...threads.value.map((t) => [t.id, t.name || session(t.id).title.value || 'Thread ' + t.agent] as [string, string])].map(([id, name]) => ({ group: 'Thread', text: 'Switch to ' + name, face: id, run: () => { viewing.value = null; open(id); toChat(); } })),
     { group: 'Session', text: 'Stop the current turn', hint: 'Esc', run: () => cur().stop() },

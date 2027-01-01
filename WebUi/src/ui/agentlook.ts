@@ -25,24 +25,41 @@ const history = stored<Before[]>('agentUndo', []);
 const turns = new Map<string, number>();
 const plain = (layout: any) => JSON.stringify(layout, (k, v) => (['focus', 'next', 'cur'].includes(k) ? undefined : v));
 const panelsIn = (layout: any): string[] => [...JSON.stringify(layout || {}).matchAll(/"(?:tabs":\[([^\]]*)\]|panel":("[^"]*"))/g)].flatMap((m) => JSON.parse(`[${m[1] ?? m[2]}]`));
+const now = (turn: string): Before => ({ turn, theme: theme.peek(), overrides: overrides.peek(), scheme: scheme.peek(), motion: motion.peek(),
+  prefs: Object.fromEntries(Object.values(KEYS).map((k) => [k, prefs.peek()[k]])), layout: layoutHook.read() });
 function remember(id: string) {
   const turn = `${id}:${turns.get(id) || 0}`;
   if (history.peek()[history.peek().length - 1]?.turn === turn) return;
-  const looks = Object.fromEntries(Object.values(KEYS).map((k) => [k, prefs.peek()[k]]));
-  history.value = [...history.peek().slice(-4), { turn, theme: theme.peek(), overrides: overrides.peek(), scheme: scheme.peek(), motion: motion.peek(), prefs: looks, layout: layoutHook.read() }];
+  history.value = [...history.peek().slice(-4), now(turn)];
 }
 export function undoAgent(): boolean {
   const list = history.peek(), b = list[list.length - 1];
   if (!b) return false;
   history.value = list.slice(0, -1);
-  if (theme.peek() !== b.theme) chooseTheme(b.theme);
-  overrides.value = b.overrides; scheme.value = b.scheme; motion.value = b.motion;
-  writePrefs({ ...prefs.peek(), ...b.prefs });
-  // Panels the user moved since then stay where they are; only what the agent opened goes.
-  const now = layoutHook.read();
-  if (!b.after || plain(now) === b.after) layoutHook.apply([{ op: 'apply', layout: b.layout }]);
-  else { const old = panelsIn(b.layout), added = panelsIn(JSON.parse(b.after)).filter((p) => !old.includes(p)); if (added.length) layoutHook.apply(added.map((panel) => ({ op: 'close', panel }))); }
+  goBack(b);
   return true;
+}
+function goBack(b: Before, look = true) {
+  if (look) {
+    if (theme.peek() !== b.theme) chooseTheme(b.theme);
+    overrides.value = b.overrides; scheme.value = b.scheme; motion.value = b.motion;
+    writePrefs({ ...prefs.peek(), ...b.prefs });
+  }
+  // Panels the user moved since then stay where they are; only what the agent opened goes.
+  const at = layoutHook.read();
+  if (!b.after || plain(at) === b.after) layoutHook.apply([{ op: 'apply', layout: b.layout }]);
+  else { const old = panelsIn(b.layout), added = panelsIn(JSON.parse(b.after)).filter((p) => !old.includes(p)); if (added.length) layoutHook.apply(added.map((panel) => ({ op: 'close', panel }))); }
+}
+
+// ---- /onboard: its way back covers the look too, which the server does not know. A look the user chose since then stays.
+const setups = stored<(Before & { look?: string })[]>('onboardUndo', []);
+const lookNow = () => { const { theme: t, overrides: o, scheme: s, motion: m, prefs: p } = now(''); return JSON.stringify([t, o, s, m, p]); };
+function setup(e: any) {
+  if (!e.id) return;
+  const list = setups.peek(), b = list.find((x) => x.turn === e.id);
+  if (e.state === 'start') setups.value = [...list.slice(-4), now(e.id)];
+  else if (b && e.state === 'end') setups.value = list.map((x) => (x === b ? { ...b, look: lookNow(), after: plain(layoutHook.read()) } : x));
+  else if (b && e.state === 'undone') { setups.value = list.filter((x) => x !== b); goBack(b, !b.look || b.look === lookNow()); }
 }
 addSettings('look', 'Theme and colours', 10, [{
   key: 'agentUndo', label: 'Last change by the agent', hint: 'The look and the panels as they were before it.', words: 'undo back restore', when: () => history.value.length > 0,
@@ -144,7 +161,8 @@ export function startAgentLook() {
   let queue = Promise.resolve();
   onEvent((s, e) => {
     if (e.run || e.origin === 'subagent') { if (/^agent_turn_/.test(e.type)) return; }
-    if (e.type === 'agent_turn_start') turns.set(s.id, Date.now());
+    if (e.type === 'onboard') setup(e);
+    else if (e.type === 'agent_turn_start') turns.set(s.id, Date.now());
     else if (e.type === 'agent_turn_end') { const h = history.peek(), l = h[h.length - 1]; if (l && !l.after && l.turn.startsWith(s.id + ':')) closeTurn(l); }
     else if (e.type === 'ext_layout' && e.source === 'agent') remember(s.id);
     else if (e.type === 'app_open') {

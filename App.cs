@@ -80,6 +80,9 @@ internal class App
     public static volatile bool DaemonPending;
 
     public static readonly Dictionary<string, McpClient> McpClients = new();
+
+    /// <summary>Why a tool server did not connect the last time it was tried (the error only, never its output).</summary>
+    internal static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> McpErrors = new();
     public static AppConfig Config = new();
     public static SwarmConfig? SwarmConfig = new();
     public static ProviderConfig? ActiveProvider;
@@ -1355,6 +1358,7 @@ internal class App
                     SwarmConfig = LoadSwarm();
                     await CliCmdUtils.HandleFullReload(InitMcpServersAsync, ConfigPath);
                     LoadExtensions(announce: true);
+                    if (HookWorker.Follow(SwarmConfig?.Hooks ?? [], HookWorker.Question) is { } hooksNow) MuxConsole.WriteInfo(hooksNow);
                     Engine.Lsp.LspManager.Reset();   // servers restart on next use with the new lsp config
                     Engine.Lsp.LspWriteDiagnostics.Reset();
                     EnsureFileTracker();
@@ -2658,6 +2662,7 @@ internal class App
             OtelLogger.Warn($"MCP connect failed: {name}: {ex.Message}");
             // The error only (no stderr tail: it can echo env values); capped.
             string mcpErr = ex.Message.Length > 500 ? ex.Message[..500] : ex.Message;
+            McpErrors[name] = mcpErr;
             HookWorker.Emit("mcp_server_failed", summary: name, data: [("server", name), ("error", mcpErr)]);
             if (McpStderrTails.TryGetValue(name, out var tail) && !tail.IsEmpty)
                 OtelLogger.Warn($"MCP stderr tail [{name}]: {string.Join(" | ", tail)}");

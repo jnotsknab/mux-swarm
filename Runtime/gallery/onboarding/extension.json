@@ -1,0 +1,10 @@
+{
+ "name": "onboarding",
+ "version": "1.0.0",
+ "description": "Make Mux yours: say what you want and the agent sets it up with you, with a way back. Also a short tour and what is new.",
+ "web": {
+  "api": 1,
+  "css": ["view.css"],
+  "components": [{ "id": "view", "module": "view.js", "slot": "panel", "title": "Get started", "icon": "bookmark" }]
+ }
+}

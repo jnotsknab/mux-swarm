@@ -1,0 +1,22 @@
+@layer ext {
+.ob { container-type: inline-size; display: flex; flex-direction: column; gap: 14px; }
+.ob > * { flex: none; max-width: 620px; width: 100%; } .ob p { margin: 0; } .ob .seg { border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+.ob-lead { font-size: var(--prose-size, 15px); line-height: 1.5; }
+.ob form { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; } .ob textarea { min-height: 76px; padding: 9px 11px; resize: vertical; font: inherit; line-height: 1.5; }
+.ob-wishes { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 2px 8px; width: 100%; margin-top: 6px; } .ob-wishes span { grid-column: 1 / -1; color: var(--muted); font-size: var(--small); }
+.ob-wishes .btn { justify-content: flex-start; white-space: normal; text-align: left; margin-left: -12px; color: var(--text); } .ob-wishes .btn[aria-pressed="true"] { background: var(--tint); border-color: var(--edge); }
+.ob-box { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px solid var(--amber); border-radius: var(--radius); }
+.ob-fact { color: var(--muted); } .ob h2 { margin: 0 0 4px; }
+.ob details summary { cursor: pointer; padding: 4px 0; } .ob-kinds { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 8px 0 0; } .ob-kinds dt { font-weight: 600; } .ob-kinds dd { margin: 0; color: var(--muted); }
+.ob-more { display: flex; flex-wrap: wrap; gap: 6px; border-top: 1px solid var(--border); padding-top: 12px; }
+.ob-track { list-style: none; margin: 0; padding: 0; display: flex; } .ob-track li { flex: 1; display: flex; align-items: center; } .ob-track li:last-child { flex: none; } .ob-track li:not(:last-child)::after { content: ""; flex: 1; height: 1px; background: var(--edge); }
+.ob-track button { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--edge); color: var(--muted); font-size: var(--small); font-variant-numeric: tabular-nums; }
+.ob-track button.done { color: var(--green); border-color: var(--green); } .ob-track button[aria-current] { background: var(--text); color: var(--bg); border-color: var(--text); }
+.ob-step { display: grid; gap: 10px; min-height: 170px; align-content: start; } .ob-step h2 { margin: 0; } .ob-step > p { line-height: 1.5; }
+.ob-parts { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; color: var(--muted); } .ob-parts li { display: flex; align-items: center; gap: 8px; } .ob-parts .done { color: var(--text); }
+.ob-tick { width: 18px; height: 18px; display: grid; place-items: center; border: 1px solid var(--edge); border-radius: 50%; } .done .ob-tick { border-color: var(--green); color: var(--green); }
+.ob-nav { border-top: 1px solid var(--border); padding-top: 10px; }
+.ob-news { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; } .ob-news h3 { margin: 0 0 2px; } .ob-news p { color: var(--muted); } .ob-news .btn { margin-top: 6px; } .ob > .btn { width: auto; align-self: flex-start; }
+@container (max-width: 420px) { .ob-kinds { grid-template-columns: 1fr; gap: 2px; } .ob-kinds dd { margin-bottom: 6px; } .ob-track button { width: 26px; height: 26px; } }
+@media (pointer: coarse) { .ob .btn, .ob .seg button, .ob summary { min-height: 40px; } .ob-track button { width: 32px; height: 32px; } }
+}

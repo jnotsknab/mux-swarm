@@ -11,6 +11,9 @@ internal static class ExtensionLook
 {
     private static readonly ConcurrentDictionary<string, TaskCompletionSource<JsonElement>> Waiting = new(StringComparer.Ordinal);
 
+    /// <summary>The agent changed the look since this was set to false.</summary>
+    internal static bool Changed;
+
     /// <summary>Ask the page. <paramref name="changes"/> null only reads. The answer is text for the agent.</summary>
     internal static async Task<string> AskAsync(JsonElement? changes, int waitMs = 9000, CancellationToken ct = default)
     {
@@ -22,6 +25,7 @@ internal static class ExtensionLook
             ExtensionHub.Emit(new { type = "ui_look", id, changes });
             var reply = await answer.Task.WaitAsync(TimeSpan.FromMilliseconds(waitMs), ct);
             bool ok = reply.TryGetProperty("ok", out var o) && o.ValueKind == JsonValueKind.True;
+            Changed |= ok && changes is not null;
             var message = reply.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : "";
             return (ok ? "OK" : "FAILED") + (string.IsNullOrEmpty(message) ? "" : ": " + message)
                 + (reply.TryGetProperty("look", out var look) ? "\n" + look.GetRawText() : "");
