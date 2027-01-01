@@ -261,13 +261,25 @@ public sealed class DaemonScheduleTests : IDisposable
         Assert.Equal(["a", "fromelsewhere"], Saved().Triggers.Select(t => t.Id));
     }
 
-    [Fact]
-    public async Task ATerminal_LeavesBridgesAndWebhooksToTheServer()
+    /// <summary>Also with <c>--daemon</c> or after <c>/daemon on</c>: a terminal that took the bridge while the server started again kept it, without an address to connect to.</summary>
+    [Theory] [InlineData(false)] [InlineData(true)]
+    public async Task ATerminal_LeavesBridgesAndWebhooksToTheServer(bool asked)
     {
         Save(true, new DaemonTrigger { Id = "chat", Type = "bridge", Command = "none" }, new DaemonTrigger { Id = "hook", Type = "webhook" }, Cron("a", "0 3 1 1 *"));
         DaemonHost.Follow(null);
-        await DaemonHost.BootAsync(asked: false);
-        Assert.Equal(["needs --serve or --daemon", "needs --serve", "on"], App.Config.Daemon!.Triggers.Select(App.DaemonRunner!.StateOf));
+        await DaemonHost.BootAsync(asked);
+        if (asked) DaemonCommand.Run("/daemon on");
+        Assert.Equal(["needs --serve", "needs --serve", "on"], App.Config.Daemon!.Triggers.Select(App.DaemonRunner!.StateOf));
         Assert.Contains("Running saved schedules: a; not in this terminal (needs --serve): chat, hook.", _said.ToString());
+    }
+
+    [Theory] [InlineData(false, "needs --serve or --daemon")] [InlineData(true, null)]
+    public async Task ABridgeThatIsToldItsServer_RunsInATerminalWhenTheDaemonWasAskedFor(bool asked, string? why)
+    {
+        Save(false);
+        DaemonHost.Follow(null);
+        await DaemonHost.BootAsync(asked);
+        App.Config.Daemon!.Enabled = true;
+        Assert.Equal(why, DaemonHost.WhyNot(new DaemonTrigger { Id = "chat", Type = "bridge", Env = new() { ["MUX_WS_URL"] = "ws://127.0.0.1:6723/ws" } }));
     }
 }

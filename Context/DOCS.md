@@ -142,7 +142,8 @@ Verbosity levels: `minimal` (spans only), `standard` (spans + model tags), `verb
 
 Runs the saved triggers ([Daemon Triggers](#daemon-triggers)). With `enabled: true` they run after every start, in the
 terminal and with `--serve`, and one line at the start says what runs. `/daemon on` and `/daemon off` save `enabled`.
-In a terminal, `bridge` and `status` triggers also need `--daemon`; `webhook` triggers need `--serve`.
+`webhook` and `bridge` triggers need `--serve`; in a terminal, `status` triggers also need `--daemon`, and so does a
+`bridge` whose `env` names its own `MUX_WS_URL`.
 
 ```json
 "daemon": {
@@ -1059,7 +1060,7 @@ Pass-through for provider-specific parameters not covered by standard fields:
 --bind <addr>              Listen address for --serve/--telemetry this run (overrides serveAddress; not saved)
 --telemetry [port]         Standalone telemetry dashboard (default 6725; `/api/*` needs the serve.auth token when auth is on)
 --selftest [checks]        Run built-in end-to-end checks against this binary, exit 0/1 (CI harness)
---daemon                   Wait for the saved triggers at the start, also status and bridge ones in a terminal
+--daemon                   Wait for the saved triggers at the start, also status ones in a terminal
 --join <link>              Join a shared session as a guest (no config/provider needed), then exit
 --register                 Register as OS service
 --remove                   Unregister OS service

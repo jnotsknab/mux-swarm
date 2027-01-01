@@ -26,8 +26,8 @@ large spilled to disk with a `d:Agent#N` pointer the lead reads on demand via `r
 Background delegations are awaited with `check_delegations(waitSeconds)`.
 
 **Automation.** With `daemon.enabled` on, the watch/cron/status/bridge/webhook triggers saved in `config.json` run after
-every start, each in one Mux process only; `/daemon` and the web UI add, mute and remove them. In a terminal, bridge and
-status triggers also need `--daemon`; webhooks need `--serve`. External systems drive Mux via `--stdio`, the serve HTTP/WS API, webhooks (with result
+every start, each in one Mux process only; `/daemon` and the web UI add, mute and remove them. Webhooks and
+bridges need `--serve`; in a terminal, status triggers also need `--daemon`. External systems drive Mux via `--stdio`, the serve HTTP/WS API, webhooks (with result
 callbacks), or the Python SDK (`muxswarm` on PyPI).
 
 **Sandbox.** `/sandbox [backend]` runs shell/REPL execution inside a Docker Sandboxes microVM (`docker`), a

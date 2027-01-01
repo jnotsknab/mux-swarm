@@ -81,14 +81,18 @@ internal static class DaemonHost
         if (_timer is not null && ReferenceEquals(config, App.Config)) Sync();
     }
 
-    /// <summary>Why this process does not run a saved trigger, or null. A bridge connects to the web server and a webhook
-    /// arrives there, so a terminal leaves them to it unless the daemon was asked for right here.</summary>
+    /// <summary>Why this process does not run a saved trigger, or null. A webhook arrives at the web server and a bridge
+    /// connects to it, so a terminal never takes them: it would hold them while the server starts again. Only a bridge that
+    /// is told its address runs without a server, when the daemon was asked for right here; so does a status check.</summary>
     internal static string? WhyNot(DaemonTrigger t) =>
         App.Config.Daemon is not { Enabled: true } ? "the daemon is off"
         : App.ServePort > 0 ? null
-        : t.Type?.ToLowerInvariant() == "webhook" ? "needs --serve"
+        : t.Type?.ToLowerInvariant() == "webhook" || t.Type?.ToLowerInvariant() == "bridge" && !KnowsItsServer(t) ? "needs --serve"
         : t.Type?.ToLowerInvariant() is "bridge" or "status" && !_asked ? "needs --serve or --daemon"
         : null;
+
+    private static bool KnowsItsServer(DaemonTrigger bridge) =>
+        bridge.Env?.ContainsKey("MUX_WS_URL") == true || Environment.GetEnvironmentVariable("MUX_WS_URL") is { Length: > 0 };
 
     /// <summary>The runner of this process, started when there is none. Saved triggers run only when <c>daemon.enabled</c> is on.</summary>
     internal static DaemonRunner? Start()
