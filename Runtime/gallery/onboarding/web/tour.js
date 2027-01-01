@@ -41,7 +41,7 @@ export function Tour({ host, done }) {
     addEventListener('mux:theme-changed', themed);
     const check = async () => {
       const ask = (path) => host.api(path).catch(() => null), s = start.current;
-      if (step.id === 'model') { const now = await ask('/api/status'); if (!live || !now) return; const is = `${now.model}|${now.effort}`; if (s.model && s.model !== is) tick('model'); s.model = is; }
+      if (step.id === 'model') { const now = await ask('/api/status'); if (!live || !now) return; if (s.model && (s.model !== now.model || (s.effort && now.effort && s.effort !== now.effort))) tick('model'); s.model = now.model; s.effort = now.effort || s.effort; }
       if (step.id === 'thread' && (await ask('/api/threads'))?.items?.length && live) tick('thread');
       if (step.id === 'panels' && shape(host) !== s.shape) tick('moved');
       if (step.id === 'extension' && (await ask('/api/ext'))?.extensions?.some((x) => x.state === 'on' && x.name !== host.name && x.components.length) && live) tick('opened');

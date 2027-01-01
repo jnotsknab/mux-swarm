@@ -82,7 +82,12 @@ public sealed class WebNextStartTests(BrowserFixture browser) : IClassFixture<Br
         await ui.Button("Get started").ClickAsync();
         await Expect(ui.Panel).ToBeVisibleAsync();
         await Expect(ui.Page.Locator(".start-offer")).ToHaveCountAsync(0);
-        await Expect(ui.Box).ToBeVisibleAsync();                                     // beside the chat, not over it
+        // Beside the chat, not over it (once it has slid in).
+        await ui.Page.WaitForFunctionAsync("() => document.querySelector('[data-mux=composer-input]').getBoundingClientRect().right <= document.querySelector('.ob').getBoundingClientRect().left");
+        // It stays in view when the tour opens another panel.
+        await ui.Page.EvaluateAsync("dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'files' }))");
+        await Expect(ui.Page.Locator(".pane[data-panel=files]")).ToBeVisibleAsync();
+        await Expect(ui.Panel).ToBeVisibleAsync();
         await ui.Button("Tell me when something fails").ClickAsync();
         Assert.Empty(ui.Sent);
         await ui.Button("Set it up with me").ClickAsync();
