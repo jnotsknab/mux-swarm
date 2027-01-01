@@ -1705,7 +1705,7 @@ Extensions customize Mux without rebuilding it. An extension is a folder holding
   emoji or ZWJ sequences, e.g. `["-", "\\", "|", "/"]` or `["[=  ]", "[ = ]", "[  =]"]`). Narrower frames
   are padded to the widest so the line does not jitter. Replaces the built-in braille spinner on the main
   agent line (TUI and classic console).
-- **quips**: words the indicator cycles while the agent reasons (1-200, max 80 chars). Replaces the built-ins.
+- **quips**: words the indicator cycles while the agent reasons (1-200, max 80 chars). Replaces the built-ins. The web page shows the same words, in the same order and rhythm.
 - **thinking**: the whole indicator animation, every key optional:
   `{ "frames": [...], "intervalMs": 80, "quips": [...], "quipIntervalMs": 2000, "shuffle": true, "suffix": "..." }`.
   `frames`/`quips` follow the rules above and win over the top-level `spinner`/`quips`; `intervalMs` (40-1000)
