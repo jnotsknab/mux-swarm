@@ -206,7 +206,7 @@ public static class LocalAiFunctions
                 {
                     await CliCmdUtils.ReloadMcpServersAsync(App.InitMcpServersAsync, App.ConfigPath);
                     var missing = App.Config.McpServers.Where(s => s.Value.Enabled && !NativeTools.NativeToolRegistry.ReplacesMcpEntry(s.Value) && !App.McpClients.ContainsKey(s.Key)).Select(s => s.Key).ToList();
-                    found = $" Connected: {string.Join(", ", App.McpClients.Keys.DefaultIfEmpty("none"))}." + (missing.Count > 0 ? $" NOT connected: {string.Join(", ", missing)}." : "");
+                    found = $" Connected: {string.Join(", ", App.McpClients.Keys.DefaultIfEmpty("none"))}." + (missing.Count > 0 ? $" NOT connected: {string.Join("; ", missing.Select(m => App.McpErrors.TryGetValue(m, out var why) ? $"{m} ({why})" : m))}." : "");
                 }
 
                 if (refreshConfigs)
