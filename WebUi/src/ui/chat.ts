@@ -126,7 +126,7 @@ function SubAgent({ row, shut }: { row: SubRow; shut: boolean }) {
   const [open, set] = useState(false), preview = row.parts.length ? row.parts[row.parts.length - 1] : null;
   const last = !preview ? row.summary || row.task : preview.kind === 'text' ? preview.buf.slice(-160) : preview.tool;
   return html`<div class=${'sub' + (open ? ' open' : '')}><button type="button" class="tool-row" aria-expanded=${open} onClick=${(e: any) => { anchor(e.currentTarget); set(!open); }}>
-      <${Icon} name="chevron" size=${12}/><span class=${'mark ' + (row.state === 'done' ? 'ok' : row.state === 'running' ? 'run' : '')}></span><b>${row.agent}</b><span class="label">${row.label}</span><span class="target">${open ? '' : String(last).replace(/[#>*_`-]/g, ' ').replace(/\s+/g, ' ')}</span></button>
+      <${Icon} name="chevron" size=${12}/><span class=${'mark ' + (row.state === 'done' ? (row.label === 'ended' ? '' : 'ok') : row.state === 'running' ? 'run' : '')}></span><b>${row.agent}</b><span class="label">${row.label}</span><span class="target">${open ? '' : String(last).replace(/[#>*_`-]/g, ' ').replace(/\s+/g, ' ')}</span></button>
     <div class="fold" data-open=${open}><div inert=${!open || shut}>${open && html`<div class="sub-body">
       ${row.summary && html`<div class="sub-summary"><h4>Completion summary</h4><${Markdown} text=${row.summary}/></div>`}
       ${row.task && html`<div><h4>Task</h4><${Clamp} lines=${3} fold=${over(row.task.length)}><p>${row.task}</p><//></div>`}

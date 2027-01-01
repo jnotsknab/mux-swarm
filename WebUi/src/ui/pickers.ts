@@ -154,23 +154,16 @@ export function ContextGauge({ session, run }: { session: Session; run: (cmd: st
   if (!total || (!mode && !used)) return null;
   const pct = Math.min(100, Math.max(0, Number(s.tokenPct) || 0)), level = pct >= 85 ? 'high' : pct >= 65 ? 'mid' : '';
   const percent = pct > 0 && pct < 1 ? '<1%' : Math.round(pct) + '%';
-  const items = session.items.value;
-  let turn: any, compacted: any;
-  for (let i = items.length - 1; i >= 0 && !(turn && compacted); i--) {
-    if (!turn && items[i].kind === 'turnend' && items[i].tokens) turn = items[i];
-    if (!compacted && items[i].kind === 'compact' && items[i].from) compacted = items[i];
-  }
-  const cached = Math.min(used, turn?.cached || 0);
-  return html`<${Popover} class=${'gauge ' + level} label=${`Context ${percent} used`} title="How full the context is" button=${html`<span class="ring" style=${`--pct:${Math.max(pct, used ? 3 : 0)}`}></span><small>Context</small><span>${percent}</span>`}>${(close: any) => html`
+  // What the provider had cached is known from the last turn, until a compaction replaces the conversation.
+  const last = session.items.value.findLast((i) => (i.kind === 'turnend' && i.tokens) || (i.kind === 'compact' && i.from));
+  const cached = Math.min(used, last?.cached || 0), free = Math.max(0, total - used);
+  const words = `${amount(used)} of ${amount(total)} tokens.${cached > 0 ? ` Cached ${cached.toLocaleString()}.` : ''} Free ${free.toLocaleString()}.`;
+  return html`<${Popover} class=${'gauge ' + level} label=${`Context ${percent}: ${words}`} title=${words} button=${html`<span class="ring" style=${`--pct:${Math.max(pct, used ? 3 : 0)}`}></span><small>Context</small><span>${percent}</span>`}>${(close: any) => html`
     <div class="pop-head">Context</div>
     <div class="ctx-body"><p class="ctx-big"><b>${amount(used)}</b> of ${amount(total)} tokens</p>
-      <div class=${'meter ' + level} role="meter" aria-valuemin="0" aria-valuemax=${total} aria-valuenow=${used}><i class="cached" style=${`width:${cached / total * 100}%`}></i><i style=${`width:${Math.max(0, used - cached) / total * 100}%`}></i></div>
-      <dl class="ctx-list"><div><dt>In use</dt><dd>${used.toLocaleString()} (${percent})</dd></div>
-        ${cached > 0 && html`<div><dt><i class="ckey cached"></i>From the provider's cache</dt><dd>${cached.toLocaleString()}</dd></div><div><dt><i class="ckey"></i>New</dt><dd>${(used - cached).toLocaleString()}</dd></div>`}
-        <div><dt>Free before compaction</dt><dd>${Math.max(0, total - used).toLocaleString()}</dd></div>
-        <div><dt>Compaction starts at</dt><dd>${total.toLocaleString()}</dd></div>
-        ${compacted && html`<div><dt>Last compaction</dt><dd>${amount(compacted.from)} → ${amount(compacted.to)}</dd></div>`}</dl>
-      <p class="muted">At the limit the older part of the conversation is summarised by itself.</p>
+      <div class=${'meter ' + level} role="meter" aria-label="Context" aria-valuemin="0" aria-valuemax=${total} aria-valuenow=${Math.min(used, total)} aria-valuetext=${words}><i class="cached" style=${`width:${cached / total * 100}%`}></i><i style=${`width:${Math.max(0, used - cached) / total * 100}%`}></i></div>
+      <dl class="ctx-list">${cached > 0 && html`<div><dt><i class="ckey cached"></i>Cached</dt><dd>${cached.toLocaleString()}</dd></div>`}
+        <div><dt><i class="ckey free"></i>Free</dt><dd>${free.toLocaleString()}</dd></div></dl>
       <div class="row wrap"><button type="button" class="btn main" disabled=${!mode} title=${mode ? '' : 'Needs a running session'} onClick=${() => { close(); run('/compact'); }}>Compact now</button>
-        <button type="button" class="btn" disabled=${!mode} onClick=${() => { close(); run('/tokens'); }}>Ask the engine</button></div></div>`}<//>`;
+        <button type="button" class="btn" disabled=${!mode} onClick=${() => { close(); run('/tokens'); }}>Details</button></div></div>`}<//>`;
 }
