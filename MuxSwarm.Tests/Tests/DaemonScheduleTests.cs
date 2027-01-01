@@ -100,6 +100,55 @@ public sealed class DaemonScheduleTests : IDisposable
         Assert.Equal([5, 10, 15], fired.Select(t => (int)Math.Round(t.TimeOfDay.TotalMinutes) % 60));
     }
 
+    /// <summary>Mux ran once as another user: its lock files cannot be written by this one. The schedule stopped for good.</summary>
+    [Fact]
+    public async Task ALockFileOfAnotherUser_StopsNoSchedule_AndStillHasOneOwner()
+    {
+        Save(true, Cron("a"));
+        DaemonStore.TryOwn("a")!.Dispose();
+        Assert.Null(DaemonStore.SetMuted(["a"], false));
+        var files = Directory.GetFiles(Path.Combine(_root, "daemon.state"), "*.lock");
+        Assert.Equal(2, files.Length);                       // the schedule's and the one for changes of Config.json
+        foreach (var f in files) File.SetAttributes(f, FileAttributes.ReadOnly);
+        try
+        {
+            using (DaemonStore.TryOwn("a")) Assert.Null(DaemonStore.TryOwn("a"));
+            var fired = new ConcurrentQueue<DateTime>();
+            Start(Runner(true, new FastClock(new DateTime(2030, 1, 1, 10, 0, 30)), fired, 2));
+            await Until(() => fired.Count == 2);
+            Assert.Null(DaemonStore.TryOwn("a"));
+            Assert.Null(DaemonStore.SetMuted(["a"], true));
+            Assert.True(Saved().Triggers[0].Muted);
+        }
+        finally { foreach (var f in files) File.SetAttributes(f, FileAttributes.Normal); }
+    }
+
+    /// <summary>Not even readable (left by a strict umask): the processes of this user still keep each other out.</summary>
+    [Fact]
+    public void ALockFileThatCannotBeRead_StillHasOneOwner()
+    {
+        if (OperatingSystem.IsWindows()) return;             // modes of files are a matter of Linux and macOS
+        Save(true, Cron("a"));
+        DaemonStore.TryOwn("a")!.Dispose();
+        File.SetUnixFileMode(Assert.Single(Directory.GetFiles(Path.Combine(_root, "daemon.state"), "*.lock")), UnixFileMode.None);
+        using (var own = DaemonStore.TryOwn("a"))
+        {
+            Assert.NotNull(own);
+            Assert.Null(DaemonStore.TryOwn("a"));
+        }
+        DaemonStore.TryOwn("a")!.Dispose();
+
+        var folder = Path.Combine(_root, "daemon.state");     // the whole folder is the other user's, and the file was never made
+        File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            using var own = DaemonStore.TryOwn("b");
+            Assert.NotNull(own);
+            Assert.Null(DaemonStore.TryOwn("b"));
+        }
+        finally { File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
+    }
+
     [Fact]
     public async Task TwoProcessesOnOneConfig_FireOnce_AndTheOtherTakesOver()
     {

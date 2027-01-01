@@ -120,12 +120,29 @@ internal static class DaemonStore
     // ---- shared by all processes on this Config.json ----
 
     /// <summary>Two processes that change the section at the same time do it one after the other.</summary>
-    private static FileStream? Alone()
+    private static IDisposable? Alone()
     {
         for (int i = 0; i < 40; i++, Thread.Sleep(50))
-            try { return new FileStream(Path.Combine(Folder, "config.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-            catch (IOException) { }
+            if (Hold(Path.Combine(Folder, "config.lock")) is { } held) return held;
         return null;
+    }
+
+    /// <summary>
+    /// Lock a file until it is disposed or the process ends; null while another one holds it. A file that another user left
+    /// here (Mux ran once with sudo) cannot be written but still be locked, so both users exclude each other. When it cannot
+    /// even be read or made, a file in the temp folder keeps the processes of this user apart.
+    /// </summary>
+    private static IDisposable? Hold(string path)
+    {
+        try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { }
+        try { return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None); }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or FileNotFoundException) { }      // not there: the folder is the other user's
+        catch (IOException) { return null; }
+        var own = Path.Combine(Path.GetTempPath(), $"mux-daemon-{Key(Environment.UserName + "|" + path)}.lock");
+        try { return new FileStream(own, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+        catch (IOException) { return null; }
     }
 
     private static (string Config, string Folder)? _folder;
@@ -161,11 +178,7 @@ internal static class DaemonStore
 
     /// <summary>Become the owner of a trigger, or null while another process (or another runner in this one) is. The file
     /// stays when the owner ends: deleting it would let two processes hold two different files of one name.</summary>
-    internal static IDisposable? TryOwn(string id)
-    {
-        try { return new FileStream(FileFor(id, ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-        catch (IOException) { return null; }
-    }
+    internal static IDisposable? TryOwn(string id) => Hold(FileFor(id, ".lock"));
 
     /// <summary>
     /// Take one scheduled time; false when it was already taken. The lock keeps a trigger to one process at a time, this
