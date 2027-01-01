@@ -131,6 +131,38 @@ public class WebNextRoughTests(BrowserFixture browser) : IClassFixture<BrowserFi
     });
 
     [BrowserFact]
+    public Task ASchedule_SaysWhereItRuns_AndNotThatItIsDueWhenTheDaemonIsOff() => Run(async (page, _, _) =>
+    {
+        var on = true;
+        await page.RouteAsync("**/api/daemon", r => r.FulfillAsync(new() { ContentType = "application/json", Body = JsonSerializer.Serialize(new
+        {
+            enabled = on,
+            items = new object[]
+            {
+                new { id = "mine", type = "cron", goal = "x", enabled = true, saved = true, state = "on", nextFire = "2030-01-01T09:00:00" },
+                new { id = "other", type = "cron", goal = "x", enabled = true, saved = true, state = "runs in another Mux process" },
+                new { id = "hook", type = "webhook", goal = "x", enabled = true, saved = true, state = "needs --serve" },
+                new { id = "quiet", type = "cron", goal = "x", enabled = false, saved = true, state = "muted" },
+                new { id = "rt1", type = "cron", goal = "x", enabled = true, saved = false, state = "on" },
+            },
+        }) }));
+        await Open(page, "workflows");
+        await page.GetByRole(AriaRole.Tab, new() { Name = "Schedules" }).ClickAsync();
+        ILocator Row(string id) => page.Locator($"[data-trigger={id}] .row").First;
+        await Expect(Row("mine")).ToContainTextAsync("next ");
+        await Expect(Row("mine")).Not.ToContainTextAsync("session");
+        await Expect(Row("other")).ToContainTextAsync("runs in another Mux process");
+        await Expect(Row("hook")).ToContainTextAsync("needs --serve");
+        await Expect(Row("hook").Locator("[title=idle]")).ToHaveCountAsync(1);
+        await Expect(Row("quiet")).ToContainTextAsync("cron · mutednot fired yet");      // once, and no second word for it
+        await Expect(Row("rt1")).ToContainTextAsync("this session only");
+        on = false;
+        await page.GetByRole(AriaRole.Button, new() { Name = "Refresh" }).Last.ClickAsync();
+        await Expect(page.Locator(".g-line")).ToContainTextAsync("Daemon stopped");
+        await Expect(Row("mine")).Not.ToContainTextAsync("next ");
+    });
+
+    [BrowserFact]
     public Task Activity_OpensOnTheDaemonJob_AndShowsItsAnswer() => Run(async (page, emit, _) =>
     {
         object Job(string type, params (string, object)[] more)

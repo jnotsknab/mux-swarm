@@ -186,6 +186,12 @@ const ago = (iso: string) => {
 };
 const when = (iso: string) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
+const ELSEWHERE = 'runs in another Mux process';
+/** Whether a trigger is waiting for its time, here or in another Mux process on this install. */
+const here = (t: any) => t.enabled && (!t.state || t.state === 'on' || t.state === ELSEWHERE);
+/** What the engine says beyond "on": muted, run by another process, not running and why, not saved. */
+const signs = (t: any): string[] => [!t.enabled ? 'muted' : t.state && t.state !== 'on' && t.state !== 'the daemon is off' ? t.state : '', t.saved === false ? 'this session only' : ''].filter(Boolean);
+
 function Triggers({ stamp }: { stamp: number }) {
   const [d, set] = useState<any>(null), [n, again] = useState(0), [busy, setBusy] = useState(''), [wide, setWide] = useState<Set<string>>(new Set());
   useEffect(() => {
@@ -202,8 +208,8 @@ function Triggers({ stamp }: { stamp: number }) {
       <button class="btn" disabled=${busy === 'daemon'} onClick=${() => act('daemon', d.enabled ? 'Stop' : 'Start', () => daemonPost('/api/daemon', { enabled: !d.enabled }))}>${d.enabled ? 'Stop' : 'Start'}</button></section>
     ${!d.items.length && html`<p class="muted">No triggers. Use New to add a schedule.</p>`}
     ${d.items.map((t: any) => html`<section key=${t.id} class=${'g-card g-trigger' + (t.enabled ? '' : ' off')} data-trigger=${t.id}>
-      <div class="row wrap"><${Dot} s=${t.enabled ? 'done' : 'idle'}/><b class="g-mono">${t.id}</b><small>${t.type}${t.enabled ? '' : ' · muted'}</small><span class="grow"></span>
-        <small>${[t.lastFired ? 'last fired ' + ago(t.lastFired) : 'not fired yet', t.nextFire ? 'next ' + when(t.nextFire) : ''].filter(Boolean).join(' · ')}</small></div>
+      <div class="row wrap"><${Dot} s=${here(t) ? 'done' : 'idle'}/><b class="g-mono">${t.id}</b><small>${[t.type, ...signs(t)].join(' · ')}</small><span class="grow"></span>
+        <small>${[t.lastFired ? 'last fired ' + ago(t.lastFired) : 'not fired yet', d.enabled && t.nextFire ? 'next ' + when(t.nextFire) : ''].filter(Boolean).join(' · ')}</small></div>
       <small class="g-mono">${[t.schedule, t.path, t.check, t.mode, t.agent].filter(Boolean).join(' · ')}</small>
       ${t.goal && html`<p class=${'g-goal' + (wide.has(t.id) ? '' : ' clamp')}>${t.goal}</p>`}
       <div class="row wrap">${t.goal && html`<button class="btn" disabled=${!d.enabled || busy === t.id} title=${d.enabled ? 'Run the goal now' : 'Start the daemon first'} onClick=${() => act(t.id, 'Fire', async () => { await daemonPost(`/api/daemon/${enc(t.id)}/fire`); toast('Fired ' + t.id); })}><${Icon} name="play" size=${14}/> Fire now</button>`}
