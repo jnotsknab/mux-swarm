@@ -679,7 +679,7 @@ pre.raw { margin: 0; max-width: 100%; overflow: auto; white-space: pre-wrap; ove
 .ctx-big b { font-size: 21px; font-weight: 600; }
 .meter { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--text) 12%, transparent); } .meter i { background: var(--accent); transition: width var(--t3) var(--out); } .meter i.cached { background: color-mix(in srgb, var(--accent) 45%, transparent); } .meter.mid i:not(.cached) { background: var(--amber); } .meter.high i:not(.cached) { background: var(--red); }
 .ctx-list { margin: 0; font-size: var(--small); } .ctx-list > div { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 3px 0; border-bottom: 1px solid var(--border); } .ctx-list dt { color: var(--muted); display: flex; align-items: center; gap: 6px; } .ctx-list dd { margin: 0; font-variant-numeric: lining-nums tabular-nums; }
-.ckey { width: 8px; height: 8px; border-radius: 2px; background: var(--accent); } .ckey.cached { opacity: .45; }
+.ckey { width: 8px; height: 8px; border-radius: 2px; background: var(--accent); } .ckey.cached { opacity: .45; } .ckey.free { background: color-mix(in srgb, var(--text) 12%, transparent); }
 
 /* log */
 .logbtn { height: 21px; color: var(--muted); } .logbtn i { font: 600 12px/15px var(--mono); min-width: 15px; padding: 0 3px; border-radius: 8px; background: var(--amber); color: var(--bg); text-align: center; font-style: normal; } .logbtn.unread { color: var(--text); }
