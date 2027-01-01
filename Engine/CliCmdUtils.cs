@@ -1111,8 +1111,9 @@ public static class CliCmdUtils
 
     /// <summary>
     /// <c>/onboard</c>: back up Config.json, Swarm.json, BRAIN.md and MEMORY.md, then run the onboarding session
-    /// (ONBOARD.md as the system prompt), which may apply the setup the user confirms. <c>/onboard undo</c>
-    /// restores the newest backup instead.
+    /// (ONBOARD.md as the system prompt), which may apply the setup the user confirms. <c>/onboard &lt;wish&gt;</c> starts it
+    /// with that wish instead of the questions about the user ("profile" stands for those). <c>/onboard undo</c>
+    /// restores the newest backup and takes away what that session made.
     /// </summary>
     public static async Task HandleOnboard(
         Func<string, IChatClient> chatClientFactory,
@@ -1124,11 +1125,20 @@ public static class CliCmdUtils
         var contextDirectory = PlatformContext.ContextDirectory;
         var backupRoot = PlatformContext.ConfigDirectory;
 
-        if (string.Equals(args?.Trim(), "undo", StringComparison.OrdinalIgnoreCase))
+        // A thread is a process of its own: hooks, tools and extensions made here would not reach the one the page belongs to.
+        if (ServeThreads.IsChild)
         {
-            UndoOnboard(backupRoot);
+            MuxConsole.WriteWarning("Type this in the main conversation: hooks, tools and extensions belong to it.");
             return;
         }
+
+        args = args?.Trim();
+        if (string.Equals(args, "undo", StringComparison.OrdinalIgnoreCase))
+        {
+            await UndoOnboardAsync(backupRoot);
+            return;
+        }
+        string? wish = string.IsNullOrEmpty(args) || args.Equals("profile", StringComparison.OrdinalIgnoreCase) ? null : args;
 
         var onboardPromptPath = Path.Combine(contextDirectory, "ONBOARD.md");
         if (!File.Exists(onboardPromptPath))
@@ -1141,7 +1151,7 @@ public static class CliCmdUtils
         var memoryPath = Path.Combine(contextDirectory, "MEMORY.md");
         bool existing = File.Exists(brainPath) || File.Exists(memoryPath);
 
-        if (existing && !MuxConsole.Confirm("Existing profile found. Re-run onboarding to update it?", defaultValue: true))
+        if (existing && wish is null && !MuxConsole.Confirm("Existing profile found. Re-run onboarding to update it?", defaultValue: true))
         {
             MuxConsole.WriteMuted("Onboarding cancelled.");
             return;
@@ -1152,7 +1162,7 @@ public static class CliCmdUtils
         {
             backup = OnboardSnapshot.Take(
                 OnboardSnapshot.Files(PlatformContext.ConfigPath, PlatformContext.SwarmPath, contextDirectory),
-                backupRoot, DateTime.UtcNow);
+                backupRoot, DateTime.UtcNow, OnboardSnapshot.Folders());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -1164,9 +1174,9 @@ public static class CliCmdUtils
 
         MuxConsole.WriteInfo("Starting onboarding session...");
         if (backup != null)
-            MuxConsole.WriteMuted($"Backed up your config and profile to {backup} ('/onboard undo' restores it).");
+            MuxConsole.WriteMuted($"Backed up your config, profile, skills, prompts and extensions to {backup} ('/onboard undo' is the way back).");
 
-        MuxConsole.InputOverride = new FallbackReader("Begin onboarding.", MuxConsole.InputOverride);
+        MuxConsole.InputOverride = new FallbackReader(OnboardOpening(wish), MuxConsole.InputOverride);
 
         var configured = App.SwarmConfig?.CompactionAgent?.AutoCompactTokenThreshold;
         int? modelContext = null;
@@ -1178,16 +1188,31 @@ public static class CliCmdUtils
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) { }
 
-        await SingleAgentOrchestrator.ChatAgentAsync(
-            client: chatClientFactory(singleAgentModel),
-            ct,
-            maxIterations: OnboardMaxIterations,
-            mcpTools: mcpTools,
-            continuous: false,
-            systemPromptOverride: resolvedPrompt,
-            autoCompactTokenThreshold: OnboardCompactThreshold(configured, modelContext)
-        );
+        ServeMode.EmitTransient(new { type = "onboard", state = "start", id = Path.GetFileName(backup) });
+        Extensions.ExtensionLook.Changed = false;
+        ServeMode.ActiveMode = "agent";   // or a message typed in the web page would be taken for one at the main menu
+        try
+        {
+            await SingleAgentOrchestrator.ChatAgentAsync(
+                client: chatClientFactory(singleAgentModel),
+                ct,
+                maxIterations: OnboardMaxIterations,
+                mcpTools: mcpTools,
+                continuous: false,
+                systemPromptOverride: resolvedPrompt,
+                autoCompactTokenThreshold: OnboardCompactThreshold(configured, modelContext)
+            );
+        }
+        finally
+        {
+            ServeMode.ActiveMode = "interactive";
+            if (backup != null) OnboardSnapshot.Close(backup, keep: Extensions.ExtensionLook.Changed);
+            ServeMode.EmitTransient(new { type = "onboard", state = "end", id = Path.GetFileName(backup) });
+        }
     }
+
+    /// <summary>The first message of the session: what ONBOARD.md looks at to choose between its two ways.</summary>
+    internal static string OnboardOpening(string? wish) => wish is null ? "Begin onboarding." : "My wish: " + wish;
 
     /// <summary>
     /// Context size at which the onboarding session auto-compacts: the user's
@@ -1210,7 +1235,7 @@ public static class CliCmdUtils
     /// </summary>
     internal const int OnboardMaxIterations = 15;
 
-    private static void UndoOnboard(string backupRoot)
+    private static async Task UndoOnboardAsync(string backupRoot)
     {
         var latest = OnboardSnapshot.Latest(backupRoot);
         if (latest is null)
@@ -1218,21 +1243,48 @@ public static class CliCmdUtils
             MuxConsole.WriteMuted("No onboarding backup found.");
             return;
         }
-        if (!MuxConsole.Confirm($"Restore your config and profile from {Path.GetFileName(latest)}?", defaultValue: false))
+        var made = OnboardSnapshot.WorkOf(latest).Made.Select(p => Path.GetFileName(p)).ToList();
+        if (!MuxConsole.Confirm($"Restore your config and profile from {Path.GetFileName(latest)}? Later changes to those files go too; a copy is kept."
+                + (made.Count == 0 ? "" : $" What was made then goes away: {string.Join(", ", made)}."), defaultValue: false))
         {
             MuxConsole.WriteMuted("Undo cancelled.");
             return;
         }
-        IReadOnlyList<string> restored;
-        try { restored = OnboardSnapshot.Restore(latest); }
+        int restored;
+        List<string> left;
+        try { (restored, left) = OnboardSnapshot.Undo(latest, TakeAway); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // A locked or unreadable file must not take Mux down; files restored before it stay restored.
             MuxConsole.WriteError($"Could not restore from {latest}: {ex.Message}. Close whatever holds the file and run /onboard undo again.");
             return;
         }
-        MuxConsole.WriteSuccess($"Restored {restored.Count} file(s) from {latest}.");
-        MuxConsole.WriteMuted("Run /refresh (or restart Mux) to load the restored config.");
+
+        var servers = JsonSerializer.Serialize(App.Config.McpServers);
+        App.Config = LoadConfig(App.ConfigPath);
+        App.SwarmConfig = LoadSwarm();
+        MuxSwarm.State.HookWorker.Replace(App.SwarmConfig?.Hooks ?? []);
+        ReloadSkills();
+        App.LoadExtensions(announce: false);
+        if (JsonSerializer.Serialize(App.Config.McpServers) != servers) await ReloadMcpServersAsync(App.InitMcpServersAsync, App.ConfigPath);
+        ServeMode.EmitTransient(new { type = "onboard", state = "undone", id = Path.GetFileName(latest), made });
+        Extensions.ExtensionHub.Emit(new { type = "ui_apps_changed" });
+
+        foreach (var l in left) MuxConsole.WriteWarning("Not taken away: " + l);
+        MuxConsole.WriteSuccess($"Restored {restored} file(s)" + (made.Count == 0 ? "." : $" and took away {made.Count - left.Count} of {made.Count} thing(s) made then.") + " It is in effect now.");
+    }
+
+    // Off the disk's place, not deleted. An extension is stopped first; one in the apps folder goes to its trash.
+    private static string? TakeAway(string path, string to)
+    {
+        var name = Path.GetFileName(path);
+        if (Extensions.ExtensionHub.IsAppDirectory(path) && Extensions.ExtensionHub.Find(name) is { Kind: "app" })
+            return Extensions.ExtensionHub.Delete(name) is { Ok: false } no ? no.Message : null;
+        if (Extensions.ExtensionRegistry.Loaded.Extensions.Any(e => e.Dir == path)) Extensions.ExtensionHost.RestartOne(name, null, []);
+        if (Directory.Exists(path)) return Extensions.ExtensionHub.Move(path, to);
+        Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+        File.Move(path, to);
+        return null;
     }
 
     /// <summary>

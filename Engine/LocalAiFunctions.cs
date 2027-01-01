@@ -200,8 +200,14 @@ public static class LocalAiFunctions
                 [System.ComponentModel.Description("True to refresh / restart the Mux Swarm Daemon")] bool refreshDaemon
             ) =>
             {
+                string found = "";
                 if (refreshSkills) CliCmdUtils.ReloadSkills();
-                if (refreshMcpServers) await CliCmdUtils.ReloadMcpServersAsync(App.InitMcpServersAsync, App.ConfigPath);
+                if (refreshMcpServers)
+                {
+                    await CliCmdUtils.ReloadMcpServersAsync(App.InitMcpServersAsync, App.ConfigPath);
+                    var missing = App.Config.McpServers.Where(s => s.Value.Enabled && !NativeTools.NativeToolRegistry.ReplacesMcpEntry(s.Value) && !App.McpClients.ContainsKey(s.Key)).Select(s => s.Key).ToList();
+                    found = $" Connected: {string.Join(", ", App.McpClients.Keys.DefaultIfEmpty("none"))}." + (missing.Count > 0 ? $" NOT connected: {string.Join(", ", missing)}." : "");
+                }
 
                 if (refreshConfigs)
                 {
@@ -211,6 +217,8 @@ public static class LocalAiFunctions
                     Lsp.LspManager.Reset();   // same as /refresh: servers restart on next use with the new lsp config
                     Lsp.LspWriteDiagnostics.Reset();
                     App.EnsureFileTracker();
+                    if (MuxSwarm.State.HookWorker.Follow(App.SwarmConfig?.Hooks ?? [], MuxSwarm.State.HookWorker.Question) is { } hooks) found += " " + hooks;
+                    if (App.ExtensionProblems.Count > 0) found += " Extension problems: " + string.Join("; ", App.ExtensionProblems) + ".";
                 }
 
                 if (refreshDaemon)
@@ -229,7 +237,7 @@ public static class LocalAiFunctions
                       + " up the reconnected tools."
                     : "";
 
-                return $"Skills Refreshed is: {refreshSkills}, MCP Servers Refreshed is: {refreshMcpServers}, Config Files Refreshed is: {refreshConfigs}. System refresh complete.{note}";
+                return $"Skills Refreshed is: {refreshSkills}, MCP Servers Refreshed is: {refreshMcpServers}, Config Files Refreshed is: {refreshConfigs}. System refresh complete.{found}{note}";
 
             },
             name: "mux_refresh",

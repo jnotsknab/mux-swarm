@@ -1355,6 +1355,7 @@ internal class App
                     SwarmConfig = LoadSwarm();
                     await CliCmdUtils.HandleFullReload(InitMcpServersAsync, ConfigPath);
                     LoadExtensions(announce: true);
+                    if (HookWorker.Follow(SwarmConfig?.Hooks ?? [], HookWorker.Question) is { } hooksNow) MuxConsole.WriteInfo(hooksNow);
                     Engine.Lsp.LspManager.Reset();   // servers restart on next use with the new lsp config
                     Engine.Lsp.LspWriteDiagnostics.Reset();
                     EnsureFileTracker();
