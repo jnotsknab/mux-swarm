@@ -239,6 +239,30 @@ public sealed class DaemonScheduleTests : IDisposable
         await Until(() => fired.Count > 2);
     }
 
+    /// <summary>The server took a schedule over the moment the terminal that owned it let go, and announced its next run although
+    /// that terminal had just removed, muted or turned it off.</summary>
+    [Theory]
+    [InlineData("removed", false)]
+    [InlineData("off", false)]
+    [InlineData("muted", false)]
+    [InlineData("kept", true)]
+    public async Task AScheduleTakenOver_IsAnnouncedOnlyWhenItWillRun(string what, bool announced)
+    {
+        Save(true, Cron("a"));
+        var terminal = DaemonStore.TryOwn("a")!;
+        await DaemonHost.BootAsync(asked: false);
+        var runner = App.DaemonRunner!;
+        _mine.Add(runner);
+        runner.OnFire = (_, _, _) => Task.CompletedTask;
+        await Until(() => runner.StateOf(App.Config.Daemon!.Triggers[0]) == DaemonRunner.Elsewhere);
+        if (what != "kept") Assert.Null(what switch { "removed" => DaemonStore.Remove("a"), "off" => DaemonStore.SetEnabled(false), _ => DaemonStore.SetMuted(["a"], true) });
+        terminal.Dispose();
+        if (announced) await Until(() => _said.ToString().Contains("Next fire"));
+        else await Task.Delay(3500);
+        Assert.Equal(announced, _said.ToString().Contains("Cron scheduled"));
+        Assert.Equal(announced, _said.ToString().Contains("Next fire"));
+    }
+
     [Fact]
     public void Mute_IsSaved_AndReadByTheNextStart()
     {

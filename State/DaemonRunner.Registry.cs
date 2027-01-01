@@ -121,6 +121,11 @@ public sealed partial class DaemonRunner
             ct.ThrowIfCancellationRequested();
             entry.Owned = true;
             if (!webhook) await Task.Yield();      // a webhook answers as soon as Start returns; the rest must not run under our lock
+            if (entry.Since is not null)
+            {
+                DaemonHost.Sync();                 // it is free because the other process ended, or because it was removed or turned off there
+                ct.ThrowIfCancellationRequested();
+            }
             await ((trigger.Type ?? "").ToLowerInvariant() switch
             {
                 "watch" => RunWatchLoop(trigger, ct),
@@ -231,9 +236,11 @@ public sealed partial class DaemonRunner
         return !trigger.Muted;
     }
 
-    /// <summary>Routine notes of a trigger: in the daemon lane of the web page, and only in /logs of a terminal.</summary>
+    /// <summary>Routine notes of a trigger: in the daemon lane of the web page, and only in /logs of a terminal. A muted one is silent:
+    /// the time it names would not come.</summary>
     private static void Note(DaemonTrigger trigger, string text, bool success = false)
     {
+        if (trigger.Muted) return;
         text = $"[Daemon:{trigger.Id}] {text}";
         if (!MuxConsole.StdioMode) { MuxConsole.LogOnly("info", text); return; }
         using (MuxConsole.BeginServeOrigin("daemon", $"daemon:{trigger.Id}"))
