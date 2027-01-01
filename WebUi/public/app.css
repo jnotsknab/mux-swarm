@@ -556,7 +556,7 @@ span.g-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-
 .meta { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 24px; font-size: var(--small); color: var(--muted); }
 .meta .acts { display: inline-flex; gap: 2px; opacity: 0; transition: opacity var(--t2); }
 .agent { position: relative; }
-.agent > .meta:not(.on), .agent > .clip + .meta:not(.on) { position: absolute; top: -3px; right: 0; background: var(--bg); border-radius: var(--radius); box-shadow: 0 0 0 1px var(--border); opacity: 0; transition: opacity var(--t2); }
+.agent > .meta:not(.on) { position: absolute; top: -3px; right: 0; background: var(--bg); border-radius: var(--radius); box-shadow: 0 0 0 1px var(--border); opacity: 0; transition: opacity var(--t2); }
 .agent:hover > .meta, .agent > .meta:focus-within { opacity: 1; }
 .said { display: flex; justify-content: flex-end; align-items: flex-end; gap: 8px; width: 100%; }
 .said > .meta { flex: none; opacity: 0; transition: opacity var(--t2); } .said:hover > .meta, .said > .meta:focus-within { opacity: 1; }

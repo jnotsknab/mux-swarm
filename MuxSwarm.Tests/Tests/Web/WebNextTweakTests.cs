@@ -233,6 +233,44 @@ public sealed class WebNextTweakTests(BrowserFixture browser) : IClassFixture<Br
         new { type = "tool_result", agent = "MuxAgent", callId = "b", result = "fine" }, new { type = "prompt" }]);
 
     /// <summary>The message box is drawn on top, not only somewhere on the page behind another panel.</summary>
+    private static object[] Talk(string question, string reply) => [new { type = "user_input", text = question }, new { type = "agent_turn_start", agent = "MuxAgent" },
+        new { type = "stream", agent = "MuxAgent", text = reply }, new { type = "stream_end", agent = "MuxAgent" }, new { type = "agent_turn_end", agent = "MuxAgent" }];
+
+    [BrowserTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task EveryReply_CanBeCopied(bool phone) => Run(async (page, _) =>
+    {
+        // What was copied is read from the page: a browser without a window has no clipboard to ask.
+        await page.EvaluateAsync("() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { window.__copied = t; } } })");
+        var replies = page.Locator("[data-mux=msg-agent]");
+        await Expect(replies).ToHaveCountAsync(3);
+        const string seen = "e => { let o = 1; for (let a = e; a && !a.matches('.item'); a = a.parentElement) o *= +getComputedStyle(a).opacity; return o; }";
+        const string height = "() => document.querySelector('.column').scrollHeight";
+        string[] said = ["First reply.", "Second reply."];
+        for (var i = 0; i < said.Length; i++)
+        {
+            var copy = replies.Nth(i).GetByRole(AriaRole.Button, new() { Name = "Copy reply" });
+            var before = await page.EvaluateAsync<int>(height);
+            if (!phone)
+            {
+                await page.Mouse.MoveAsync(5, 5);
+                await page.WaitForTimeoutAsync(300);
+                Assert.Equal(0, await copy.EvaluateAsync<double>(seen));
+                await copy.FocusAsync();
+                await page.WaitForTimeoutAsync(300);
+                Assert.Equal(1, await copy.EvaluateAsync<double>(seen));
+                await copy.EvaluateAsync("e => e.blur()");
+                await replies.Nth(i).HoverAsync();
+                await page.WaitForTimeoutAsync(300);
+            }
+            Assert.Equal(1, await copy.EvaluateAsync<double>(seen));
+            Assert.Equal(before, await page.EvaluateAsync<int>(height));
+            if (phone) await copy.TapAsync(); else await copy.ClickAsync();
+            await page.WaitForFunctionAsync("t => window.__copied === t", said[i]);
+        }
+    }, events: [.. Talk("one", "First reply."), .. Talk("two", "Second reply."), .. Talk("three", "Third reply.")], width: phone ? 390 : 1440, phone: phone);
+
     private static async Task OnTop(IPage page, bool expected)
     {
         await page.WaitForTimeoutAsync(500);   // panels glide to their place
