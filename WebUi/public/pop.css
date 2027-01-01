@@ -2,7 +2,7 @@
 @layer base {
 .pop { position: fixed; inset: auto; margin: 0; width: max-content; min-width: 220px; max-width: min(420px, calc(100vw - 16px)); max-height: min(70dvh, 560px); overflow: auto; padding: 6px; color: var(--text); background: var(--input); border: 1px solid var(--edge); border-radius: 4px; box-shadow: var(--lift); scrollbar-width: thin; scrollbar-color: var(--border) transparent; opacity: 0; transform: translateY(6px); transition: opacity var(--t2) var(--out), transform var(--t2) var(--out), overlay var(--t2) allow-discrete, display var(--t2) allow-discrete; }
 .pop[data-side="bottom"] { transform: translateY(-6px); }
-.pop:popover-open { opacity: var(--menu-opacity, 1); transform: none; display: flex; flex-direction: column; }
+.pop:popover-open { opacity: 1; transform: none; display: flex; flex-direction: column; }
 @starting-style { .pop:popover-open { opacity: 0; transform: translateY(6px); } .pop[data-side="bottom"]:popover-open { transform: translateY(-6px); } }
 .pop:focus { outline: none; }
 .pop > * { flex: none; }
