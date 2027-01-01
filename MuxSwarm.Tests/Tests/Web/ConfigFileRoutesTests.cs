@@ -111,6 +111,14 @@ public sealed class ConfigFileRoutesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Config_SaysWhetherSignInIsEnforced()
+    {
+        App.Config.Serve.Auth = new ServeAuthConfig { Enabled = true };
+        using var json = JsonDocument.Parse(await _http.GetStringAsync("/api/config"));
+        Assert.Equal("no-token", json.RootElement.GetProperty("serve").GetProperty("auth").GetString());
+    }
+
+    [Fact]
     public async Task ATrigger_IsAddedAndRemoved_BesideTheEditedOnes()
     {
         Assert.Equal(HttpStatusCode.Created, (await Post("/api/daemon/trigger", """{"id":"mine2","type":"cron","schedule":"0 2 * * *","goal":"go"}""")).StatusCode);

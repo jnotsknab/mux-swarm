@@ -464,7 +464,10 @@ internal static partial class TuiConfigCommands
             {
                 if (!TryBool(v, out bool on)) return Bad($"serve.auth.enabled expects a boolean (got '{v}').");
                 Cfg.Serve.Auth.Enabled = on;
-                return Save($"serve.auth.enabled = {on}. Saved (applies on next --serve).");
+                return Save($"serve.auth.enabled = {on}. Saved (applies on next --serve)."
+                    + (on && ServeMode.ResolvedAuthToken(Cfg.Serve.Auth) is null
+                        ? " NOT PROTECTED YET: no token is set, so sign-in stays off. Set one with /set serve.auth.token <long random secret>, "
+                          + "or /set serve.auth.token {MUX_SERVE_TOKEN} and that environment variable, then restart --serve." : ""));
             },
         },
         new Key

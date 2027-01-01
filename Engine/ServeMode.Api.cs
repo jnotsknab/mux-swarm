@@ -460,6 +460,7 @@ public static partial class ServeMode
             editable = cfg.Serve?.Editable == true,
             configExposed = ConfigEditingEnabled,
             authRequired = cfg.Serve?.Auth?.Enabled == true,
+            auth = AuthState,
             accessFromPage = AccessChangeAllowed,
             configFromPage = ConfigAccessAllowed,
         };
