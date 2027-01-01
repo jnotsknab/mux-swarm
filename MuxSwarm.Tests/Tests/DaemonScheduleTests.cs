@@ -61,10 +61,16 @@ public sealed class DaemonScheduleTests : IDisposable
         public TimeSpan Early;
         public int Waits;
         public DateTime Now { get { lock (this) return _now; } }
+        /// <summary>When the clock reaches the first time it is set to the second, once.</summary>
+        public (DateTime At, DateTime To)? Back;
         public async Task Wait(TimeSpan time, CancellationToken ct)
         {
             await Task.Delay(1, ct);
-            lock (this) { _now += Waits++ == 0 ? time - Early : time; }
+            lock (this)
+            {
+                _now += Waits++ == 0 ? time - Early : time;
+                if (Back is { } b && _now >= b.At) (_now, Back) = (b.To, null);
+            }
         }
     }
 
@@ -147,6 +153,39 @@ public sealed class DaemonScheduleTests : IDisposable
             Assert.Null(DaemonStore.TryOwn("b"));
         }
         finally { File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
+    }
+
+    /// <summary>The end of summer time, or a corrected clock: an every-minute schedule was silent until the clock came to the old time again.</summary>
+    [Theory] [InlineData(true)] [InlineData(false)]
+    public async Task AClockSetBack_DoesNotSilenceAFrequentSchedule(bool shared)
+    {
+        Save(true, Cron("a"));
+        var fired = new ConcurrentQueue<DateTime>();
+        var day = new DateTime(2030, 10, 27);
+        Start(Runner(shared, new FastClock(day.AddHours(2).AddMinutes(57.5)) { Back = (day.AddHours(3), day.AddHours(2)) }, fired, 4));
+        await Until(() => fired.Count == 4);
+        Assert.Equal(["02:58", "02:59", "02:01", "02:02"], fired.Select(t => t.ToString("HH:mm")));
+    }
+
+    [Theory] [InlineData(true)] [InlineData(false)]
+    public async Task AClockSetBack_DoesNotRunATimeTwice(bool shared)
+    {
+        Save(true, Cron("a", "15,30 2,4 * * *"));
+        var fired = new ConcurrentQueue<DateTime>();
+        var day = new DateTime(2030, 10, 27);
+        Start(Runner(shared, new FastClock(day.AddHours(2).AddMinutes(13.5)) { Back = (day.AddHours(3), day.AddHours(2)) }, fired, 3));
+        await Until(() => fired.Count == 3, 60);
+        Assert.Equal(["02:15", "02:30", "04:15"], fired.Select(t => t.ToString("HH:mm")));
+    }
+
+    [Fact]
+    public async Task TheStartLine_NamesWhatIsStopped_AndWhy()
+    {
+        Save(true, Cron("typo", "every day"), Cron("never", "0 0 31 2 *"), new DaemonTrigger { Id = "inbox", Type = "watch" }, new DaemonTrigger { Id = "odd", Type = "crn" });
+        DaemonHost.Follow(null);
+        await DaemonHost.BootAsync(asked: false);
+        Assert.Contains("No saved schedule runs here: stopped: typo (its schedule \"every day\" is not valid), never (its schedule \"0 0 31 2 *\" never comes), inbox (it has no path), odd (its type \"crn\" is not known).", _said.ToString().Replace("\\u0022", "\"").Replace("\\\"", "\""));
+        Assert.Equal("stopped: it has no path", App.DaemonRunner!.StateOf(App.Config.Daemon!.Triggers[2]));
     }
 
     [Fact]

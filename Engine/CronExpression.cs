@@ -25,6 +25,9 @@ internal sealed class CronExpression
         _daysOfWeek = daysOfWeek;
     }
 
+    /// <summary>True when it runs in every hour of a day, so an hour that comes twice has its runs twice.</summary>
+    internal bool EveryHour => _hours.Count == 24;
+
     public static CronExpression? Parse(string expression)
     {
         var parts = expression.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);

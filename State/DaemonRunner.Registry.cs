@@ -19,6 +19,7 @@ public sealed partial class DaemonRunner
         public Task Work = Task.CompletedTask;
         public volatile bool Owned, Ended;
         public DateTime? Since;      // when it was still another process's
+        public volatile string? Why; // why it ended
     }
 
     private readonly Lock _gate = new();
@@ -102,6 +103,12 @@ public sealed partial class DaemonRunner
         IDisposable? own = null;
         try
         {
+            if (Fault(trigger) is { } fault)
+            {
+                entry.Why = fault;
+                MuxConsole.WriteWarning($"[Daemon:{trigger.Id}] Does not run: {fault}.");
+                return;
+            }
             if (after is not null) await after;
             // A webhook request reaches one server only, so every server answers; everything else has one owner.
             bool webhook = string.Equals(trigger.Type, "webhook", StringComparison.OrdinalIgnoreCase);
@@ -125,8 +132,27 @@ public sealed partial class DaemonRunner
             });
         }
         catch (OperationCanceledException) { /* stopped */ }
-        catch (Exception ex) { MuxConsole.WriteError($"[Daemon:{trigger.Id}] {ex.Message}"); }
+        catch (Exception ex) { entry.Why = ex.Message; MuxConsole.WriteError($"[Daemon:{trigger.Id}] {ex.Message}"); }
         finally { entry.Ended = true; own?.Dispose(); }
+    }
+
+    /// <summary>What is missing or wrong in a trigger, so that it can never run, or null. Known before the start line is written.</summary>
+    private string? Fault(DaemonTrigger t)
+    {
+        switch ((t.Type ?? "").ToLowerInvariant())
+        {
+            case "cron":
+                if (string.IsNullOrWhiteSpace(t.Schedule)) return "it has no schedule";
+                if (CronExpression.Parse(t.Schedule) is not { } cron) return $"its schedule \"{t.Schedule}\" is not valid";
+                return cron.GetNextOccurrence(Clock()) is null ? $"its schedule \"{t.Schedule}\" never comes" : null;
+            case "watch":
+                if (string.IsNullOrWhiteSpace(t.Path)) return "it has no path";
+                return string.IsNullOrEmpty(Path.GetDirectoryName(t.Path)) || string.IsNullOrEmpty(Path.GetFileName(t.Path)) ? $"its path \"{t.Path}\" is not a folder and a file pattern" : null;
+            case "status": return string.IsNullOrWhiteSpace(t.Check) ? "it has no check" : null;
+            case "bridge": return string.IsNullOrWhiteSpace(t.Command) ? "it has no command" : null;
+            case "webhook": return string.IsNullOrWhiteSpace(t.Id) ? "it has no id" : null;
+            default: return $"its type \"{t.Type}\" is not known";
+        }
     }
 
     private string FreeId(string prefix)
@@ -185,12 +211,12 @@ public sealed partial class DaemonRunner
     internal DaemonTrigger? FindTrigger(string id) => _config.Triggers.Concat(SessionTriggers())
         .FirstOrDefault(t => string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>What a trigger does right now: "on", "muted", <see cref="Elsewhere"/>, "stopped" or why it does not run here.</summary>
+    /// <summary>What a trigger does right now: "on", "muted", <see cref="Elsewhere"/>, "stopped" with the reason, or why it does not run here.</summary>
     internal string StateOf(DaemonTrigger t)
     {
         if (t.Muted) return "muted";
         if (!_entries.TryGetValue(t.Id, out var entry)) return (Shared ? DaemonHost.WhyNot(t) : null) ?? "stopped";
-        return entry.Ended ? "stopped" : entry.Owned ? "on" : Elsewhere;
+        return entry.Ended ? "stopped: " + (entry.Why ?? "it ended, see /logs") : entry.Owned ? "on" : Elsewhere;
     }
 
     /// <summary>Snapshot of all known triggers: saved + of this session, with a flag.</summary>
@@ -217,10 +243,18 @@ public sealed partial class DaemonRunner
     /// <summary>
     /// Wait for the next time of a schedule. It looks at the clock again and again, so a change to or from
     /// summer time, a corrected clock or a computer that slept neither shifts the run nor makes it happen twice.
+    /// False when the clock was set back by more than a minute: the next time has to be worked out again.
     /// </summary>
-    private async Task WaitUntil(DateTime due, CancellationToken ct)
+    private async Task<bool> WaitUntil(DateTime due, CancellationToken ct)
     {
-        for (var rest = due - Clock(); rest > TimeSpan.Zero; rest = due - Clock())
+        for (var now = Clock(); now < due;)
+        {
+            var rest = due - now;
             await Wait(rest < TimeSpan.FromMinutes(1) ? rest : TimeSpan.FromMinutes(1), ct);
+            var seen = now;
+            now = Clock();
+            if (seen - now > TimeSpan.FromMinutes(1)) return false;
+        }
+        return true;
     }
 }

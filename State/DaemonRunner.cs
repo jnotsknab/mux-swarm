@@ -166,20 +166,8 @@ public sealed partial class DaemonRunner : IAsyncDisposable
 
     private async Task RunWatchLoop(DaemonTrigger trigger, CancellationToken ct)
     {
-        if (string.IsNullOrEmpty(trigger.Path))
-        {
-            MuxConsole.WriteWarning($"[Daemon:{trigger.Id}] Watch trigger has no path configured.");
-            return;
-        }
-
-        var directory = Path.GetDirectoryName(trigger.Path);
-        var filter = Path.GetFileName(trigger.Path);
-
-        if (string.IsNullOrEmpty(directory) || string.IsNullOrEmpty(filter))
-        {
-            MuxConsole.WriteWarning($"[Daemon:{trigger.Id}] Invalid watch path: {trigger.Path}");
-            return;
-        }
+        var directory = Path.GetDirectoryName(trigger.Path)!;      // checked before the start, see Fault
+        var filter = Path.GetFileName(trigger.Path)!;
 
         try
         {
@@ -271,18 +259,7 @@ public sealed partial class DaemonRunner : IAsyncDisposable
     private async Task RunCronLoop(Entry entry, CancellationToken ct)
     {
         var trigger = entry.Trigger;
-        if (string.IsNullOrEmpty(trigger.Schedule))
-        {
-            MuxConsole.WriteWarning($"[Daemon:{trigger.Id}] Cron trigger has no schedule.");
-            return;
-        }
-
-        var cron = CronExpression.Parse(trigger.Schedule);
-        if (cron is null)
-        {
-            MuxConsole.WriteWarning($"[Daemon:{trigger.Id}] Invalid cron expression: {trigger.Schedule}");
-            return;
-        }
+        var cron = CronExpression.Parse(trigger.Schedule!)!;       // checked before the start, see Fault
 
         Note(trigger, $"Cron scheduled: {trigger.Schedule}", success: true);
         DateTime? last = null, missed = entry.Since;      // a time that passed between two owners is made up for
@@ -305,7 +282,11 @@ public sealed partial class DaemonRunner : IAsyncDisposable
 
                 Note(trigger, $"Next fire: {next.Value:HH:mm:ss} ({(next.Value - now).TotalMinutes:F1}m)");
 
-                await WaitUntil(next.Value, ct);
+                if (!await WaitUntil(next.Value, ct)) continue;
+                // The clock was set back to before a time that is done. At the end of summer time 02:15 comes twice: a schedule
+                // for that hour has run, one for every hour goes on.
+                bool again = next == last || !cron.EveryHour && next < last && last - next < TimeSpan.FromHours(3);
+                if (again) continue;
                 last = next;
                 if (!MayFire(trigger, ct) || (Shared && entry.Saved && !DaemonStore.Claim(trigger.Id, next.Value))) continue;
 
@@ -342,12 +323,6 @@ public sealed partial class DaemonRunner : IAsyncDisposable
 
     private async Task RunStatusLoop(DaemonTrigger trigger, CancellationToken ct)
     {
-        if (string.IsNullOrEmpty(trigger.Check))
-        {
-            MuxConsole.WriteWarning($"[Daemon:{trigger.Id}] Status trigger has no check configured.");
-            return;
-        }
-
         var interval = trigger.EffectiveInterval > 0 ? trigger.EffectiveInterval : 30;
         Note(trigger, $"Status check: {trigger.Check} (every {interval}s, restart={trigger.Restart})", success: true);
 
@@ -447,12 +422,6 @@ public sealed partial class DaemonRunner : IAsyncDisposable
 
     private async Task RunBridgeLoop(DaemonTrigger trigger, CancellationToken ct)
     {
-        if (string.IsNullOrEmpty(trigger.Command))
-        {
-            MuxConsole.WriteWarning($"[Daemon:{trigger.Id}] Bridge has no command configured.");
-            return;
-        }
-
         var restartDelay = trigger.EffectiveInterval > 0 ? trigger.EffectiveInterval : 5;
 
         // Routine lifecycle lines go to the runtime log (/logs); exits and errors still show (a dead bridge matters).

@@ -584,6 +584,9 @@ Effective interval logic: if `cooldown > 0`, use cooldown; otherwise use `interv
 them owns it; when that one ends, another takes over within about 2 seconds. Threads, jobs, ACP, `--goal` and `--stdio`
 processes never run triggers (`--stdio --daemon` typed together does).
 
+**Clock changes:** times are local. When the clock is set back, as at the end of summer time, a schedule for every hour goes
+on at once, and one for fixed hours does not run the same time twice.
+
 **API:** each item of `GET /api/daemon` has `state` (what it does now), `saved` and `enabled` (false when muted).
 `POST /api/daemon` with `{ "enabled": true|false }` answers `saved`: false means the choice only holds until the next start.
 

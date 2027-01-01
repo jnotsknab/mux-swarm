@@ -135,7 +135,10 @@ internal static class DaemonHost
         if (Named(DaemonRunner.Elsewhere) is { Length: > 0 } other) parts.Add($"in another Mux process: {other}");
         if (Named("muted") is { Length: > 0 } muted) parts.Add($"muted: {muted}");
         if (string.Join(", ", saved.Where(t => WhyNot(t) is not null).Select(t => t.Id)) is { Length: > 0 } not) parts.Add($"not in this terminal (needs --serve): {not}");
-        return $"[Daemon] Running saved schedules: {string.Join("; ", parts)}. /daemon jobs shows them, /daemon off stops them.";
+        if (string.Join(", ", saved.Select(t => (t, State: runner.StateOf(t))).Where(x => x.State.StartsWith("stopped", StringComparison.Ordinal))
+                .Select(x => $"{(string.IsNullOrWhiteSpace(x.t.Id) ? $"a {x.t.Type} without a name" : x.t.Id)} ({(x.State.Length > 9 ? x.State[9..] : x.State)})")) is { Length: > 0 } stopped) parts.Add($"stopped: {stopped}");
+        string head = Named("on").Length > 0 ? "Running saved schedules" : "No saved schedule runs here";
+        return $"[Daemon] {head}: {string.Join("; ", parts)}. /daemon jobs shows them, /daemon off stops them.";
     }
 
     /// <summary>Turn the daemon on for good. Returns why it could not be saved, or null.</summary>

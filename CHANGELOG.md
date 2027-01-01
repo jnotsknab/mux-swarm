@@ -65,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dragging a border, a dock or a floating panel is much smoother and no longer opens the sidebar; a side dock can be as wide as the conversation allows. Esc puts the old size back.
 - Every reply has its copy button, also on touch screens. Suggestion lists and menus are solid again after the previous page saved its settings.
 - A stopped thread says "Stopped", and a failed command has the failed mark. Settings open beside the conversation.
+- A schedule goes on when the clock is set back, as at the end of summer time. The start line names schedules that cannot run, with the reason.
 - Two schedules no longer get the same name, and `/daemon cancel` stops a saved one and offers to remove it.
 - The selected row of a terminal tile is clearly marked, and button names stay readable in narrow tiles.
 
