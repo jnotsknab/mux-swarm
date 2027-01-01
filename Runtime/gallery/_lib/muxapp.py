@@ -1,5 +1,5 @@
-"""Shared by the ready-made apps: JSON-RPC on stdio, the data folder, finding and containing other programs.
-Mux copies this file into an app when it is opened, so every app folder is complete on its own."""
+"""Shared by the extensions that come with Mux: JSON-RPC on stdio, the data folder, finding and containing other programs.
+Mux copies this file into an extension when it is opened, so every folder is complete on its own."""
 import atexit
 import base64
 import contextlib
@@ -161,7 +161,7 @@ def exclusive():
                 except OSError:
                     time.sleep(0.05)
             else:
-                raise RuntimeError("the app's files are busy")
+                raise RuntimeError("its files are busy")
             try:
                 yield
             finally:

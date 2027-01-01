@@ -1,4 +1,4 @@
-// Extensions and mini apps in the page: load, replace while running, contain failures, tell the engine what happened.
+// Extensions in the page: load, replace while running, contain failures, tell the engine what happened.
 import { html, signal, Component, useEffect, useMemo } from 'mux';
 import { api } from '../api.js';
 import { cur, send, toast, refreshCommands } from '../app.js';
@@ -151,7 +151,7 @@ function sync() {
       if (old?.getAttribute('href') === href) continue;
       const l = document.createElement('link');
       l.rel = 'stylesheet'; l.href = href; l.onload = l.onerror = () => old?.remove();
-      guard(l, (why) => toast(`Its style is off until the app changes: ${why}.`, x.name), true);
+      guard(l, (why) => toast(`Its style is off until the extension changes: ${why}.`, x.name), true);
       document.head.append(l); links.set(k, l);
     }
     for (const c of x.components) {
@@ -213,7 +213,7 @@ class Boundary extends Component<any, { error: any }> {
 export function Failure({ name, message, retry }: { name: string; message: string; retry: () => void }) {
   return html`<div class="failure" role="alert"><p><${Icon} name="alert"/> <strong>${name}</strong> stopped with an error. The rest of Mux keeps running.</p>
     <pre>${message}</pre><div class="row wrap"><button class="btn" onClick=${retry}>Reload it</button>
-      <button class="btn" onClick=${() => compose(`The mini app or extension "${name}" fails in the web UI: ${message}\nPlease fix it.`)}>Ask the agent to fix it</button>
+      <button class="btn" onClick=${() => compose(`The extension "${name}" fails in the web UI: ${message}\nPlease fix it.`)}>Ask the agent to fix it</button>
       <button class="btn quiet" onClick=${() => tell(post(`/api/ext/${name}/enable`, { on: false }))}>Turn off</button></div></div>`;
 }
 /** One mounted contribution: its own host, its own error boundary. fallback replaces the failure card where a stock part exists. */
@@ -250,9 +250,9 @@ export function ExtPanel({ id }: { id: string }) {
 }
 
 const later = signal<string[]>([]);
-/** Above the message box: slot components, and one card per new app when a sandbox or gate wants the user's yes. */
+/** Above the message box: slot components, and one card per new extension when a sandbox or gate wants the user's yes. */
 export function Above() {
   const waiting = exts.value.filter((x) => x.state === 'waiting' && !later.value.includes(x.name));
-  return html`<${Slot} name="composer.above"/>${waiting.map((x) => html`<div class="turn-on" key=${x.name}><${Icon} name="puzzle"/><span class="grow"><b>${x.name}</b> ${x.description || 'A new mini app.'} It wants to run in this page.</span>
+  return html`<${Slot} name="composer.above"/>${waiting.map((x) => html`<div class="turn-on" key=${x.name}><${Icon} name="puzzle"/><span class="grow"><b>${x.name}</b> ${x.description || 'A new extension.'} It wants to run in this page.</span>
     <button class="btn quiet" onClick=${() => { later.value = [...later.value, x.name]; }}>Not now</button><button class="btn main" onClick=${() => tell(post(`/api/apps/${x.name}/open`))}>Turn it on</button></div>`)}`;
 }

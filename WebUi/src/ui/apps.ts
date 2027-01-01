@@ -1,4 +1,4 @@
-// The Extensions panel (what is installed, mini apps, start a new one) and the Source panel that edits them while they run.
+// The Extensions panel (open now, installed, included with Mux, new) and the Source panel that edits them while they run.
 import { html, signal, useEffect, useState } from 'mux';
 import { api } from '../api.js';
 import { toast, cur } from '../app.js';
@@ -17,38 +17,41 @@ const stopped = (x: Ext) => x.state === 'on' && x.process && !x.pid;
 const failing = (x: Ext) => x.state === 'error' || stopped(x) || Object.values(x.reports).some((r) => !r.ok) || (x.state === 'on' && x.errors.length > 0);
 export function edit(name: string, path?: string) { editing.value = { name, path }; openPanel('source'); }
 
-// ---- the apps that ship with Mux: only files until one is opened
+// ---- the extensions that ship with Mux: only files until one is opened
 interface Ready { name: string; title: string; description: string; needs?: string; state: string; update: boolean }
 const ready = signal<Ready[]>([]);
 const loadReady = () => api('/api/gallery').then((l) => { if (Array.isArray(l)) ready.value = l; }, () => {});
 /** A newer version ships than this copy, and the copy was changed or is in use: the user decides. */
 const outdated = (name: string) => ready.value.some((a) => a.name === name && a.update);
 async function update(name: string) {
-  if (!await ask({ title: `Update ${name}?`, text: 'It closes and starts again as the version that came with Mux. The present folder moves to apps/.backup, with every change made to it. What you saved in the app stays.', ok: 'Update' })) return;
+  if (!await ask({ title: `Update ${name}?`, text: 'It closes and starts again as the version that came with Mux. The present folder moves to apps/.backup, with every change made to it. What you saved in it stays.', ok: 'Update' })) return;
   const r = await tell(post(`/api/gallery/${name}/update`));
   if (r) toast(r.message);
   void loadReady();
 }
+/** A closed copy of one that ships with Mux stays in that list; whatever else is not open counts as installed. */
+const included = (x: Ext) => x.kind === 'app' && x.state === 'closed' && ready.value.some((a) => a.name === x.name);
+const isOpen = (x: Ext) => x.kind === 'app' && x.state === 'on';
 function Gallery() {
   const [busy, setBusy] = useState(''), states = exts.value.map((x) => x.name + x.state + x.rev).join();
   useEffect(() => { void loadReady(); }, [states]);
   const open = async (a: Ready) => { setBusy(a.name); chosen.value = a.name; await tell(post(`/api/gallery/${a.name}/open`)); setBusy(''); };
-  const list = ready.value.filter((a) => a.state !== 'on');
+  const list = ready.value.filter((a) => a.state !== 'on' && !exts.value.some((x) => x.name === a.name && !included(x)));
   if (!list.length) return null;
-  return html`<h3>Ready-made apps</h3><ul class="gallery">${list.map((a) => html`<li key=${a.name}><b>${a.title}</b><button class="btn" disabled=${!!busy} onClick=${() => open(a)}>${busy === a.name ? 'Opening' : 'Open'}</button><p>${a.description}${a.needs ? ` Needs ${a.needs}.` : ''}${a.update && html` <button class="link" onClick=${() => update(a.name)}>Update available</button>`}</p></li>`)}</ul>`;
+  return html`<h3>Included with Mux</h3><ul class="gallery">${list.map((a) => html`<li key=${a.name}><b>${a.title}</b><button class="btn" disabled=${!!busy} onClick=${() => open(a)}>${busy === a.name ? 'Opening' : 'Open'}</button><p>${a.description}${a.needs ? ` Needs ${a.needs}.` : ''}${exts.value.some((x) => x.name === a.name) && html` <button class="link" onClick=${() => { chosen.value = a.name; }}>Details</button>`}${a.update && html` <button class="link" onClick=${() => update(a.name)}>Update available</button>`}</p></li>`)}</ul>`;
 }
 
-function NewApp() {
+function NewExtension() {
   const [name, setName] = useState(''), [tpl, setTpl] = useState('blank');
   const make = async (e: any) => {
     e.preventDefault();
     const n = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-    if (!n) { toast('Give the app a name.'); return; }
+    if (!n) { toast('Give it a name.'); return; }
     if (await tell(post('/api/apps', { name: n, template: tpl }))) { chosen.value = n; setName(''); }
   };
-  return html`<form class="new-app" onSubmit=${make}><h3>New mini app</h3>
-    <button type="button" class="btn main" onClick=${() => compose('Build a mini app that ')}>Ask the agent to build one</button>
-    <input class="field" aria-label="App name" placeholder="Or a name, to write it yourself" value=${name} onInput=${(e: any) => setName(e.target.value)}/>
+  return html`<form class="new-app" onSubmit=${make}><h3>New extension</h3>
+    <button type="button" class="btn main" onClick=${() => compose('Build an extension that ')}>Ask the agent to build one</button>
+    <input class="field" aria-label="Name of the extension" placeholder="Or a name, to write it yourself" value=${name} onInput=${(e: any) => setName(e.target.value)}/>
     <div class="row"><select class="field" aria-label="Start from" value=${tpl} onChange=${(e: any) => setTpl(e.target.value)}>${extInfo.value.templates.map((t) => html`<option key=${t} value=${t}>${TEMPLATE[t] || t}</option>`)}</select><button class="btn">Create</button></div></form>`;
 }
 
@@ -65,7 +68,7 @@ function Detail({ x }: { x: Ext }) {
     ${Object.entries(x.reports).filter(([, r]) => !r.ok).map(([c, r]) => html`<pre class="bad" key=${c}>${c}: ${r.message}</pre>`)}
     <div class="row wrap">
       ${app && (x.state === 'closed' || x.state === 'waiting') && html`<button class="btn main" onClick=${() => tell(post(`/api/apps/${n}/open`))}>Open</button>`}
-      ${app && on && html`<button class="btn main" onClick=${async () => { if (await tell(post(`/api/apps/${n}/keep`))) toast(`Kept. ${n} is now an extension.`); }}><${Icon} name="bookmark" size=${14}/> Keep</button>`}
+      ${app && on && html`<button class="btn main" onClick=${async () => { if (await tell(post(`/api/apps/${n}/keep`))) toast(`Kept. ${n} is installed now.`); }}><${Icon} name="bookmark" size=${14}/> Keep</button>`}
       ${x.state === 'untrusted' && html`<button class="btn main" onClick=${() => enable(true, true)}>Trust and turn on</button>`}
       ${x.state === 'disabled' && html`<button class="btn main" onClick=${() => enable(true)}>Turn on</button>`}
       ${stopped(x) && html`<button class="btn main" onClick=${() => tell(post(`/api/ext/${n}/reload`))}><${Icon} name="refresh" size=${14}/> Start again</button>`}
@@ -81,18 +84,17 @@ function Detail({ x }: { x: Ext }) {
 }
 
 export function Extensions() {
-  const list = exts.value, x = list.find((e) => e.name === chosen.value) || list[0];
+  const list = exts.value, x = list.find((e) => e.name === chosen.value) || list.find(isOpen) || list.find((e) => !included(e)) || list[0];
   if (extInfo.value.ready && !extInfo.value.enabled) {
     const run = (line: string) => { cur().draft.value = line; void submit(cur()); };
-    return html`<div class="pad scroll"><h2>Extensions</h2><p>Extensions are off. They add panels, tools, commands and looks, and let the agent build small apps for this page.</p>
-      <div class="row"><button class="btn main" onClick=${() => run('/apps on')}>Turn them on</button></div></div>`;
+    return html`<div class="pad scroll"><h2>Extensions</h2><p>Extensions are off. They add panels, tools, commands and looks, and the agent can write new ones for you.</p>
+      <div class="row"><button class="btn main" onClick=${() => run('/extensions on')}>Turn them on</button></div></div>`;
   }
-  const group = (kind: string, title: string, none: string) => {
-    const l = list.filter((e) => e.kind === kind);
+  const group = (title: string, l: Ext[], none: string) => {
     return html`<h3>${title}</h3>${l.length ? html`<ul class="ext-list">${l.map((e) => html`<li key=${e.name}><button aria-current=${e === x} onClick=${(ev: any) => { chosen.value = e.name; const main = ev.currentTarget.closest('.ext').querySelector('.ext-main'); if (main.offsetLeft < 40) requestAnimationFrame(() => main.scrollIntoView({ block: 'start', behavior: 'smooth' })); }}><span class=${'mark ' + (failing(e) ? 'bad' : e.state === 'on' ? 'ok' : e.state === 'waiting' ? 'wait' : '')}></span><b class="marked">${e.name}</b><small>${stopped(e) ? 'Stopped' : outdated(e.name) ? 'Update available' : STATE[e.state] || e.state}</small></button></li>`)}</ul>` : html`<p class="muted">${none}</p>`}`;
   };
-  return html`<div class="ext scroll"><div class="ext-side">${group('extension', 'Extensions', 'None installed.')}${group('app', 'Mini apps', 'None open yet.')}<${Gallery}/><${NewApp}/></div>
-    ${x ? html`<${Detail} key=${x.name} x=${x}/>` : html`<div class="ext-main"><h2>Nothing here yet</h2><p>Ask the agent for the view you are missing. It writes a mini app and opens it as a panel.</p><p class="muted">An extension can also replace these parts: ${partNames().join(', ')}.</p></div>`}</div>`;
+  return html`<div class="ext scroll"><div class="ext-side">${group('Open now', list.filter(isOpen), 'None. Installed ones work without being opened.')}${group('Installed', list.filter((e) => !isOpen(e) && !included(e)), 'None yet.')}<${Gallery}/><${NewExtension}/></div>
+    ${x ? html`<${Detail} key=${x.name} x=${x}/>` : html`<div class="ext-main"><h2>Nothing here yet</h2><p>Ask the agent for the view you are missing. It writes an extension and opens it as a panel.</p><p class="muted">An extension can also replace these parts: ${partNames().join(', ')}.</p></div>`}</div>`;
 }
 
 /** The sources being edited. This lives outside the panel, so closing it or going to another file loses nothing. */

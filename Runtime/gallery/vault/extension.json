@@ -19,7 +19,7 @@
  "tools": [
   {
    "name": "folder",
-   "description": "The app starts with sample notes. When the user means their own notes, call this at once, without a path: it finds their folder and shows it. With path: shows that folder.",
+   "description": "It starts with sample notes. When the user means their own notes, call this at once, without a path: it finds their folder and shows it. With path: shows that folder.",
    "parameters": {
     "type": "object",
     "properties": {
