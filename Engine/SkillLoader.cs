@@ -37,6 +37,9 @@ public static class SkillLoader
     private static List<SkillManifestEntry> _allSkills = new();
     private static bool _loaded = false;
 
+    // Bundled skills that have another name now. The old name still reads the new one: notes and saved sessions use it.
+    private static readonly Dictionary<string, string> Renamed = new(StringComparer.OrdinalIgnoreCase) { ["mini-apps"] = "extensions" };
+
     /// <summary>
     /// Scan all skill directories and build the manifest.
     /// Call once at startup.
@@ -100,6 +103,9 @@ public static class SkillLoader
                 var entry = ParseSkillManifest(skillMdPath, skillDir);
                 if (entry == null) continue;
 
+                // An update copies files and removes none, so the folder a skill had before it was renamed is still there.
+                if (dir == selectedBundledDir && Renamed.TryGetValue(entry.Name, out var now) && File.Exists(Path.Combine(dir, now, "SKILL.md"))) continue;
+
                 // Check environment requirements
                 if (!CheckRequirements(entry)) continue;
 
@@ -140,8 +146,8 @@ public static class SkillLoader
     {
         string? part = null;
         if (skillName.IndexOfAny(['/', '\\']) is > 0 and var cut) (skillName, part) = (skillName[..cut], skillName[(cut + 1)..]);
-        var skill = _allSkills.FirstOrDefault(s =>
-            s.Name.Equals(skillName, StringComparison.OrdinalIgnoreCase));
+        SkillManifestEntry? Named(string name) => _allSkills.FirstOrDefault(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        var skill = Named(skillName) ?? (Renamed.TryGetValue(skillName, out var now) ? Named(now) : null);
 
         if (skill == null)
             return null;

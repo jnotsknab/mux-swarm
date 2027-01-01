@@ -1,7 +1,7 @@
 # Tested recipes
 
 Copy one, change what the wish needs, `app_open`, then dock or place it with `ui_layout`. A timer and a checklist (also for the
-terminal) ship as templates: the user finds them in Extensions, New mini app.
+terminal) ship as templates: the user finds them in Extensions, New extension.
 
 ## Video beside the chat
 It keeps playing while the agent works, when the panel is moved, and in another workspace. Not every video may be embedded: the
@@ -36,7 +36,7 @@ function View({ host }) {
     setNow(address); setText('');
     setRecent((r) => [address, ...r.filter((x) => x !== address)].slice(0, 6));
   };
-  return html`<div class="video-app">
+  return html`<div class="video-box">
     <form class="row" onSubmit=${(e) => { e.preventDefault(); play(text.trim()); }}>
       <input class="field" aria-label="Video address" placeholder="Paste a YouTube link" value=${text} onInput=${(e) => setText(e.target.value)}/>
       <button class="btn main"><${Icon} name="play" size=${14}/> Play</button></form>
@@ -51,8 +51,8 @@ export default { component: View };
 `apps/video/web/view.css`
 ```css
 @layer ext {
-  .video-app { height: 100%; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
-  .video-app iframe, .video-none { flex: 1; min-height: 0; width: 100%; border: 0; border-radius: var(--radius); background: #000; }
+  .video-box { height: 100%; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .video-box iframe, .video-none { flex: 1; min-height: 0; width: 100%; border: 0; border-radius: var(--radius); background: #000; }
   .video-none { display: grid; place-content: center; background: var(--tint); }
 }
 ```
@@ -153,7 +153,7 @@ export default { component: View };
 ```
 
 ## The user's files beside the chat, live
-A small fixed set of notes or a report. For a folder of Markdown notes to browse and edit, open the ready-made app `vault` instead.
+A small fixed set of notes or a report. For a folder of Markdown notes to browse and edit, open `vault`, which comes with Mux, instead.
 ```js
 import { html, Markdown, useEffect, useState } from 'mux';
 
