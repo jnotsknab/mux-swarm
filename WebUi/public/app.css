@@ -97,9 +97,9 @@ header { flex: none; display: flex; align-items: center; gap: 6px; height: 46px;
 .divider { display: flex; align-items: center; gap: 12px; margin: 14px 0 4px; font-size: var(--small); font-style: italic; color: var(--muted); } .divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); } .note { font-size: var(--ui-size); color: var(--muted); white-space: pre-wrap; } .note.warning { color: var(--amber); } .note.error { color: var(--red); } .status { display: flex; align-items: center; gap: 8px; padding: 6px 0; color: var(--muted); } .status .word { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: fade-in 220ms ease-out; } :root[data-motion="less"] .status .word { animation: none; }
 .welcome { padding: 6cqw 0 20px; } .welcome h1 { font-size: clamp(26px, 6cqw, 38px); font-weight: 500; line-height: 1.12; } .welcome > p { margin: 10px 0 20px; color: var(--muted); font-size: var(--prose-size); max-width: 46ch; } .starters { border-top: 1px solid var(--border); } .starters button { display: grid; width: 100%; padding: 11px 2px; border-bottom: 1px solid var(--border); transition: padding var(--t2) var(--out), background var(--t1); } .starters button:hover { background: var(--tint); padding-left: 10px; } .starters b { font-weight: 600; font-size: var(--prose-size); }
 @container (max-width: 480px) { .ask form { flex: 1 1 100%; } .ask form + .btn { margin-left: auto; } } .latest-at { position: relative; height: 0; display: grid; justify-items: center; z-index: 2; } .latest { position: absolute; bottom: 10px; box-shadow: var(--lift); animation: rise var(--t2) var(--out); }
-/* One flat card in three tiers: agent and model, the text, the buttons. No frame; the line at its foot is brighter while it has the keyboard. */
-.composer { --box: color-mix(in srgb, var(--text) 3.5%, var(--card)); position: relative; width: min(calc(100% - 28px), 704px); margin: 0 auto 14px; padding: 12px 16px 11px; border: 0 solid var(--edge); border-radius: min(12px, var(--radius) * 3) min(12px, var(--radius) * 3) 0 0; }
-.composer::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; pointer-events: none; background: linear-gradient(to right, var(--accent), color-mix(in srgb, var(--accent) 45%, var(--blue)) 50%, var(--edge)); opacity: .55; transition: opacity var(--t2); } .composer:focus-within::after { opacity: 1; }
+/* One flat card in three tiers: agent and model, the text, the buttons. A fine even edge, in the accent colour while it has the keyboard; the line at its foot follows the corners. */
+.composer { --box: var(--input); --round: min(12px, var(--radius) * 3); position: relative; width: min(calc(100% - 28px), 704px); margin: 0 auto 14px; padding: 11px 15px 11px; border: 1px solid color-mix(in srgb, var(--text) 36%, transparent); border-radius: var(--round); transition: border-color var(--t2); } .composer:focus-within { border-color: var(--accent); }
+.composer::after { content: ""; position: absolute; inset: -1px; pointer-events: none; border: 0 solid transparent; border-bottom-width: 3px; border-radius: var(--round); background: linear-gradient(to right, var(--accent), var(--blue)) border-box; mask: linear-gradient(#000 0 0) padding-box exclude, linear-gradient(#000 0 0) border-box; }
 .composer textarea { display: block; width: 100%; min-height: calc(3em + 2px); margin: 7px 0 0; padding: 1px 0; border: 0; background: none; resize: none; outline: none; font-size: var(--ui-size); line-height: 1.5; } .composer .row { margin-top: 6px; min-height: 30px; }
 .suggest { position: absolute; left: -1px; right: -1px; bottom: calc(100% + 6px); background: var(--input); border: 1px solid var(--edge); border-radius: 4px; box-shadow: var(--lift); padding: 4px; animation: rise var(--t2) var(--out); z-index: 3; } .suggest button { display: flex; gap: 12px; width: 100%; padding: 5px 9px; border-radius: var(--radius); } .suggest b { font: 500 var(--code)/1.8 var(--mono); white-space: nowrap; } .suggest span { flex: 1; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .suggest [aria-selected="true"], .suggest button:hover { background: var(--tint); }
 
@@ -233,25 +233,25 @@ progress { appearance: none; width: 100%; height: 5px; border: 0; border-radius:
 .dock-sash::after { content: ""; position: absolute; inset: 0 3px; background: var(--accent); opacity: 0; transition: opacity var(--t1); }
 .dock-sash:hover::after, .dock-sash:focus-visible::after, .drag .dock-sash::after { opacity: .75; } .dock-sash:focus-visible { outline: none; }
 
-.dock-in { --side: max(12px, var(--bar, 0px)); --row: min(10px, var(--radius) * 2); } /* --bar: the width of a scroll bar here, so that everything ends on one line */
-.dock-top { display: flex; gap: 6px; padding: 12px var(--side) 10px 12px; align-items: center; }
-.newt > .btn.main { min-height: 36px; background: color-mix(in srgb, var(--text) 8%, transparent); border-color: transparent; color: var(--text); font-weight: 600; } .newt > .btn.main:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 14%, transparent); } .newt > .btn.main:disabled { color: var(--muted); }
-.newt { flex: 1; display: flex; gap: 1px; position: relative; } .newt > .btn:first-child { flex: 1; padding-left: 10px; border-radius: var(--row) 0 0 var(--row); }
+.dock-in { --side: max(5px, var(--bar, 0px)); --row: min(10px, var(--radius) * 2); } /* --bar: the width of a scroll bar here, so that everything ends on one line */
+.dock-top { display: flex; gap: 6px; padding: 10px var(--side) 8px 5px; align-items: center; }
+.newt > .btn.main { min-height: 36px; background: color-mix(in srgb, var(--accent) 20%, var(--bg)); border-color: transparent; color: var(--text); font-weight: 600; } .newt > .btn.main:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 30%, var(--bg)); } .newt > .btn.main:disabled { background: color-mix(in srgb, var(--text) 4%, var(--bg)); color: var(--muted); }
+.newt { flex: 1; display: flex; gap: 1px; position: relative; } .newt > .btn:first-child { flex: 1; padding-left: 8px; border-radius: var(--row) 0 0 var(--row); }
 .newt > .pickagent { padding: 0 9px; border-radius: 0 var(--row) var(--row) 0; } .pickagent .icon { transform: rotate(90deg); }
 .flip { display: block; transform: rotate(180deg); } .dock-top > .ib { margin-right: -6px; }
-.dock-search { display: flex; align-items: center; gap: 8px; margin: 0 var(--side) 8px 12px; padding: 0 9px; border: 1px solid transparent; border-radius: var(--row); background: color-mix(in srgb, var(--text) 4%, transparent); color: var(--muted); }
-.dock-search:focus-within { border-color: var(--accent); background: var(--input); }
+.dock-search { display: flex; align-items: center; gap: 8px; margin: 0 var(--side) 6px 5px; padding: 0 7px; border: 1px solid var(--edge); border-radius: var(--row); background: var(--input); } .dock-search input::placeholder { color: color-mix(in srgb, var(--muted) 40%, var(--text)); opacity: 1; }
+.dock-search:focus-within { border-color: var(--accent); }
 .dock-search input { flex: 1; min-width: 0; height: 30px; border: 0; background: none; outline: none; color: var(--text); }
 .dock-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 /* Threads take what they need up to two thirds; saved sessions always keep the rest, so neither can push the other out. */
 .dock-scroll > section { overflow: hidden auto; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--border) transparent; min-height: 0; }
-.dock-scroll > .threads { flex: 0 1 auto; } .dock-scroll > .prev { flex: 1 1 0; min-height: 138px; padding-bottom: 12px; }
+.dock-scroll > .threads { flex: 0 1 auto; } .dock-scroll > .prev { flex: 1 1 0; min-height: 150px; padding-bottom: 12px; }
 .dock-scroll h2 { position: sticky; top: 0; z-index: 2; background: var(--bg); }
 @media (max-height: 620px) { .dock-scroll { display: block; overflow: hidden auto; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--border) transparent; } .dock-scroll > section { overflow: visible; max-height: none; } }
-.dock-in h2 { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 10px calc(var(--side) + 10px - var(--bar, 0px)) 6px 22px; font-size: var(--small); font-weight: 600; }
+.dock-in h2 { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 10px calc(var(--side) + 5px - var(--bar, 0px)) 6px 13px; font-size: var(--small); font-weight: 600; }
 .dock-in h2 small { margin-left: auto; font-weight: 400; font-variant-numeric: tabular-nums; } .dock-in h2 em { font-weight: 600; font-style: italic; font-size: var(--small); color: var(--amber); }
-.dock-in h3 { display: flex; align-items: center; gap: 5px; margin: 18px 22px 4px; font-size: 12px; font-weight: 400; color: var(--muted); } .dock-in h2 + h3 { margin-top: 4px; }
-.dock-in .empty { margin: 8px 22px; color: var(--muted); font-size: var(--small); }
+.dock-in h3 { display: flex; align-items: center; gap: 5px; margin: 16px 13px 4px; font-size: 12px; font-weight: 400; color: var(--muted); } .dock-in h2 + h3 { margin-top: 4px; }
+.dock-in .empty { margin: 8px 13px; color: var(--muted); font-size: var(--small); }
 .ram { display: flex; align-items: center; gap: 6px; margin: 6px 10px 0; font-size: var(--small); color: var(--amber); } .ram span { flex: 1; } .ram button { width: 28px; height: 24px; display: grid; place-items: center; color: var(--muted); }
 
 /* state signs: the shape carries the meaning, colour only helps */
@@ -260,18 +260,17 @@ progress { appearance: none; width: 100%; height: 5px; border: 0; border-radius:
 .sign.unread { border-color: var(--accent); background: var(--accent); }
 .sign.done { border-color: var(--green); background: var(--green); width: 7px; height: 7px; margin: 0 1.5px; }
 
-/* rows, shared: a thread is a card, a saved session a plain row. The chosen one is filled, in the colour of --mark, and its words keep their place. */
-.thr, .ses { --fill: var(--bg); margin: 0 calc(var(--side) - var(--bar, 0px)) 0 12px; background: var(--fill); border-radius: var(--row); cursor: pointer; text-align: left; transition: background var(--t1); }
-.thr { --fill: color-mix(in srgb, var(--text) 4%, var(--bg)); position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; padding: 6px 10px; } .thr + .thr { margin-top: 3px; }
-:is(.thr, .ses):hover { --fill: color-mix(in srgb, var(--text) 8%, var(--bg)); } :is(.thr, .ses)[aria-current="true"] { --fill: color-mix(in srgb, var(--mark) 21%, var(--bg)); }
+/* rows, shared: a thread is a card, a saved session a plain row. The chosen one is filled with --chosen and has every word and sign in --on-chosen; nothing changes its place. */
+.thr, .ses { --fill: var(--bg); margin: 0 calc(var(--side) - var(--bar, 0px)) 0 5px; background: var(--fill); border-radius: var(--row); cursor: pointer; text-align: left; transition: background var(--t1); }
+.thr { --fill: color-mix(in srgb, var(--text) 4%, var(--bg)); position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; padding: 6px 5px 6px 8px; } .thr + .thr { margin-top: 3px; }
+:is(.thr, .ses):hover { --fill: color-mix(in srgb, var(--text) 8%, var(--bg)); } :is(.thr, .ses)[aria-current="true"] { --fill: var(--chosen); --input: var(--chosen); --text: var(--on-chosen); --accent: var(--on-chosen); --amber: var(--on-chosen); --red: var(--on-chosen); --green: var(--on-chosen); --muted: color-mix(in srgb, var(--on-chosen) 95%, var(--chosen)); --tint: color-mix(in srgb, var(--on-chosen) 16%, transparent); color: var(--text); }
 .thr .face { --cut: var(--fill); }
 @media (forced-colors: active) { :is(.thr, .ses)[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
 .thr:focus-visible, .ses:focus-visible { outline-offset: -2px; }
-:is(.thr, .ses)[aria-current="true"] :is(time, .l3, .snip), .wire.on:is(.is-idle, .is-done) .l2 { color: color-mix(in srgb, var(--muted) 30%, var(--text)); }
-.thr .l1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.thr .l1 { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .thr .name { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
 .thr:is(.is-waiting, .is-failed, .is-unread) .name { font-weight: 600; }
-.thr time { flex: none; margin-left: auto; font-size: var(--small); color: var(--muted); font-variant-numeric: lining-nums tabular-nums; }
+.thr time { flex: none; margin-left: auto; font-size: 12px; color: var(--muted); font-variant-numeric: lining-nums tabular-nums; }
 .thr:hover time, .thr:focus-within time { visibility: hidden; }
 .more { position: absolute; top: 5px; right: 5px; width: 28px; height: 24px; display: grid; place-items: center; border-radius: var(--radius); color: var(--muted); opacity: 0; font-weight: 700; letter-spacing: 1px; }
 .thr:hover > .more, .thr:focus-within > .more { opacity: 1; } .more:hover { background: var(--tint); color: var(--text); }
@@ -280,10 +279,10 @@ progress { appearance: none; width: 100%; height: 5px; border: 0; border-radius:
 .subs li { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--muted); } .subs b { flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: var(--text); white-space: nowrap; } .subs li > span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 /* A: Wire */
-.wire { padding-left: 46px; min-height: 46px; } .wire > .l1 > .face { position: absolute; left: 10px; top: 9px; } .wire .l2 { margin: 0; height: 18px; overflow: hidden; font-size: 13px; line-height: 18px; color: var(--text); white-space: nowrap; } .wire .l2.cmd { font: 400 12px/18px var(--mono); } .answer-here { margin: 3px 0 0; } .ans { min-height: 24px; padding: 0 9px; border: 1px solid var(--amber); border-radius: var(--radius); font-size: var(--small); }
+.wire { padding-left: 41px; min-height: 46px; } .wire > .l1 > .face { position: absolute; left: 7px; top: 9px; } .wire .l2 { margin: 1px 0 0; height: 18px; overflow: hidden; font-size: 13px; line-height: 18px; color: var(--text); white-space: nowrap; } .wire .l2.cmd { font: 400 12px/18px var(--mono); } .answer-here { margin: 3px 0 0; } .ans { min-height: 24px; padding: 0 9px; border: 1px solid var(--amber); border-radius: var(--radius); font-size: var(--small); }
 .wire .l2 .roll { display: block; overflow: hidden; text-overflow: ellipsis; animation: roll 260ms var(--out); } .wire .l2 b { font-weight: 700; }
 .wire:is(.is-idle, .is-done) .l2 { color: var(--muted); }
-.wire .l2 b { --state: var(--text); color: var(--state); } .wire.is-waiting .l2 b { --state: var(--amber); } .wire.is-failed .l2 b { --state: var(--red); } .wire.is-unread .l2 b { --state: var(--accent); } .wire.on .l2 b { color: color-mix(in srgb, var(--state) 50%, var(--text)); }
+.wire.is-waiting .l2 b { --state: var(--amber); } .wire.is-failed .l2 b { --state: var(--red); } .wire.is-unread .l2 b { --state: var(--accent); } .wire .l2 b { color: color-mix(in srgb, var(--state, var(--text)) 30%, var(--text)); } @supports (color: oklch(from red l c h)) { .wire:not(.on) .l2 b { color: oklch(from var(--state, var(--text)) min(l, .46) c h); } :root[data-scheme="dark"] .wire:not(.on) .l2 b { color: oklch(from var(--state, var(--text)) max(l, .76) c h); } }
 .wire .l3 { margin: 1px 0 0; font-size: 12px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } .wire .l3 em { color: var(--amber); font-style: normal; }
 @keyframes roll { from { transform: translateY(100%); opacity: 0; } }
 :root[data-motion="less"] .roll { animation: none !important; }
@@ -317,7 +316,7 @@ button.chan.free { display: flex; align-items: baseline; gap: 8px; color: var(--
 
 /* previous sessions: one line each, so many fit */
 .prev { margin-top: 6px; }
-.ses { position: relative; display: flex; align-items: center; gap: 18px; min-height: 40px; padding: 4px 10px; content-visibility: auto; contain-intrinsic-size: auto 40px; }
+.ses { position: relative; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 5px 4px 8px; content-visibility: auto; contain-intrinsic-size: auto 40px; }
 .ses .name { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ses:has(.snip) { flex-wrap: wrap; row-gap: 0; align-content: center; } .ses .snip { flex-basis: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: 12px; }
 .ses time { margin-left: auto; font-size: 12px; color: var(--muted); font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; }
@@ -326,8 +325,8 @@ button.chan.free { display: flex; align-items: baseline; gap: 8px; color: var(--
 .ses:hover .acts, .ses:focus-within .acts { opacity: 1; pointer-events: auto; } .ses:hover time, .ses:focus-within time { visibility: hidden; }
 .showmore { margin: 8px 8px 0; }
 
-.dock-foot { display: flex; padding: 4px 6px 6px; }
-.dock-foot button { flex: 1; min-width: 0; display: grid; justify-items: center; gap: 1px; padding: 4px 0 2px; border-radius: var(--radius); color: var(--muted); font-size: 12px; } .dock-foot button:hover { background: var(--tint); color: var(--text); }
+.dock-foot { display: flex; padding: 4px 6px 6px; background: color-mix(in srgb, var(--text) 7%, var(--bg)); }
+.dock-foot button { flex: 1; min-width: 0; display: grid; justify-items: center; gap: 1px; padding: 4px 0 2px; border-radius: var(--radius); color: color-mix(in srgb, var(--muted) 50%, var(--text)); font-size: 12px; } .dock-foot button:hover { background: var(--tint); color: var(--text); }
 
 .rail { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0; height: 100%; overflow-y: auto; scrollbar-width: none; }
 .rb { flex: none; position: relative; width: 38px; height: 34px; display: grid; place-items: center; border-radius: var(--radius); color: var(--muted); border: 1px solid transparent; } .rb:hover:not(:disabled) { background: var(--tint); color: var(--text); }
@@ -355,9 +354,9 @@ button.chan.free { display: flex; align-items: baseline; gap: 8px; color: var(--
 .dock.drawer { position: fixed; z-index: 100; top: 0; bottom: 0; left: 0; width: min(330px, 88vw); background: var(--bg); box-shadow: var(--lift); transform: translateX(-103%); visibility: hidden; transition: transform var(--t3) var(--out), visibility var(--t3); }
 .dock.drawer.open { transform: none; visibility: visible; } .drawer .pane-full { opacity: 1; visibility: inherit; } .drawer .pane-full > .dock-in { width: 100%; }
 
-@media (hover: none) { .ses .acts { position: static; opacity: 1; pointer-events: auto; background: none; } .ses .acts button:first-child:not(.pinned) { display: none; } .ses:hover time, .ses:focus-within time { visibility: visible; } .more { opacity: 1; } .thr time { margin-right: 28px; } .thr:hover time, .thr:focus-within time { visibility: visible; } }
+@media (hover: none) { .ses .acts { position: static; opacity: 1; pointer-events: auto; background: none; } .ses .acts button:first-child:not(.pinned) { display: none; } .ses:hover time, .ses:focus-within time { visibility: visible; } .more { opacity: 1; } .thr time { margin-right: 28px; } .ses .acts { margin: 0 -5px 0 -8px; } .thr:hover time, .thr:focus-within time { visibility: visible; } }
 @media (max-width: 760px) {
-  .dock-in .thr, .dock-in .ses { min-height: 44px; } .dock-in .ram button, .dock-in .ans { min-width: 40px; min-height: 36px; } .dock-in .ses .acts button { width: 36px; height: 40px; } .dock-in .dock-top .ib { width: 40px; height: 36px; } .dock-in .more { width: 36px; height: 32px; top: 4px; } .choices button, .rowmenu button { min-height: 40px; } .dock-search input { font-size: 16px; height: 40px; }
+  .dock-in .thr, .dock-in .ses { min-height: 44px; } .dock-in .ram button, .dock-in .ans { min-width: 40px; min-height: 36px; } .dock-in .ses .acts button { width: 36px; height: 40px; } .dock-in .dock-top .ib { width: 40px; height: 36px; } .dock-in .more { width: 36px; height: 32px; top: 4px; right: 0; } .choices button, .rowmenu button { min-height: 40px; } .dock-search input { font-size: 16px; height: 40px; }
   .proto { gap: 2px; margin: 0; padding: 0 2px; } .proto .tag, .proto select { display: none; } .proto .seg button { font-size: 12px; padding: 2px 4px; }
   header .spaces { display: none; } header [aria-label="Layout"], header [title="Open a panel"] { display: none; }
 }
@@ -654,7 +653,7 @@ pre.raw { margin: 0; max-width: 100%; overflow: auto; white-space: pre-wrap; ove
 /* message box */
 .composer .mbar { gap: 4px; }
 .composer .btn { background: none; border-color: transparent; color: var(--text); } .composer .btn:hover:not(:disabled) { background: var(--tint); border-color: transparent; }
-.composer .send { margin-right: -11px; font-weight: 600; } .composer .send:disabled { color: var(--muted); border-color: transparent; }
+.composer .send { min-width: 62px; justify-content: center; margin-right: -11px; font-weight: 700; color: color-mix(in srgb, var(--accent) 55%, var(--text)); } .composer .send:disabled { font-weight: 400; color: var(--muted); border-color: transparent; }
 .files-strip img { width: 26px; height: 26px; object-fit: cover; border-radius: 2px; }
 .composer-body { display: block; }
 .fold-box { position: absolute; top: -11px; right: 14px; display: grid; place-items: center; width: 34px; height: 18px; color: var(--muted); background: var(--card); border: 1px solid var(--edge); border-radius: var(--radius); }
@@ -662,7 +661,7 @@ pre.raw { margin: 0; max-width: 100%; overflow: auto; white-space: pre-wrap; ove
 .composer.small { padding: 0; display: flex; align-items: center; gap: 6px; } .composer.small .composer-body, .composer.small .files-strip, .composer.small .suggest { display: none; }
 .cbar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px; color: var(--muted); } .cbar .icon { transform: rotate(-90deg); } .cbar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer.small .btn.stop { margin-right: 4px; }
-.suggest { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); border: 1px solid var(--edge); border-radius: 4px; box-shadow: var(--lift); padding: 4px; animation: rise var(--t2) var(--out); z-index: 3; max-height: min(42dvh, 340px); overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.suggest { position: absolute; left: -1px; right: -1px; bottom: calc(100% + 6px); border: 1px solid var(--edge); border-radius: 4px; box-shadow: var(--lift); padding: 4px; animation: rise var(--t2) var(--out); z-index: 3; max-height: min(42dvh, 340px); overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 .suggest button { display: flex; gap: 12px; width: 100%; padding: 5px 9px; border-radius: var(--radius); } .suggest b { font: 500 var(--code)/1.8 var(--mono); white-space: nowrap; } .suggest span { flex: 1; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .suggest [aria-selected="true"], .suggest button:hover { background: var(--tint); }
 .pickers { display: flex; align-items: center; gap: 2px; min-width: 0; margin: 0 -7px; } .pickers > .p-model { margin-left: auto; color: var(--text); }
@@ -720,10 +719,10 @@ pre.raw { margin: 0; max-width: 100%; overflow: auto; white-space: pre-wrap; ove
    aria-current, aria-selected, aria-pressed or aria-checked "true". It fills room the words always have, so nothing
    moves or changes width. Never a coloured bar at an edge. Colours: --mark and --on-mark. */
 @layer base {
-:root { --mark: var(--text); --on-mark: var(--bg); --plate: polygon(6px 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 6px 100%, 0 50%); --lozenge: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+:root { --chosen: var(--mark); --on-chosen: var(--on-mark); --mark: var(--text); --on-mark: var(--bg); --plate: polygon(6px 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 6px 100%, 0 50%); --lozenge: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
 .marked { display: inline-block; max-width: 100%; box-sizing: content-box; padding: 1px 9px; margin: -1px -9px; } .marked:not(:first-child) { margin-left: -4px; } .marked.ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: calc(100% - 18px); }
 :is([aria-current="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]) > .marked, :is([aria-current="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]) > * > .marked { background: var(--mark); color: var(--on-mark); clip-path: var(--plate); }
-.dock-in :is(.thr, .ses) .name.marked { margin: 0; padding: 0; background: none; color: inherit; clip-path: none; } .dock-in .ses:not([aria-current="true"]) .name.marked { color: color-mix(in srgb, var(--text) 80%, var(--muted)); }
+.dock-in :is(.thr, .ses) .name.marked { margin: 0; padding: 0; background: none; color: inherit; clip-path: none; }
 .pm-text { padding-left: 4px; } .pm-text .marked { justify-self: start; }
 /* Tabs and buttons that hold only an icon and words are the plate themselves. */
 .seg > button, .pseg > button, .ws-modes > button, .swatches > button, .spaces > button, .chip-t, .tab, .phone-tabs > button { position: relative; isolation: isolate; } :is(.tab, .phone-tabs > button) > .marked { all: unset; } .phone-tabs > button > .marked { max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -738,6 +737,8 @@ pre.raw { margin: 0; max-width: 100%; overflow: auto; white-space: pre-wrap; ove
 .pm-list [aria-current="true"]:not([aria-selected="true"]) .marked { background: none; color: inherit; clip-path: none; }
 /* A tile with one tab has nothing to choose from; a tile without the keyboard shows its choice in grey. */
 .frame:not(.focused) .tab { --mark: color-mix(in srgb, var(--text) 66%, var(--bg)); }
+/* The chosen card or row of the sidebar: the accent colour, as deep as white words need in every theme. */
+@supports (color: oklch(from red l c h)) { :root { --chosen: oklch(from var(--accent) clamp(.34, l, .5) c h); --on-chosen: #fff; } }
 @media (forced-colors: active) { :root { --mark: Highlight; --on-mark: HighlightText; } .marked, .seg > button, .pseg > button, .ws-modes > button, .swatches > button, .spaces > button, .chip-t, .tab, .phone-tabs > button { forced-color-adjust: none; } }
 }
 

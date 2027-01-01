@@ -55,7 +55,8 @@ cached, so an update cannot mix old and new files. Scripts and styles added to t
   style (`.marked` in `public/app.css`): put the class on the element that holds only the words, and `aria-current`,
   `aria-selected`, `aria-pressed` or `aria-checked` `"true"` on the row around it. The focused tile is told by its frame
   and work by the beating lozenge (`.mark.run`), so the three are never confused. The threads and sessions of the sidebar
-  are the exception: the chosen card or row is filled as a whole, mixed from `--mark`, and no other one is that dark.
+  are the exception: the chosen card or row is filled as a whole with `--chosen` (made from `--accent`), its words and signs are
+  `--on-chosen`, and no other one is that strong.
 - **The sidebar has no rules between rows or groups**: space and a small quiet label set groups apart.
 - **No coloured bar at the edge of an item**, not for a selection, a notice or a quote: no thick or coloured
   `border-left`, no `inset 3px 0 0` shadow, no strip drawn with `::before`. A notice gets a full 1px outline. Hairlines

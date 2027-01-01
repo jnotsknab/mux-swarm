@@ -158,7 +158,8 @@ export function ContextGauge({ session, run }: { session: Session; run: (cmd: st
   const last = session.items.value.findLast((i) => (i.kind === 'turnend' && i.tokens) || (i.kind === 'compact' && i.from));
   const cached = Math.min(used, last?.cached || 0), free = Math.max(0, total - used);
   const words = `${amount(used)} of ${amount(total)} tokens.${cached > 0 ? ` Cached ${cached.toLocaleString()}.` : ''} Free ${free.toLocaleString()}.`;
-  return html`<${Popover} class=${'gauge ' + level} label=${`Context ${percent}: ${words}`} title=${words} button=${html`<span class="ring" style=${`--pct:${Math.max(pct, used ? 3 : 0)}`}></span><span>${percent}</span>`}>${(close: any) => html`
+  const name = `Context ${percent}: ${words}`;
+  return html`<${Popover} class=${'gauge ' + level} label=${name} title=${name} button=${html`<span class="ring" style=${`--pct:${Math.max(pct, used ? 3 : 0)}`}></span><span>${percent}</span>`}>${(close: any) => html`
     <div class="pop-head">Context</div>
     <div class="ctx-body"><p class="ctx-big"><b>${amount(used)}</b> of ${amount(total)} tokens</p>
       <div class=${'meter ' + level} role="meter" aria-label="Context" aria-valuemin="0" aria-valuemax=${total} aria-valuenow=${Math.min(used, total)} aria-valuetext=${words}><i class="cached" style=${`width:${cached / total * 100}%`}></i><i style=${`width:${Math.max(0, used - cached) / total * 100}%`}></i></div>
