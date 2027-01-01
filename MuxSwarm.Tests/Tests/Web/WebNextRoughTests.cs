@@ -248,7 +248,7 @@ public class WebNextRoughTests(BrowserFixture browser) : IClassFixture<BrowserFi
             live!.Send(JsonSerializer.Serialize(e));
         await Expect(page.Locator(".turn-end .saved")).ToBeVisibleAsync();
 
-        var small = await page.EvaluateAsync<string[]>("""() => [...document.querySelectorAll('button, a[href], input, select, textarea')].filter((e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && +s.opacity > 0 && !e.closest('[inert]') && (r.width < 24 || r.height < 24); }).map((e) => { const r = e.getBoundingClientRect(); return `${e.className} ${e.getAttribute('aria-label') || e.textContent} ${r.width}x${r.height} at ${r.top}`; })""");
+        var small = await page.EvaluateAsync<string[]>("""() => [...document.querySelectorAll('button, a[href], input, select, textarea')].filter((e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && +s.opacity > 0 && !e.closest('[inert]') && (r.width < 23.5 || r.height < 23.5)   /* the last moment of an entrance measures 23.9997 */; }).map((e) => { const r = e.getBoundingClientRect(); return `${e.className} ${e.getAttribute('aria-label') || e.textContent} ${r.width}x${r.height} at ${r.top}`; })""");
         var sizes = await page.EvaluateAsync<string[]>("""() => [...new Set([...document.querySelectorAll('body *')].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && e.getBoundingClientRect().width > 0 && getComputedStyle(e).visibility !== 'hidden').map((e) => getComputedStyle(e).fontSize))]""");
 
         Assert.Empty(small);
