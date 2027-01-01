@@ -204,6 +204,9 @@ function Rail() {
 }
 
 function Sidebar({ rail }: { rail?: boolean }) {
+  const el = useRef<any>(null);
+  // Scroll bars take room on some systems and none on others; the rows end where the search box does on all of them.
+  useLayoutEffect(() => { if (el.current) el.current.style.setProperty('--bar', Math.max(0, ...[...el.current.querySelectorAll('.dock-scroll, .dock-scroll > section')].map((e: any) => e.offsetWidth - e.clientWidth)) + 'px'); }, [rail]);
   if (rail) return html`<${Rail}/>`;
   const nav = (e: any) => {
     if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || e.altKey || e.target.matches('.rename')) return;
@@ -213,7 +216,7 @@ function Sidebar({ rail }: { rail?: boolean }) {
     const next = list[i + (e.key === 'ArrowDown' ? 1 : -1)];
     if (next) next.focus(); else if (e.key === 'ArrowUp') e.currentTarget.querySelector('.dock-search input').focus();
   };
-  return html`<div class="dock-in" onKeyDown=${nav} data-mux="sidebar">
+  return html`<div class="dock-in" ref=${el} onKeyDown=${nav} data-mux="sidebar">
     <div class="dock-top"><${NewThread}/><button class="ib" aria-label="Collapse the sidebar" title="Ctrl+B" onClick=${() => sidebarHooks.toggle()}><span class="flip"><${Icon} name="chevron"/></span></button></div>
     <label class="dock-search"><${Icon} name="search" size=${14}/><input type="search" aria-label="Search threads and sessions" placeholder="Search" value=${query.value} onInput=${(e: any) => { query.value = e.target.value; }} onKeyDown=${(e: any) => { if (e.key === 'Escape' && query.value) { e.stopPropagation(); query.value = ''; } }}/></label>
     <div class="dock-scroll scroll"><${Threads}/><${Sessions}/></div>

@@ -1,4 +1,4 @@
-// The choices under the message box (session, agent, model, effort) and the context gauge, each a labelled button
+// The choices at the top of the message box (session, agent, model, effort) and the context gauge, each a labelled button
 // with its own menu.
 import { html, signal, useEffect, useState } from 'mux';
 import { Icon } from './icons.js';
@@ -128,7 +128,7 @@ function EffortMenu({ session, close }: any) {
     onPick=${(v: string) => { close(); send('/effort ' + v, session); session.info.value = { ...session.info.peek(), effort: v }; }}/>`;
 }
 
-const chip = (key: string, value: string) => html`<small>${key}</small><span>${value}</span><${Icon} name="chevron" size=${12}/>`;
+const chip = (value: string) => html`<span>${value}</span><${Icon} name="chevron" size=${12}/>`;
 export function Pickers({ session }: { session: Session }) {
   const { s, mode, single, effort, extras } = stateOf(session);
   const modeName = mode ? MODES.find((m) => m[0] === mode)?.[1] || mode : 'No session';
@@ -136,10 +136,10 @@ export function Pickers({ session }: { session: Session }) {
   const [tab, setTab] = useState('model');
   const tabs: [string, string, any][] = [['session', 'Session', SessionMenu], ...(single ? [['agent', 'Agent', AgentMenu] as [string, string, any]] : []), ['model', 'Model', ModelList], ...(effort ? [['effort', 'Effort', EffortMenu] as [string, string, any]] : [])];
   return html`<div class="pickers">
-    <${Popover} class="pick p-session" label="Session mode" title=${[modeName, ...extras].join(' + ')} button=${chip('Mode', (mode ? MODE_SHORT[mode] || modeName : 'None') + (extras.length === 1 ? ' + ' + (SHORT_EXTRA[extras[0]] || extras[0].toLowerCase()) : extras.length ? ` + ${extras.length} extras` : ''))}>${(close: any) => html`<${SessionMenu} session=${session} close=${close}/>`}<//>
-    ${single && html`<${Popover} class="pick p-agent" label="Agent" title="Which agent answers" button=${chip('Agent', s.agent || 'Agent')}>${(close: any) => html`<${AgentMenu} session=${session} close=${close}/>`}<//>`}
-    <${Popover} class="pick p-model" label="Model" title=${s.model || 'Model'} boxClass="wide" button=${chip('Model', model)}>${(close: any) => html`<${ModelList} session=${session} close=${close}/>`}<//>
-    ${effort && html`<${Popover} class="pick p-effort" label="Reasoning effort" title="How long the model thinks before it answers" button=${chip('Effort', effortName(effort))}>${(close: any) => html`<${EffortMenu} session=${session} close=${close}/>`}<//>`}
+    <${Popover} class="pick p-session" label="Session mode" title=${[modeName, ...extras].join(' + ')} button=${chip((mode ? MODE_SHORT[mode] || modeName : 'No session') + (extras.length === 1 ? ' + ' + (SHORT_EXTRA[extras[0]] || extras[0].toLowerCase()) : extras.length ? ` + ${extras.length} extras` : ''))}>${(close: any) => html`<${SessionMenu} session=${session} close=${close}/>`}<//>
+    ${single && html`<${Popover} class="pick p-agent" label="Agent" title="Which agent answers" button=${chip(s.agent || 'Agent')}>${(close: any) => html`<${AgentMenu} session=${session} close=${close}/>`}<//>`}
+    <${Popover} class="pick p-model" label="Model" title=${s.model || 'Model'} boxClass="wide" button=${chip(model)}>${(close: any) => html`<${ModelList} session=${session} close=${close}/>`}<//>
+    ${effort && html`<${Popover} class="pick p-effort" label="Reasoning effort" title="How long the model thinks before it answers" button=${chip(effortName(effort))}>${(close: any) => html`<${EffortMenu} session=${session} close=${close}/>`}<//>`}
     <${Popover} class="pick p-setup" label="Session, agent, model and effort" title="Mode, agent, model and effort" boxClass="wide" button=${html`<span>${model}${effort && html`<em> · ${effortName(effort)}</em>`}</span><${Icon} name="chevron" size=${12}/>`}>${(close: any) => {
       const [id, , C] = tabs.find((t) => t[0] === tab) || tabs[0];
       return html`<div class="pseg" role="tablist">${tabs.map(([k, t]) => html`<button type="button" key=${k} role="tab" aria-selected=${k === id} onClick=${() => setTab(k)}>${t}</button>`)}</div><${C} key=${id} session=${session} close=${close}/>`;
@@ -158,7 +158,8 @@ export function ContextGauge({ session, run }: { session: Session; run: (cmd: st
   const last = session.items.value.findLast((i) => (i.kind === 'turnend' && i.tokens) || (i.kind === 'compact' && i.from));
   const cached = Math.min(used, last?.cached || 0), free = Math.max(0, total - used);
   const words = `${amount(used)} of ${amount(total)} tokens.${cached > 0 ? ` Cached ${cached.toLocaleString()}.` : ''} Free ${free.toLocaleString()}.`;
-  return html`<${Popover} class=${'gauge ' + level} label=${`Context ${percent}: ${words}`} title=${words} button=${html`<span class="ring" style=${`--pct:${Math.max(pct, used ? 3 : 0)}`}></span><small>Context</small><span>${percent}</span>`}>${(close: any) => html`
+  const name = `Context ${percent}: ${words}`;
+  return html`<${Popover} class=${'gauge ' + level} label=${name} title=${name} button=${html`<span class="ring" style=${`--pct:${Math.max(pct, used ? 3 : 0)}`}></span><span>${percent}</span>`}>${(close: any) => html`
     <div class="pop-head">Context</div>
     <div class="ctx-body"><p class="ctx-big"><b>${amount(used)}</b> of ${amount(total)} tokens</p>
       <div class=${'meter ' + level} role="meter" aria-label="Context" aria-valuemin="0" aria-valuemax=${total} aria-valuenow=${Math.min(used, total)} aria-valuetext=${words}><i class="cached" style=${`width:${cached / total * 100}%`}></i><i style=${`width:${Math.max(0, used - cached) / total * 100}%`}></i></div>

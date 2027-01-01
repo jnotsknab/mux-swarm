@@ -235,6 +235,7 @@ function StockComposer({ session }: { session: Session }) {
     <div class="composer-body" inert=${small}>
     <${LiveLine}/>
     <button type="button" class="fold-box" title="Fold the message box away (Ctrl+Shift+Space)" aria-label="Fold the message box away" onClick=${() => setCollapsed(true)}><${Icon} name="down" size=${14}/></button>
+    <${Pickers} session=${session}/>
     <textarea ref=${el} data-autofocus data-mux="composer-input" rows="1" aria-label="Message" placeholder=${(working ? 'Steer while it works. Esc stops.' : 'Ask anything. / commands, @ files') + (ctrl ? ' Ctrl+Enter sends.' : '')} value=${v}
       onFocus=${() => { if (collapsed.peek()) setCollapsed(false); }}
       onBlur=${() => { if (list.length) setDismissed(v); }}
@@ -243,11 +244,11 @@ function StockComposer({ session }: { session: Session }) {
     <div class="row mbar" data-mux="composer-actions">
       <input ref=${pick} type="file" multiple hidden onChange=${(e: any) => { void upload(session, e.target.files); e.target.value = ''; }}/>
       ${opt('showUpload', true) && html`<button type="button" class="ib" title="Attach files" aria-label="Attach files" onClick=${() => pick.current.click()}><${Icon} name="paperclip"/></button>`}
-      <${Pickers} session=${session}/><span class="grow"></span>
+      <span class="grow"></span>
       <${ContextGauge} session=${session} run=${(c: string) => void run(session, c)}/><${Actions} session=${session}/>
       <${VoiceButtons} session=${session} send=${() => submit(session)}/>
       ${working && html`<button type="button" class="btn stop" title="Stop (Esc)" onClick=${() => session.stop()}><${Icon} name="stop" size=${14}/> <span>Stop</span></button>`}
-      ${(!working || !empty) && html`<button type="button" class="btn main send" aria-label=${working ? 'Steer' : 'Send'} disabled=${empty || offline} title=${offline ? 'Not connected' : ctrl ? 'Ctrl+Enter' : 'Enter'} onClick=${() => void submit(session)}><${Icon} name="send" size=${14}/> <span>${working ? 'Steer' : 'Send'}</span></button>`}</div></div></div>`;
+      ${(!working || !empty) && html`<button type="button" class="btn main send" aria-label=${working ? 'Steer' : 'Send'} disabled=${empty || offline} title=${offline ? 'Not connected' : ctrl ? 'Ctrl+Enter' : 'Enter'} onClick=${() => void submit(session)}><span>${working ? 'Steer' : 'Send'}</span></button>`}</div></div></div>`;
 }
 export const Composer = register('composer', StockComposer);
 
