@@ -165,6 +165,83 @@ internal sealed class ExtensionPanelView
         "warning" => TuiComponents.Warn, "error" => TuiComponents.Err, "info" => Theme.Active.Info, _ => TuiComponents.Text,
     };
 
+    /// <summary>The chosen row of a list that has the keys: inverse over its whole width, so it is clear in every theme and without colour.</summary>
+    internal static string SelectedRow(string plain, int width)
+    {
+        string text = TuiMarkup.TruncatePlain("\u203a " + plain, width);
+        return $"[{TuiComponents.Text} bold invert]{Esc(text)}{new string(' ', Math.Max(0, width - TuiMarkup.Width(text)))}[/]";
+    }
+
+    private static string ButtonName(ExtensionPanels.Node n) => KeyOf(n) + n.Text;
+    private static string KeyOf(ExtensionPanels.Node n) => n.Hotkey is { } h ? $"{h}: " : "";
+    private static string ButtonMarkup(string shown, bool focused) => $"[{(focused ? TuiComponents.Accent + " bold invert" : TuiComponents.Accent)}]{Esc(shown)}[/]";
+
+    // "[ h: Create card ]"; with less room "[h: Create card]", "[h: Create...]" and at last "[h]".
+    private static string ButtonLabel(ExtensionPanels.Node n, int w)
+    {
+        string name = ButtonName(n);
+        if (TuiMarkup.Width(name) + 4 <= w) return $"[ {name} ]";
+        int room = w - 2 - KeyOf(n).Length;
+        if (room >= Math.Min(4, TuiMarkup.Width(n.Text))) return $"[{KeyOf(n)}{TuiMarkup.TruncatePlain(n.Text, room)}]";
+        return n.Hotkey is { } h ? $"[{h}]" : TuiMarkup.TruncatePlain(n.Text, w);
+    }
+
+    // A row of buttons that do not all fit in equal columns: as wide as their names, then shortened evenly, then fewer
+    // of them with the keys of the rest ("+k j d"). The one with the focus always stays.
+    private string ButtonRow(ExtensionPanels.Node n, int w, List<(int Row, int Col, int Width, int Index, int ItemRow)> hits, int col, int row)
+    {
+        var buttons = n.Kids;
+        var full = buttons.Select(b => TuiMarkup.Width(ButtonName(b))).ToArray();
+        bool roomy = full.Sum(f => f + 4) + n.Gap * (buttons.Count - 1) <= w;
+        int gap = roomy ? n.Gap : Math.Min(n.Gap, 1);
+        var size = roomy ? full : buttons.Select((b, i) => Math.Min(full[i], KeyOf(b).Length + 7)).ToArray();
+        var shown = Enumerable.Range(0, buttons.Count).ToList();
+        List<(string Key, int Index)> Rest()
+        {
+            var hidden = Enumerable.Range(0, buttons.Count).Except(shown).ToList();
+            var keys = hidden.Where(i => buttons[i].Hotkey is not null).Select(i => (buttons[i].Hotkey.ToString()!, i)).ToList();
+            if (hidden.FirstOrDefault(i => buttons[i].Hotkey is null, -1) is >= 0 and var first) keys.Add(("Tab", first));
+            return keys;
+        }
+        int Need() => shown.Sum(i => size[i] + 2) + gap * Math.Max(0, shown.Count - 1)
+            + (Rest() is { Count: > 0 } rest ? (shown.Count > 0 ? gap : 0) + rest.Sum(k => k.Key.Length + 1) : 0);
+        if (!roomy)
+        {
+            while (shown.Count > 0 && Need() > w)
+            {
+                int drop = shown.FindLastIndex(i => !(ShowFocus && _focusables.IndexOf(buttons[i]) == _focus));
+                if (drop < 0) break;      // only the focused one is left: keep it, and as many keys as fit
+                shown.RemoveAt(drop);
+            }
+            for (int free = w - Need(); free > 0 && shown.Where(i => size[i] < full[i]).ToList() is { Count: > 0 } cut; free--)
+                size[cut.MinBy(i => size[i])]++;
+        }
+        var sb = new System.Text.StringBuilder();
+        int x = 0;
+        void Put(string markup, int width, int index)
+        {
+            if (index >= 0) hits.Add((row, col + x, width, _focusables.IndexOf(buttons[index]), -1));
+            sb.Append(markup);
+            x += width;
+        }
+        foreach (int i in shown)
+        {
+            if (x > 0) Put(new string(' ', gap), gap, -1);
+            string text = ButtonLabel(buttons[i], size[i] + (roomy ? 4 : 2));
+            Put(ButtonMarkup(text, ShowFocus && _focusables.IndexOf(buttons[i]) == _focus), TuiMarkup.Width(text), i);
+        }
+        bool start = true;
+        foreach (var (key, index) in Rest())
+        {
+            if (x + (start && x > 0 ? gap : 0) + 1 + key.Length > w) break;
+            if (start && x > 0) Put(new string(' ', gap), gap, -1);
+            Put(start ? $"[{TuiComponents.Muted}]+[/]" : " ", 1, -1);
+            Put($"[{TuiComponents.Accent}]{Esc(key)}[/]", key.Length, index);
+            start = false;
+        }
+        return sb.ToString();
+    }
+
     // Rendered rows of a node at width w, plus (row offset, focusable index, height, list row base) hit records.
     private List<string> Layout(ExtensionPanels.Node n, int w, List<(int Row, int Col, int Width, int Index, int ItemRow)> hits, int col)
     {
@@ -198,10 +275,9 @@ internal sealed class ExtensionPanelView
             }
             case "button":
             {
-                string hk = n.Hotkey is { } h ? $"{h}: " : "";
-                string label = TuiMarkup.TruncatePlain(hk + n.Text, Math.Max(1, w - 4));
-                rows.Add(focused ? $"[black on {TuiComponents.Accent}] {Esc(label)} [/]" : $"[{TuiComponents.Accent}][[ {Esc(label)} ]][/]");
-                hits.Add((0, col, TuiMarkup.Width(label) + 4, fi, -1));
+                string shown = ButtonLabel(n, w);
+                rows.Add(ButtonMarkup(shown, focused));
+                hits.Add((0, col, TuiMarkup.Width(shown), fi, -1));
                 break;
             }
             case "input":
@@ -223,10 +299,11 @@ internal sealed class ExtensionPanelView
                 {
                     var it = n.ItemList[i];
                     bool cur = i == sel;
-                    string marker = cur && focused ? TuiComponents.PanelMarker($"[{TuiComponents.Accent}]\u203a[/]") : cur ? $"[{TuiComponents.Muted}]\u203a[/]" : " ";
+                    hits.Add((rows.Count, col, w, fi, i));
+                    if (cur && focused) { rows.Add(SelectedRow(it.Detail is { Length: > 0 } more ? $"{it.Label}  {more}" : it.Label, w)); continue; }
+                    string marker = cur ? $"[{TuiComponents.Muted}]\u203a[/]" : " ";
                     string label = cur ? $"[{TuiComponents.Text} bold]{Esc(it.Label)}[/]" : $"[{TuiComponents.Text}]{Esc(it.Label)}[/]";
                     string detail = it.Detail is { Length: > 0 } d ? $"  [{TuiComponents.Muted}]{Esc(d)}[/]" : "";
-                    hits.Add((rows.Count, col, w, fi, i));
                     rows.Add(TuiMarkup.TruncateMarkup($"{marker} {label}{detail}", w, "\u2026"));
                 }
                 break;
@@ -284,25 +361,30 @@ internal sealed class ExtensionPanelView
                 int inner = border ? Math.Max(1, w - 4) : w;
                 int innerCol = border ? col + 2 : col;
                 var body = new List<string>();
-                if (n.Dir == "row" && n.Kids.Count > 0)
+                int gaps = n.Gap * (n.Kids.Count - 1), share = Math.Max(1, (inner - gaps) / Math.Max(1, n.Kids.Count));
+                bool cramped = n.Dir == "row" && n.Kids.Any(k => k.Type == "button" && TuiMarkup.Width(ButtonName(k)) + 4 > share);
+                if (cramped && n.Kids.All(k => k.Type == "button")) body.Add(ButtonRow(n, inner, hits, innerCol, border ? 1 : 0));
+                else if (n.Dir == "row" && n.Kids.Count > 0)
                 {
-                    int gaps = n.Gap * (n.Kids.Count - 1);
-                    int each = Math.Max(1, (inner - gaps) / n.Kids.Count);
-                    var cols = new List<List<string>>();
+                    // Equal columns; a button that would be cut takes what it needs from its neighbours.
+                    int Wanted(ExtensionPanels.Node k) => k.Type == "button" ? Math.Min(inner / 2, TuiMarkup.Width(ButtonName(k)) + 4) : 0;
+                    int others = Math.Max(1, n.Kids.Count(k => k.Type != "button")), left = (inner - gaps - n.Kids.Sum(Wanted)) / others;
+                    var cols = new List<(List<string> Rows, int Width)>();
                     int x = innerCol;
                     foreach (var kid in n.Kids)
                     {
+                        int each = !cramped || left < 8 ? share : kid.Type == "button" ? Wanted(kid) : left;
                         var kidHits = new List<(int, int, int, int, int)>();
-                        cols.Add(Layout(kid, each, kidHits, x));
+                        cols.Add((Layout(kid, each, kidHits, x), each));
                         hits.AddRange(kidHits.Select(h => (h.Item1 + (border ? 1 : 0), h.Item2, h.Item3, h.Item4, h.Item5)));
                         x += each + n.Gap;
                     }
-                    int height = cols.Max(c => c.Count);
+                    int height = cols.Max(c => c.Rows.Count);
                     for (int r = 0; r < height; r++)
                         body.Add(string.Join(new string(' ', n.Gap), cols.Select(c =>
                         {
-                            string cell = r < c.Count ? TuiMarkup.TruncateMarkup(c[r], each, "") : "";
-                            return cell + new string(' ', Math.Max(0, each - TuiMarkup.MarkupWidth(cell)));
+                            string cell = r < c.Rows.Count ? TuiMarkup.TruncateMarkup(c.Rows[r], c.Width, "") : "";
+                            return cell + new string(' ', Math.Max(0, c.Width - TuiMarkup.MarkupWidth(cell)));
                         })));
                 }
                 else
