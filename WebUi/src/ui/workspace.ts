@@ -1,6 +1,6 @@
 // Draws the layout engine: every panel is a sibling that only changes position, so moving one never reloads it.
 // Tiles and floats belong to a workspace; docks (left, right, bottom) stay when the workspace changes.
-import { html, signal, useLayoutEffect, useRef, useState } from 'mux';
+import { computed, effect, html, signal, useLayoutEffect, useMemo, useRef, useState } from 'mux';
 import { Icon } from './icons.js';
 import { register, Part, Safe } from './parts.js';
 import { panels, type Panel } from './panels.js';
@@ -9,12 +9,13 @@ import { ThreadFace } from './faces.js';
 import { DeclView } from './decl.js';
 import { ExtPanel, exts, layoutHook } from './ext.js';
 import { api } from '../api.js';
-import { empty, ops, read, readSpace, rects, go, leaves, panelsOf, floatOf, dockOf, clone, SIDES, DOCK_MIN, type Layout, type Side } from '../core/layout.js';
+import { empty, ops, read, readSpace, rects, go, leaves, panelsOf, floatOf, dockOf, clone, SIDES, type Layout, type Side } from '../core/layout.js';
 import { cur, current, stored } from '../app.js';
 
 const GAP = 8, HEAD = 34, RAIL = 52;
 export const box = signal({ w: 0, h: 0 });
-export const isPhone = () => box.value.w > 0 && box.value.w < 760;
+const phone = computed(() => box.value.w > 0 && box.value.w < 760);
+export const isPhone = () => phone.value;
 export const drawer = signal<Side | null>(null);
 const closing = signal(new Set<string>()), drag = signal<any>(null);
 
@@ -27,28 +28,73 @@ export function startLayout(): Layout {
 }
 const saved = stored<any>('layout', null);
 function restore(): Layout {
-  try { return read(saved.peek()) || startLayout(); } catch { return startLayout(); }
+  try {
+    const s = read(saved.peek()) || startLayout();
+    // Settings used to open over the whole workspace, with nothing on screen that led back to the conversation.
+    for (const w of s.ws) if (w.max === 'settings') w.max = null;
+    return s;
+  } catch { return startLayout(); }
 }
 export const lay = signal<Layout>(location.search.includes('safe=1') ? startLayout() : restore());
-lay.subscribe((s) => { saved.value = s; });
+/** Kept when it stands: a drag changes the layout with every frame and is written once, at its end. */
+effect(() => { if (!drag.value) saved.value = lay.value; });
 
 export const ws = () => lay.value.ws[lay.value.cur];
+/** For what does not depend on sizes: these stay the same while a border moves, so nothing that uses them is drawn again. */
+export const maxed = computed(() => ws().max);
+const used = computed(() => lay.value.ws.map((w) => (panelsOf(w).length ? 1 : 0)).join('')), here = computed(() => lay.value.cur);
+export const spaces = () => [...used.value].map((u, i) => ({ used: u === '1', current: i === here.value }));
+
+/** A dock at the side is at least this wide, and until somebody sizes it at most DOCK_START. */
+const DOCK_W = 220, DOCK_START = 520, READABLE = 360;
+/** What a drag leaves to the tiles: the conversation stays readable, or they have half of the window. */
+function tilesKeep(s: Layout) {
+  const w = s.ws[s.cur], chat = w.max ? null : rects(w.root, { x: 0, y: 0, w: 1, h: 1 }).frames.find((f) => f.leaf.tabs.includes('chat'));
+  return Math.min(READABLE / (chat?.w || 1), Math.max(READABLE, box.value.w / 2)) + 2 * GAP;
+}
+const isRail = (s: Layout, side: Side) => side === 'left' && collapsed.value && s.docks.left.tabs.join() === 'sessions';
+/** How wide the docks at the sides are drawn. When the window has no room for both, the right one gives way first. */
+function sideWidths(s: Layout): { left: number; right: number } {
+  const total = box.value.w, out = { left: 0, right: 0 };
+  for (const side of ['left', 'right'] as const) {
+    const d = s.docks[side], untouched = d.size === (side === 'left' ? 0.22 : 0.28);
+    if (d.open && d.tabs.length) out[side] = isRail(s, side) ? RAIL : Math.max(DOCK_W, Math.min(untouched ? DOCK_START : total, total * d.size));
+  }
+  let over = out.left + out.right + READABLE + 2 * GAP - total;
+  for (const side of ['right', 'left'] as const) if (over > 0 && out[side] > DOCK_W) { const cut = Math.min(over, out[side] - DOCK_W); out[side] -= cut; over -= cut; }
+  return { left: Math.round(out.left), right: Math.round(out.right) };
+}
+/** The layout with the sizes that are drawn, so that the next step starts where the border is. */
+function asDrawn(s: Layout): Layout {
+  if (isPhone()) return s;
+  const w = sideWidths(s);
+  for (const side of ['left', 'right'] as const) if (w[side] && !isRail(s, side) && Math.abs(w[side] - s.docks[side].size * box.value.w) > 1) s = ops.dockSize(s, side, w[side] / box.value.w);
+  return s;
+}
+/** A dock at this many pixels, as far as there is room. */
+function dockTo(s: Layout, side: Side, px: number): Layout {
+  if (side === 'bottom') return ops.dockSize(s, side, px / box.value.h);
+  const w = sideWidths(s), room = Math.max(box.value.w - tilesKeep(s) - w[side === 'left' ? 'right' : 'left'], isRail(s, side) ? 0 : w[side]);
+  return ops.dockSize(s, side, Math.max(DOCK_W, Math.min(room, px)) / box.value.w);
+}
+const drawnSize = (s: Layout, side: Side) => (side === 'bottom' ? Math.round(box.value.h * s.docks.bottom.size) : sideWidths(s)[side]);
 
 /** The area left for tiles, and where each open dock sits. */
 function areas(s: Layout) {
   const all = { x: 0, y: 0, ...box.value }, docks: Partial<Record<Side, any>> = {};
   const area = { ...all };
   if (isPhone()) return { area, docks };
+  const widths = sideWidths(s);
   for (const side of SIDES) {
     const d = s.docks[side];
     if (!d.open || !d.tabs.length) continue;
-    const rail = side === 'left' && collapsed.value && d.tabs.length === 1 && d.tabs[0] === 'sessions';
+    const rail = isRail(s, side);
     if (side === 'bottom') {
       const h = Math.round(all.h * d.size);
       docks[side] = { x: area.x + GAP, y: all.h - h, w: area.w - 2 * GAP, h: h - 2 };
       area.h -= h;
     } else {
-      const w = rail ? RAIL : Math.round(Math.max(220, Math.min(520, all.w * d.size)));
+      const w = widths[side];
       docks[side] = { x: side === 'left' ? area.x : area.x + area.w - w, y: 0, w, h: all.h, rail };
       if (side === 'left') area.x += w;
       area.w -= w;
@@ -88,8 +134,6 @@ export function openPanel(id: string) {
   const side = dockOf(lay.value, id);
   if (side) { if (id === 'sessions') collapsed.value = false; if (isPhone()) drawer.value = side; }
   else drawer.value = null;
-  // Today's page needs room: it opens filling the workspace.
-  if (id === 'settings' && ws().max !== id && !side) act('max', id);
   grab(id);
 }
 export function closePanel(id: string) {
@@ -106,8 +150,9 @@ export function toggleSidebar() {
   else act('toggleDock', side, false);
 }
 sidebarHooks.toggle = toggleSidebar;
-sidebarHooks.close = () => { drawer.value = null; if (ws().focus !== 'chat' && panelsOf(ws()).includes('chat')) act('focus', 'chat'); };
-export function verb(kind: string, dir: string) { lay.value = go(lay.value, frames(), kind, dir); grab(ws().focus!); }
+/** A thread or saved session was picked: the conversation comes to the front, wherever it is. */
+sidebarHooks.close = () => { lay.value = roomFor(lay.value, 'chat'); drawer.value = isPhone() ? dockOf(lay.value, 'chat') : null; };
+export function verb(kind: string, dir: string) { const s = lay.value, dock = kind === 'resize' && ws().focus && dockOf(s, ws().focus!); lay.value = dock ? asDrawn(go(asDrawn(s), frames(), kind, dir)) : go(s, frames(), kind, dir); grab(ws().focus!); }
 function grab(id: string) {
   requestAnimationFrame(() => {
     const p: any = document.querySelector(`.pane[data-panel="${CSS.escape(id || '')}"]`);
@@ -142,6 +187,8 @@ function Body({ id, rail }: { id: string; rail?: boolean }) {
   if (C) return html`<${C}/>`;
   return html`<div class="blank"><p>This panel no longer exists.</p><div class="row"><button class="btn" onClick=${() => closePanel(id)}>Close it</button></div></div>`;
 }
+/** The same element as long as the panel is the same: a new size or place never draws what is inside again. */
+const Content = ({ id, rail }: { id: string; rail?: boolean }) => useMemo(() => html`<${Safe} raw=${() => titleOf(id).title + ': this panel could not be drawn. Reload the page to try again.'}><${Body} id=${id} rail=${rail}/><//>`, [id, rail]);
 
 // ---- layout operations from extensions, their processes and the agent. A panel may stand for the tile it is in.
 const leafId = (s: Layout, v: any): string | null => { const ls = leaves(s.ws[s.cur].root); return (ls.find((l) => l.id === v) || ls.find((l) => l.tabs.includes(v)))?.id || null; };
@@ -185,7 +232,7 @@ layoutHook.apply = (list) => {
   lay.value = s;
 };
 let saving: any;
-lay.subscribe(() => {
+saved.subscribe(() => {
   clearTimeout(saving);
   saving = setTimeout(() => { const body = { layout: lay.peek(), panels: catalog().map((c) => ({ id: c.id, title: c.title })) }; for (const t of new Set(['', cur().id])) api('/api/layout/state', { json: body }, t).catch(() => {}); }, 600);
 });
@@ -214,44 +261,68 @@ function dropAt(x: number, y: number, panel: string): any {
   return { id: f.leaf.id, side, r };
 }
 
+/** At most one call per frame, with the newest event. `now` runs what still waits. */
+function perFrame(fn: (e: any) => void) {
+  let id = 0, last: any;
+  const now = () => { if (!id) return; cancelAnimationFrame(id); id = 0; fn(last); };
+  return { on: (e: any) => { last = e; id ||= requestAnimationFrame(now); }, now, drop: () => { cancelAnimationFrame(id); id = 0; } };
+}
+/** One drag, from the press to its end: let go (also outside the window), lost to the system, or given up with Esc.
+ *  The window listens, because an element that is taken off the page during the drag hears nothing of its end. */
+function follow(e: any, move: (m: any) => void, done: (how: 'up' | 'lost' | 'esc') => void) {
+  const step = perFrame(move), ends = ['pointerup', 'pointercancel', 'lostpointercapture'], mine = (m: any) => m.pointerId === e.pointerId;
+  const on = (m: any) => { if (mine(m)) step.on(m); };
+  const end = (how: 'up' | 'lost' | 'esc') => {
+    removeEventListener('pointermove', on, true); removeEventListener('keydown', esc, true);
+    for (const t of ends) removeEventListener(t, stop, true);
+    if (how === 'esc') step.drop(); else step.now();
+    done(how);
+  };
+  const stop = (u: any) => { if (!mine(u)) return; if (u.type === 'pointerup') step.on(u); end(u.type === 'pointerup' ? 'up' : 'lost'); };
+  const esc = (k: any) => { if (k.key === 'Escape') { k.preventDefault(); k.stopPropagation(); end('esc'); } };
+  e.currentTarget.setPointerCapture(e.pointerId);
+  addEventListener('pointermove', on, true); addEventListener('keydown', esc, true);
+  for (const t of ends) addEventListener(t, stop, true);
+}
 function startDrag(e: any, panel: string) {
   if (e.button !== 0 || isPhone()) return;
   const host = document.querySelector('.ws')!.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, fl = floatOf(ws(), panel);
   const f0 = fl && { ...fl };
   let moved = false;
-  const el = e.currentTarget;
-  el.setPointerCapture(e.pointerId);
-  const move = (m: any) => {
+  follow(e, (m) => {
     if (!moved && Math.hypot(m.clientX - sx, m.clientY - sy) < 6) return;
     moved = true;
     const x = m.clientX - host.left, y = m.clientY - host.top;
     if (f0) { const a = areas(lay.value).area; drag.value = { still: true }; act('floatBox', panel, { ...f0, x: f0.x + (m.clientX - sx) / a.w, y: f0.y + (m.clientY - sy) / a.h }); }
     else drag.value = { panel, x, y, drop: dropAt(x, y, panel) };
-  };
-  const end = (ok: boolean) => {
-    el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', cancel); removeEventListener('keydown', esc, true);
-    const d = drag.value;
+  }, (how) => {
+    const d = drag.value, ok = how === 'up';
+    if (how === 'esc' && moved && f0) act('floatBox', panel, f0);
     drag.value = null;
     if (ok && d && d.drop) { if (d.drop.dock) act('dock', panel, d.drop.dock); else act('move', panel, d.drop.id, d.drop.side); }
     else if (ok && !moved) { if (dockOf(lay.value, panel)) act('open', panel); else act('focus', panel); grab(panel); }
-  };
-  const up = () => end(true), cancel = () => end(false), esc = (k: any) => { if (k.key === 'Escape') { k.stopPropagation(); end(false); } };
-  el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', cancel); addEventListener('keydown', esc, true);
+  });
 }
-function pull(e: any, apply: (dx: number, dy: number) => void) {     // separators and the float corner
+/** Separators and the float corner. `apply` may say how far along its axis it really got: what the pointer moved past
+ *  a limit does not count, so the border answers at once when the drag turns back. Esc puts everything back. */
+function pull(e: any, apply: (dx: number, dy: number) => number | void, row = true) {
   e.preventDefault();
-  const el = e.currentTarget, sx = e.clientX, sy = e.clientY;
-  el.setPointerCapture(e.pointerId);
+  const was = lay.value, folded = collapsed.value;
+  let sx = e.clientX, sy = e.clientY;
+  follow(e, (m) => {
+    const dx = m.clientX - sx, dy = m.clientY - sy, got = apply(dx, dy), past = got === undefined ? 0 : (row ? dx : dy) - got;
+    if (Math.abs(past) > 1.5) { if (row) sx += past; else sy += past; }     // less is only rounding
+  }, (how) => { if (how === 'esc') { lay.value = was; collapsed.value = folded; } drag.value = null; });
   drag.value = { still: true };
-  const move = (m: any) => apply(m.clientX - sx, m.clientY - sy);
-  const up = () => { el.removeEventListener('pointermove', move); drag.value = null; };
-  el.addEventListener('pointermove', move);
-  el.addEventListener('pointerup', up, { once: true }); el.addEventListener('pointercancel', up, { once: true });
 }
 
 function Sash({ s }: any) {
   const from = useRef<any>(null);
-  const down = (e: any) => { from.current = clone(lay.value); pull(e, (dx, dy) => { lay.value = ops.resize(from.current, s.path, s.i, (s.row ? dx : dy) / s.span); }); };
+  const down = (e: any) => {
+    from.current = clone(lay.value);
+    const size = (l: Layout) => { let n: any = l.ws[l.cur].root; for (const p of s.path) n = n?.kids?.[p]; return n?.sizes?.[s.i] || 0; }, was = size(from.current);
+    pull(e, (dx, dy) => { lay.value = ops.resize(from.current, s.path, s.i, (s.row ? dx : dy) / s.span); return (size(lay.value) - was) * s.span; }, s.row);
+  };
   const key = (e: any) => {
     const d = ({ ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 } as any)[e.key];
     if (d && !e.altKey) { e.preventDefault(); act('resize', s.path, s.i, d * 0.03); }
@@ -262,20 +333,21 @@ function Sash({ s }: any) {
     onDblClick=${() => { const a = n.sizes[s.i], b = n.sizes[s.i + 1]; act('resize', s.path, s.i, (b - a) / 2); }}></div>`;
 }
 function DockSash({ side, r }: { side: Side; r: any }) {
-  const total = () => (side === 'bottom' ? box.value.h : box.value.w);
   const grow = side === 'left' ? 1 : -1;
   const down = (e: any) => {
-    const start = collapsed.value && side === 'left' ? lay.value.docks.left.size : (side === 'bottom' ? r.h : r.w) / total();
+    const from = asDrawn(lay.value), start = drawnSize(from, side), folds = side === 'left' && from.docks.left.tabs.join() === 'sessions';
     pull(e, (dx, dy) => {
-      const size = start + (side === 'bottom' ? -dy : dx * grow) / total();
-      if (side === 'left' && size * total() < 170 && lay.value.docks.left.tabs.join() === 'sessions') { act('dockSize', side, start); collapsed.value = true; return; }
-      collapsed.value = false;
-      act('dockSize', side, Math.max(DOCK_MIN, size));
-    });
+      const want = start + (side === 'bottom' ? -dy : dx * grow);
+      // Only its own border folds the sidebar away or brings it back.
+      if (folds) { collapsed.value = want < 170; if (collapsed.value) { lay.value = from; return; } }
+      lay.value = dockTo(from, side, want);
+      const got = drawnSize(lay.value, side);
+      return folds && want < got ? undefined : (got - start) * grow;
+    }, side !== 'bottom');
   };
   const at = side === 'left' ? { x: r.x + r.w, y: r.y, w: 8, h: r.h } : side === 'right' ? { x: r.x - 8, y: r.y, w: 8, h: r.h } : { x: r.x, y: r.y - 8, w: r.w, h: 8 };
   return html`<div role="separator" tabindex="0" aria-label=${'Resize the ' + side + ' dock'} class=${'sash ' + (side === 'bottom' ? 'h' : 'v')} style=${px(at) + 'z-index:8'} onPointerDown=${down}
-    onKeyDown=${(e: any) => { const d = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: 1, ArrowDown: -1 } as any)[e.key]; if (d && !e.altKey) { e.preventDefault(); act('dockSize', side, lay.value.docks[side].size + d * 0.02 * (side === 'bottom' ? 1 : grow)); } }}
+    onKeyDown=${(e: any) => { const d = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: 1, ArrowDown: -1 } as any)[e.key]; if (d && !e.altKey) { e.preventDefault(); const s = asDrawn(lay.value); lay.value = dockTo(s, side, drawnSize(s, side) + d * 0.02 * (side === 'bottom' ? box.value.h : box.value.w * grow)); } }}
     onDblClick=${() => { if (side === 'left' && lay.value.docks.left.tabs.join() === 'sessions') collapsed.value = !collapsed.value; else act('dockSize', side, side === 'left' ? 0.22 : side === 'right' ? 0.28 : 0.3); }}></div>`;
 }
 
@@ -285,7 +357,7 @@ function Frame({ tabs, active, rect, z, focused, floating, maxed, dock }: any) {
     if (n && !e.altKey) { e.preventDefault(); act(dock ? 'open' : 'focus', n); }
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(dock ? 'open' : 'focus', id); grab(id); }
   };
-  return html`<div class=${'frame' + (focused ? ' focused' : '') + (closing.value.has(active) && tabs.length === 1 ? ' leaving' : '')} style=${px(rect) + `z-index:${z}`}>
+  return html`<div class=${'frame' + (focused ? ' focused' : '') + (floating ? ' afloat' : '') + (closing.value.has(active) && tabs.length === 1 ? ' leaving' : '')} style=${px(rect) + `z-index:${z}`}>
     <div class="bar" onPointerDown=${(e: any) => { if (e.target === e.currentTarget) startDrag(e, active); }} onDblClick=${(e: any) => { if (e.target === e.currentTarget && !dock) act('max', active); }}>
       <div class="tabs" role="tablist">${tabs.map((id: string) => { const t = titleOf(id); return html`<button key=${id} role="tab" class="tab" data-tab=${id} aria-selected=${id === active} tabindex=${id === active ? 0 : -1}
         onPointerDown=${(e: any) => startDrag(e, id)} onKeyDown=${(e: any) => tabKey(e, id)} onAuxClick=${(e: any) => e.button === 1 && closePanel(id)}>${id === 'chat' ? html`<${ThreadFace} id=${current.value} state=${stateOf(cur())} size=${18} label=""/>` : html`<${Icon} name=${t.icon} size=${14}/>`}<span class="marked">${t.title}</span></button>`; })}</div>
@@ -343,11 +415,11 @@ function StockShell() {
     if (e.altKey && e.button === 0) { e.preventDefault(); e.stopPropagation(); startDrag({ button: 0, clientX: e.clientX, clientY: e.clientY, pointerId: e.pointerId, currentTarget: p }, p.dataset.panel); }
     else if (w.focus !== p.dataset.panel && (open.includes(p.dataset.panel) || dockOf(s, p.dataset.panel)) && p.dataset.panel !== 'sessions') act('focus', p.dataset.panel);
   };
-  return html`<main class=${'ws' + (d || still ? ' still' : '') + (d?.panel ? ' dragging' : '')} ref=${el} onPointerDownCapture=${altDrag}>
+  return html`<main class=${'ws' + (d || still ? ' still' : '') + (d ? ' held' : '') + (d?.panel ? ' dragging' : '')} ref=${el} onPointerDownCapture=${altDrag}>
     ${chrome.map((c) => html`<${Frame} ...${c}/>`)}
     ${small && drawer.value && html`<div class="drawer-scrim" onClick=${() => { drawer.value = null; }}></div>`}
     ${order.current.map((id) => html`<section key=${id} class=${'pane' + (closing.value.has(id) ? ' leaving' : '') + (at[id]?.bare ? ' docked' : '') + (at[id]?.drawer ? ' drawer' : '')} data-panel=${id} data-mux="panel" tabindex="-1" aria-label=${titleOf(id).title}
-        style=${at[id] ? px(at[id]) + `z-index:${at[id].z};` + (at[id].bare ? `border-${at[id].side === 'right' ? 'left' : 'right'}:1px solid var(--edge);` : '') : 'display:none'}><${Safe} raw=${() => titleOf(id).title + ': this panel could not be drawn. Reload the page to try again.'}><${Body} id=${id} rail=${at[id]?.rail}/><//></section>`)}
+        style=${at[id] ? px(at[id]) + `z-index:${at[id].z};` + (at[id].bare ? `border-${at[id].side === 'right' ? 'left' : 'right'}:1px solid var(--edge);` : '') : 'display:none'}><${Content} id=${id} rail=${at[id]?.rail}/></section>`)}
     ${sashes.map((x) => html`<${Sash} key=${x.path.join('.') + ':' + x.i} s=${x}/>`)}
     ${dockSashes.map((x) => html`<${DockSash} key=${x.side} ...${x}/>`)}
     ${!small && w.floats.filter((f) => !w.max && at[f.panel]).map((f) => html`<div key=${'g' + f.panel} class="corner" style=${`left:${area.x + (f.x + f.w) * area.w - 16}px;top:${area.y + (f.y + f.h) * area.h - 16}px;z-index:${at[f.panel].z + 1}`}

@@ -101,7 +101,9 @@ internal static class TuiCommands
         new("/insight full",  "Basic + growth per turn, tool-output share, compactions", Scope.Both),
         new("/insight max",   "Full + context_map / context_drop tools (from the next session)", Scope.Both),
         new("/update",        "Update Mux-Swarm from the latest GitHub release (verifies hash; restarts if the binary changed)", Scope.Both),
-        new("/extensions",    "Extensions panel: enable/disable, resolve conflicts, trust, create, edit, reload", Scope.Both),
+        new("/extensions",    "Extensions: list, open, close, update, on, new, reload; enable/disable, trust, conflicts", Scope.Both),
+        new("/extensions open", "Open an extension by name, also one included with Mux (/extensions open vault)", Scope.Both),
+        new("/extensions on", "Turn extensions on and give the agent the tools for them", Scope.Both),
         new("/extensions new", "Scaffold a new extension (theme, footer chip, slash command, tool, ...)", Scope.Both),
         new("/extensions reload", "Reload extensions from disk (same as /refresh for extensions)", Scope.Both),
         new("/puppet",       "Toggle Puppet: the agent sees and controls the desktop (/puppet off|status)", Scope.Both),
@@ -195,8 +197,7 @@ internal static class TuiCommands
         new("/status",       "View full system status", Scope.ReplOnly),
         new("/help",         "Full command reference", Scope.ReplOnly),
         new("/shortcuts",    "Show keyboard shortcuts (/keys)", Scope.ReplOnly),
-        new("/apps",         "Ready-made and mini apps: list, open <name>, close <name>, update <name>", Scope.Both),
-        new("/tiles",        "Open apps, files, the log or sessions next to the conversation (/tiles vault, /tiles help)", Scope.Both),
+        new("/tiles",        "Open extensions, files, the log or sessions next to the conversation (/tiles vault, /tiles help)", Scope.Both),
         new("/keybinds",     "Edit keyboard shortcuts in a panel (saves Configs/Keybinds.json)", Scope.ReplOnly),
         new("/keybinds reload", "Re-read a hand-edited Configs/Keybinds.json and show problems", Scope.ReplOnly),
         new("/keybinds init", "Write Configs/Keybinds.json with every action and its default keys", Scope.ReplOnly),
@@ -214,7 +215,7 @@ internal static class TuiCommands
         "/workflow", "/report", "/addcontext", "/set", "/newagent", "/createhook", "/hooks", "/editagent", "/delagent",
         "/tag", "/showreasoning", "/workspace", "/teams", "/kanban", "/background", "/bg", "/daemon", "/da", "/join", "/share kick", "/share control",
         "/compact", "/prune", "/handoff", "/heal", "/reflect", "/mouse", "/effort", "/effort custom", "/proxy",
-        "/insight",
+        "/insight", "/extensions open",
     };
 
     /// <summary>True when <paramref name="cmd"/> expects an inline argument (Tab keeps a space).</summary>

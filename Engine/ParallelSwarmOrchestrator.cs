@@ -1435,8 +1435,8 @@ public static class ParallelSwarmOrchestrator
         catch (OperationCanceledException) { endStatus ??= "cancelled"; throw; }
         finally
         {
-            ReleaseInstanceLabel(label);
             if (flowId is not null) HookWorker.DelegationEnd(callerName, label, flowId, endStatus, delegationSw?.ElapsedMilliseconds ?? 0, attemptNumber);
+            ReleaseInstanceLabel(label);
         }
     }
 

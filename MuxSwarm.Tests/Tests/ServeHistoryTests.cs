@@ -60,4 +60,19 @@ public class ServeHistoryTests
         Assert.Contains("\"origin\":\"daemon\"", lines[1]);
         Assert.Contains("\"lane\":\"daemon:nightly\"", lines[1]);
     }
+
+    [Fact]
+    public void ChunksOfTwoRunsWithOneName_StayApart()
+    {
+        var history = new ServeHistory();
+        foreach (var run in new[] { "bg1", "bg1", "bg2" })
+            history.Add($"{{\"type\":\"stream\",\"text\":\"x\",\"agent\":\"A\",\"origin\":\"subagent\",\"lane\":\"sub:A\",\"run\":\"{run}\"}}");
+
+        var lines = history.Snapshot().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+
+        Assert.Equal(2, lines.Length);
+        Assert.Contains("\"text\":\"xx\"", lines[0]);
+        Assert.Contains("\"run\":\"bg1\"", lines[0]);
+        Assert.Contains("\"run\":\"bg2\"", lines[1]);
+    }
 }

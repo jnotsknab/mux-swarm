@@ -52,7 +52,7 @@ internal static class ExtensionHost
     private static readonly object Swap = new();
 
     /// <summary>
-    /// Restart one extension's process and leave the others running (live reload, opening or closing a mini app).
+    /// Restart one extension's process and leave the others running (live reload, opening or closing an extension from the apps folder).
     /// <paramref name="extension"/> null only stops it.
     /// </summary>
     internal static IReadOnlyList<string> RestartOne(string name, ExtensionRegistry.Extension? extension, ICollection<string> trusted,

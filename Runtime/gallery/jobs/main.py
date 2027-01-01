@@ -72,7 +72,7 @@ def add(task, by="you"):
     if INSIDE:
         raise ValueError("a job cannot queue other jobs")
     if not MUX:
-        raise ValueError("Jobs cannot start Mux here: this app runs in a sandbox, or Mux is too old for it")
+        raise ValueError("Jobs cannot start Mux here: it runs in a sandbox, or Mux is too old for it")
 
     def fn(state):
         if len(state["jobs"]) >= MAX_JOBS:
@@ -176,7 +176,7 @@ def interrupt():
             for j in state["jobs"]:
                 if j["state"] in ACTIVE:
                     run = runs.get(j["id"])
-                    end(j, "interrupted", "Mux or this app was closed or restarted while the job ran. What it had done until then stays done.")
+                    end(j, "interrupted", "Mux or Jobs was closed or restarted while the job ran. What it had done until then stays done.")
                     j["saved"] = bool(run and run.saved())
         change(fn)
 

@@ -6,7 +6,7 @@ internal sealed partial class TuiDriver
     /// Run the alt-screen <c>/extensions</c> panel on the shared pump. Actions that need no console
     /// (toggle, trust, reload, open folder) go to <paramref name="apply"/> while the panel stays up,
     /// so it never flips back to the transcript; the panel returns for the rest (edit, new, close).
-    /// Mouse: click selects, double click toggles, wheel scrolls the list or the details pane, and
+    /// Mouse: click selects, double click toggles or opens, wheel scrolls the list or the details pane, and
     /// action-bar buttons click like their keys. Returns false when the TUI cannot host the panel
     /// right now (another modal owns the screen) so the caller falls back to the text list.
     /// </summary>
@@ -83,7 +83,7 @@ internal sealed partial class TuiDriver
                     if (hit.Kind == MouseTargetKind.PickerItem)
                     {
                         view.ClickItem(hit.Payload);
-                        if (clickCount == 2 && view.Selected is not null && Finish(ExtensionsPanelView.Action.Toggle)) return true;
+                        if (clickCount == 2 && view.Primary is var main and not ExtensionsPanelView.Action.None && Finish(main)) return true;
                     }
                     else if (hit.Kind == MouseTargetKind.PromptModalOption
                              && view.Click(hit.Payload) is var button and not ExtensionsPanelView.Action.None

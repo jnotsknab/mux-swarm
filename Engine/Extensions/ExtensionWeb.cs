@@ -286,7 +286,7 @@ internal static partial class ExtensionWeb
         var name = context.Request.RouteValues["name"]?.ToString() ?? "";
         var rel = context.Request.RouteValues["path"]?.ToString() ?? "";
         var ext = ExtensionRegistry.Loaded.Extensions.FirstOrDefault(e => e.Name == name);
-        // Mini apps are reachable only under their unguessable revision address, never by name.
+        // Extensions in the apps folder are reachable only under their unguessable revision address, never by name.
         var path = ext?.Web is { } web && !ExtensionHub.IsAppDirectory(ext.Dir) ? ResolveInside(web.AssetsDir, Uri.UnescapeDataString(rel)) : null;
         if (path is null || !ContentTypes.TryGetValue(Path.GetExtension(path), out var type))
         {

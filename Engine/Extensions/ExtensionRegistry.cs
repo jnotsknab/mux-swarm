@@ -97,7 +97,7 @@ internal static partial class ExtensionRegistry
     // Built-in command words that are not in TuiCommands.All (aliases and hidden commands).
     private static readonly string[] ReservedCommands =
         ["/bg", "/da", "/cont", "/dbg", "/nodbg", "/dv", "/sub", "/psub", "/sav", "/keys", "/quit",
-         "/removeagent", "/disabletools", "/startargs", "/ultraplan"];
+         "/removeagent", "/disabletools", "/startargs", "/ultraplan", "/apps"];
 
     /// <summary>True when <paramref name="cmd"/> (e.g. <c>/help</c>) is a built-in command word.</summary>
     internal static bool IsBuiltInCommand(string cmd) =>
@@ -157,7 +157,7 @@ internal static partial class ExtensionRegistry
     internal static Result Load(ExtensionsConfig? cfg, TuiManifest? userStyle = null,
         string? appsDir = null, IReadOnlyCollection<string>? closedApps = null)
     {
-        // Opened mini apps are extensions too: the apps folder is one more search root, minus the closed ones.
+        // Opened extensions from the apps folder are extensions too: the apps folder is one more search root, minus the closed ones.
         Loaded = cfg is { Enabled: true }
             ? Scan(appsDir is null ? SearchDirectories(cfg) : [.. SearchDirectories(cfg), appsDir], cfg.Disabled, closedApps)
             : Empty;

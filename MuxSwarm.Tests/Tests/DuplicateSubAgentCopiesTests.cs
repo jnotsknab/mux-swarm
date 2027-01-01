@@ -148,6 +148,52 @@ public class DuplicateSubAgentCopiesTests : IDisposable
         Assert.Equal(new[] { _name }, Frames("agent_turn_start").Select(f => Str(f, "agent")).Distinct());
     }
 
+    [Fact]
+    public async Task EveryFrameOfABackgroundRun_CarriesItsRun_FromDelegationToEnd_AlsoWhenTheNameIsUsedAgain()
+    {
+        await Register(new RecordingClient());
+        var jobs = new List<DetachedJob>();
+        try
+        {
+            for (int i = 1; i <= 2; i++)
+            {
+                jobs.Add((await DetachedRunner.LaunchAsync(_name, "task " + i, _ => new RecordingClient(), new(), CancellationToken.None))!);
+                // Announced when the launch returns, before the agent has said anything.
+                Assert.Equal(i, Frames("delegation").Count());
+                await jobs[^1].Task!.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+            Assert.Equal([(_name, "task 1", jobs[0].Id), (_name, "task 2", jobs[1].Id)], Frames("delegation").Select(f => (Str(f, "to"), Str(f, "task"), Str(f, "run"))));
+            Assert.Equal(jobs.Select(j => j.Id), Frames("delegation_end").Select(f => Str(f, "run")));
+            foreach (var type in new[] { "agent_turn_start", "stream", "stream_end", "agent_turn_end" })
+                Assert.Equal(jobs.Select(j => j.Id), Frames(type).Select(f => Str(f, "run")).Distinct());
+        }
+        finally { Forget(jobs); }
+    }
+
+    [Fact]
+    public async Task AStoppedBackgroundRun_SaysThatItIsOver()
+    {
+        var client = new StreamThenBlockClient();
+        await Register(client);
+        var job = (await DetachedRunner.LaunchAsync(_name, "one", _ => client, new(), CancellationToken.None))!;
+        try
+        {
+            for (int i = 0; i < 200 && Volatile.Read(ref client.Started) == 0; i++) await Task.Delay(20);
+            Assert.Empty(Frames("delegation_end"));
+            DetachedRunner.Cancel(job.Id);
+            await job.Task!.WaitAsync(TimeSpan.FromSeconds(5));
+            var end = Assert.Single(Frames("delegation_end"));
+            Assert.Equal(("cancelled", job.Id, _name), (Str(end, "status"), Str(end, "run"), Str(end, "to")));
+        }
+        finally { Forget([job]); }
+    }
+
+    private static void Forget(List<DetachedJob> jobs)
+    {
+        var list = (List<DetachedJob>)typeof(DetachedRunner).GetField("_jobs", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        lock (list) foreach (var j in jobs) list.Remove(j);
+    }
+
     private sealed class StreamThenBlockClient : IChatClient
     {
         public int Started;

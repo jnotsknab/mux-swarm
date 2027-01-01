@@ -1,7 +1,7 @@
 {
   "name": "__NAME__",
   "version": "0.1.0",
-  "description": "A new mini app.",
+  "description": "A new extension.",
   "web": {
     "api": 1,
     "components": [

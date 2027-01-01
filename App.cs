@@ -1339,10 +1339,6 @@ internal class App
                     Engine.Tui.TileCommand.Run(userInput);
                     break;
 
-                case var apps when Engine.Extensions.AppsCommand.Matches(apps):
-                    await Engine.Extensions.AppsCommand.RunAsync(userInput);
-                    break;
-
                 case var ins when Engine.Insight.InsightCommand.Matches(ins):
                     Engine.Insight.InsightCommand.Run(userInput);
                     break;
@@ -1370,8 +1366,8 @@ internal class App
                     EnsureFileTracker();
                     break;
 
-                case var ext when ext == "/extensions" || ext.StartsWith("/extensions ", StringComparison.Ordinal):
-                    CliCmdUtils.HandleExtensions(userInput);
+                case var ext when Engine.Extensions.AppsCommand.Matches(ext):
+                    if (!await Engine.Extensions.AppsCommand.TryRunAsync(userInput)) CliCmdUtils.HandleExtensions(userInput);
                     break;
 
                 case var cmd when cmd.StartsWith("/report", StringComparison.Ordinal):

@@ -52,14 +52,14 @@ internal static class ExtensionLink
     internal static Task<JsonElement> RequestAsync(string name, string method, object? args, TimeSpan timeout, CancellationToken ct, Action<string>? output = null) =>
         SendAsync(new { name, method, @params = args, timeoutMs = (long)timeout.TotalMilliseconds }, timeout, ct, output);
 
-    /// <summary>Open a mini app in the main serve, where the page is, and return its result.</summary>
+    /// <summary>Open an extension from the apps folder in the main serve, where the page is, and return its result.</summary>
     internal static async Task<ExtensionHub.AppResult> OpenAsync(string name, CancellationToken ct)
     {
         var reply = await SendAsync(new { name, method = "open" }, TimeSpan.FromSeconds(30), ct);
         return reply.ValueKind == JsonValueKind.Object ? reply.Deserialize<ExtensionHub.AppResult>(Json)! : new(false, "the main process did not answer");
     }
 
-    /// <summary>Update a ready-made app in the main serve, which runs it.</summary>
+    /// <summary>Update a shipped extension in the main serve, which runs it.</summary>
     internal static async Task<ExtensionHub.AppResult> UpdateAsync(string name, CancellationToken ct)
     {
         var reply = await SendAsync(new { name, method = "update" }, TimeSpan.FromSeconds(60), ct);
@@ -142,7 +142,7 @@ internal static class ExtensionLink
                     {
                         object? reply = null;
                         try { reply = await AnswerAsync(request, stop.Token, text => _ = Send(new { id, output = text })); }
-                        catch (Exception ex) { MuxConsole.WriteMuted($"App request from a thread: {ex.Message}"); }
+                        catch (Exception ex) { MuxConsole.WriteMuted($"Extension request from a thread: {ex.Message}"); }
                         running.TryRemove(id, out _);
                         await Send(new { id, reply });
                     });

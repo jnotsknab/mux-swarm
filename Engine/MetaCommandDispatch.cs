@@ -127,15 +127,13 @@ internal static class MetaCommandDispatch
                 Tui.TileCommand.Run(line);
                 return Result.Handled;
 
-            case "/apps":
-                Extensions.AppsCommand.RunAsync(line).GetAwaiter().GetResult();
-                return Result.Handled;
-
             case "/puppet":
                 MuxConsole.WriteInfo(Puppet.PuppetCommand.Run(line, App.Config));
                 return Result.Handled;
 
             case "/extensions":
+            case "/apps":   // its old name
+                if (await Extensions.AppsCommand.TryRunAsync(line)) return Result.Handled;
                 // Panel + subcommands; works at any prompt. Drafting with the agent returns a prompt.
                 if (CliCmdUtils.HandleExtensions(line, inSession: true) is not { } draft) return Result.Handled;
                 _pendingPrompt = draft;

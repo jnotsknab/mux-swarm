@@ -84,16 +84,19 @@ public static class HookWorker
     }
 
     /// <summary>
-    /// Emit <c>delegation_end</c> for flow <paramref name="flowId"/>: <paramref name="status"/> is the
+    /// Emit <c>delegation_end</c> (to hooks, and to the stdio/serve stream) for flow <paramref name="flowId"/>: <paramref name="status"/> is the
     /// sub-agent's reported status, or <c>cancelled</c>/<c>error</c> when it never reported one.
     /// </summary>
-    public static void DelegationEnd(string from, string to, string flowId, string? status, long ms, int attempt = 1) =>
+    public static void DelegationEnd(string from, string to, string flowId, string? status, long ms, int attempt = 1)
+    {
+        Engine.MuxConsole.EmitDelegationEnd(from, to, flowId, status ?? "error");
         Enqueue(new HookEvent
         {
             Event = "delegation_end", Agent = from, Summary = status ?? "error", FlowId = flowId,
             Data = new() { ["to"] = to, ["status"] = status ?? "error", ["durationMs"] = ms, ["attempt"] = attempt },
             Timestamp = DateTimeOffset.UtcNow,
         });
+    }
 
     // Commands whose arguments can carry credentials or invite codes: their args are never emitted.
     private static readonly HashSet<string> SecretArgCommands = new(StringComparer.OrdinalIgnoreCase)

@@ -111,6 +111,23 @@ public class AgentViewHideTests
         Assert.Contains(rows, r => r.Contains("Worker"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheStrip_CountsTheOnesWithoutARow(bool frame)
+    {
+        using var scope = new Scope(frame);
+        string[] Rows() => scope.Driver.BuildLiveFrame(100).Select(TuiMarkup.Plain).ToArray();
+        Assert.DoesNotContain(Rows(), r => r.Contains("at work in the background"));
+        MuxConsole.HideSubAgentLane("Worker 2");
+        Assert.Contains(Rows(), r => r.Contains("1 more sub-agent at work in the background"));
+        MuxConsole.HideSubAgentLane("Worker");
+        Assert.Contains(Rows(), r => r.Contains("2 sub-agents at work in the background"));
+        MuxConsole.UnhideSubAgentLane("Worker");
+        MuxConsole.UnhideSubAgentLane("Worker 2");
+        Assert.DoesNotContain(Rows(), r => r.Contains("at work in the background"));
+    }
+
     [Fact]
     public void HiddenMarkerIsLiteralVisibleTextAfterRenderingNotAnUnknownStyleTag()
     {

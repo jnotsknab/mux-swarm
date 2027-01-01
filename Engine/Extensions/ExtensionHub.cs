@@ -6,7 +6,7 @@ namespace MuxSwarm.Engine.Extensions;
 
 /// <summary>
 /// What the web UI needs on top of the registry: a revision per extension, live reload from a file watcher,
-/// render reports from the page, the error log the agent reads, and the listing. Mini apps (folders in
+/// render reports from the page, the error log the agent reads, and the listing. Extensions in the apps folder (folders in
 /// <see cref="AppsDirectory"/>) are ordinary extensions that are loaded only once opened.
 /// </summary>
 internal static partial class ExtensionHub
@@ -45,7 +45,7 @@ internal static partial class ExtensionHub
         Reports.TryRemove(name, out _);
     }
 
-    /// <summary>Trusted by config, plus every opened mini app.</summary>
+    /// <summary>Trusted by config, plus every opened extension from the apps folder.</summary>
     internal static HashSet<string> Trusted(AppConfig config)
     {
         var set = new HashSet<string>(config.Extensions.Trusted ?? [], StringComparer.Ordinal);
@@ -54,7 +54,7 @@ internal static partial class ExtensionHub
         return set;
     }
 
-    /// <summary>Load the registry including opened mini apps.</summary>
+    /// <summary>Load the registry including opened extensions from the apps folder.</summary>
     internal static ExtensionRegistry.Result Load(AppConfig config)
     {
         lock (Gate)
@@ -119,7 +119,7 @@ internal static partial class ExtensionHub
         public int? Api { get; init; }
     }
 
-    /// <summary>Every installed extension and every mini app folder.</summary>
+    /// <summary>Every installed extension and every folder in the apps folder.</summary>
     internal static List<Info> List()
     {
         var config = Config();
@@ -274,7 +274,7 @@ internal static partial class ExtensionHub
     }
 
     /// <summary>
-    /// One poll of the watched folders: mini apps and extensions with <c>web.api</c>. A change is applied after one
+    /// One poll of the watched folders: extensions from the apps folder and extensions with <c>web.api</c>. A change is applied after one
     /// quiet poll, so half-written files are not loaded.
     /// </summary>
     internal static void Tick()

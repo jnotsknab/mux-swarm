@@ -1,7 +1,7 @@
 # Tested recipes
 
 Copy one, change what the wish needs, `app_open`, then dock or place it with `ui_layout`. A timer and a checklist (also for the
-terminal) ship as templates: the user finds them in Extensions, New mini app.
+terminal) ship as templates: the user finds them in Extensions, New extension.
 
 ## Video beside the chat
 It keeps playing while the agent works, when the panel is moved, and in another workspace. Not every video may be embedded: the
@@ -36,7 +36,7 @@ function View({ host }) {
     setNow(address); setText('');
     setRecent((r) => [address, ...r.filter((x) => x !== address)].slice(0, 6));
   };
-  return html`<div class="video-app">
+  return html`<div class="video-box">
     <form class="row" onSubmit=${(e) => { e.preventDefault(); play(text.trim()); }}>
       <input class="field" aria-label="Video address" placeholder="Paste a YouTube link" value=${text} onInput=${(e) => setText(e.target.value)}/>
       <button class="btn main"><${Icon} name="play" size=${14}/> Play</button></form>
@@ -51,14 +51,61 @@ export default { component: View };
 `apps/video/web/view.css`
 ```css
 @layer ext {
-  .video-app { height: 100%; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
-  .video-app iframe, .video-none { flex: 1; min-height: 0; width: 100%; border: 0; border-radius: var(--radius); background: #000; }
+  .video-box { height: 100%; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .video-box iframe, .video-none { flex: 1; min-height: 0; width: 100%; border: 0; border-radius: var(--radius); background: #000; }
   .video-none { display: grid; place-content: center; background: var(--tint); }
 }
 ```
 Then `ui_layout [{"op":"dock","panel":"video/view","side":"right"},{"op":"dockSize","side":"right","size":0.36}]`: a docked panel stays in every workspace.
 Other players work the same way with their embed address (Vimeo `player.vimeo.com/video/<id>`, Twitch `player.twitch.tv/?channel=<name>&parent=<host of this page>`,
 Spotify `open.spotify.com/embed/...`). For a site that forbids frames use the `browser` panel: `ui_layout [{"op":"open","panel":"browser","side":"right"}]`.
+
+## Sound that plays on (radio, music)
+What must go on while the panel is closed, moved or reloaded does not belong into the view: closing a panel removes everything in it. Keep it in
+`host.signal(name, null)`, which lives as long as the page and is the same for every panel and every later version of the extension. The view
+only shows it. `mux:ext-off` tells when the extension was closed or turned off: stop there. A task that must outlive the page (a download, a render) belongs into main.py.
+
+`apps/radio/extension.json`
+```json
+{ "name": "radio", "version": "1.0.0", "description": "Plays a stream or a sound file by its address.",
+  "web": { "api": 1, "components": [{ "id": "view", "module": "view.js", "slot": "panel", "title": "Radio", "icon": "play" }] } }
+```
+`apps/radio/web/view.js`
+```js
+import { html, Icon, useEffect, useState, useStored } from 'mux';
+
+// One player for the page, made at the first use.
+function player(host) {
+  const kept = host.signal('player', null);
+  if (!kept.peek()) {
+    const audio = new Audio();
+    addEventListener('mux:ext-off', (e) => { if (e.detail === host.name) { audio.pause(); audio.removeAttribute('src'); } });
+    kept.value = audio;
+  }
+  return kept.peek();
+}
+
+function View({ host }) {
+  const audio = player(host), [address, setAddress] = useStored(host, 'address', ''), [, draw] = useState(0), [wrong, setWrong] = useState('');
+  // Only what changes a word or a button draws the view again. Not timeupdate: it comes several times a second.
+  useEffect(() => {
+    const seen = () => draw((n) => n + 1), failed = () => { if (audio.src) setWrong('This address cannot be played.'); };
+    for (const t of ['play', 'pause', 'playing', 'waiting']) audio.addEventListener(t, seen);
+    audio.addEventListener('error', failed);
+    return () => { for (const t of ['play', 'pause', 'playing', 'waiting']) audio.removeEventListener(t, seen); audio.removeEventListener('error', failed); };
+  }, [audio]);
+  const toggle = () => {
+    setWrong('');
+    if (!audio.paused) { audio.pause(); return; }
+    if (audio.src !== address) audio.src = address;
+    audio.play().catch((e) => e.name !== 'AbortError' && setWrong('It did not start: ' + e.message));
+  };
+  return html`<div class="pad scroll"><div class="row"><input class="field" aria-label="Address of the sound" placeholder="https address of a stream or a sound file" value=${address} onInput=${(e) => setAddress(e.target.value.trim())}/>
+    <button class="btn main" disabled=${!address} onClick=${toggle}><${Icon} name=${audio.paused ? 'play' : 'pause'} size=${14}/> ${audio.paused ? 'Play' : 'Pause'}</button></div>
+    ${wrong && html`<p class="muted" role="alert">${wrong}</p>`}</div>`;
+}
+export default { component: View };
+```
 
 ## Something on this computer, live (processor load)
 The page cannot read the computer; a small process can, and pushes each value. The same shape serves for memory, a log, a queue or a build.
@@ -153,7 +200,7 @@ export default { component: View };
 ```
 
 ## The user's files beside the chat, live
-A small fixed set of notes or a report. For a folder of Markdown notes to browse and edit, open the ready-made app `vault` instead.
+A small fixed set of notes or a report. For a folder of Markdown notes to browse and edit, open `vault`, which comes with Mux, instead.
 ```js
 import { html, Markdown, useEffect, useState } from 'mux';
 

@@ -585,6 +585,10 @@ internal static class TuiComponents
         return outp;
     }
 
+    /// <summary>One line for the sub-agents at work that have no row above: with <paramref name="shown"/> it adds up to the real number.</summary>
+    public static string SubAgentsHidden(int count, int shown, int frame) =>
+        $"  {PulsingDot(frame, Dim)} [{Dim}]{count}{(shown > 0 ? " more" : "")} sub-agent{(count == 1 ? "" : "s")} at work in the background (\\ to see {(count == 1 ? "it" : "them")})[/]";
+
     /// <summary>Expanded tool result as a bordered card with a status glyph.</summary>
     public static List<string> ToolResultPanel(string tool, string text, bool error, int width, int cap = 2000, bool expanded = false, bool markdown = false)
     {

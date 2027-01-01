@@ -4,6 +4,7 @@ import { Icon } from '../icons.js';
 import { api } from '../../api.js';
 import { cur } from '../../app.js';
 import { pref } from '../../prefs.js';
+import { info } from '../tools.js';
 
 function Catalog({ kind }: { kind: 'tools' | 'skills' }) {
   const [d, set] = useState<any>(null), [q, setQ] = useState(''), [again, setAgain] = useState(0), id = cur().id;
@@ -61,7 +62,7 @@ function diffFile(lines: string[]) {
 
 function Card({ it, id }: { it: any; id: string }) {
   const r = it.result.value;
-  const text = unwrap(r.text), { kind, body } = classify(text), shown = body.length > 40000 ? body.slice(0, 40000) + `\n... ${body.length - 40000} more characters` : body;
+  const failed = info(it.tool, it.args, r).bad, text = unwrap(r.text), { kind, body } = classify(text), shown = body.length > 40000 ? body.slice(0, 40000) + `\n... ${body.length - 40000} more characters` : body;
   const lines = shown.split('\n');
   const threshold = Number(pref('collapseThreshold')) || 200;
   const open = flips.value[id] ?? !(pref('collapseCardsByDefault') && text.length > threshold);
@@ -71,7 +72,7 @@ function Card({ it, id }: { it: any; id: string }) {
   const cls = (l: string) => (kind === 'DIFF' ? (l.startsWith('+++') || l.startsWith('---') ? 'hunk' : l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : l.startsWith('@@') ? 'hunk' : '')
     : /^--- (STDOUT|STDERR) ---/.test(l) || /^(Status: |Job ID: |Command: )/.test(l) ? 'hunk' : '');
   return html`<li class="o-card"><button class="o-head" aria-expanded=${open} onClick=${() => { flips.value = { ...flips.peek(), [id]: !open }; }}>
-      <${Icon} name="chevron" size=${12}/><span class=${'o-tag ' + (r.error ? 'bad' : 't-' + kind.toLowerCase())}>${r.error ? 'ERROR' : kind}</span><b>${it.tool}</b>
+      <${Icon} name="chevron" size=${12}/><span class=${'o-tag ' + (failed ? 'bad' : 't-' + kind.toLowerCase())}>${failed ? 'FAILED' : kind}</span><b>${it.tool}</b>
       ${file && html`<span class="o-file" title=${file}>${file.split(/[\\/]/).pop()}</span>`}${kind === 'DIFF' && html`<span class="o-stat"><span class="add">+${adds}</span> <span class="del">−${dels}</span></span>`}
       ${status && html`<small>${status}</small>`}<span class="grow"></span><small>${it.at ? new Date(it.at).toLocaleTimeString() : ''}</small></button>
     ${open && html`<div class="o-body diff">${lines.slice(0, 1500).map((l) => html`<span class=${cls(l)}>${kind === 'JSON' ? colour(l) : l || ' '}</span>`)}</div>`}</li>`;

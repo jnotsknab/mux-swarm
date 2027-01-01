@@ -202,6 +202,30 @@ public sealed class WebNextGuardTests(BrowserFixture browser) : IClassFixture<Br
         });
     }
 
+    /// <summary>One list with four headings; a closed copy of an extension that comes with Mux stays under "Included with Mux".</summary>
+    [BrowserFact]
+    public Task Extensions_AreOneListWithGroups() => Run(async ui =>
+    {
+        await ui.Panel("extensions");
+        var side = ui.Page.Locator(".ext-side");
+        await Expect(side.Locator("h3")).ToHaveTextAsync(["Open now", "Installed", "Included with Mux", "New extension"]);
+        await Expect(side.Locator(".ext-list").Nth(0).Locator("b")).ToHaveTextAsync(["live"]);
+        await Expect(side.Locator(".ext-list").Nth(1).Locator("b")).ToHaveTextAsync(["mine", "tool"]);
+        await Expect(side.Locator(".gallery b")).ToHaveTextAsync(["Board", "Notes"]);
+        await Expect(side.Locator("[aria-current=true]")).ToHaveTextAsync(new System.Text.RegularExpressions.Regex("live"));
+        await side.GetByRole(AriaRole.Button, new() { Name = "Details" }).ClickAsync();
+        await Expect(ui.Page.Locator(".ext-main h2")).ToHaveTextAsync("board");
+        await side.GetByRole(AriaRole.Button, new() { Name = "Ask the agent to build one" }).ClickAsync();
+        await Expect(ui.Box).ToHaveValueAsync("Build an extension that ");
+        Assert.DoesNotMatch(@"(?i)mini[- ]?app|ready-made|\bapps?\b(?!/)", await ui.Page.Locator(".ext").InnerTextAsync());
+    }, async ui =>
+    {
+        object Row(string name, string kind, string state) => new { name, kind, state, rev = "1", errors = Array.Empty<string>(), components = Array.Empty<object>(), css = Array.Empty<string>(),
+            themes = Array.Empty<object>(), commands = Array.Empty<object>(), tools = Array.Empty<string>(), process = false, reports = new { }, log = Array.Empty<string>() };
+        await ui.Json("**/api/ext", () => JsonSerializer.Serialize(new { enabled = true, templates = new[] { "blank" }, extensions = new[] { Row("board", "app", "closed"), Row("live", "app", "on"), Row("mine", "app", "closed"), Row("tool", "extension", "on") } }));
+        await ui.Json("**/api/gallery", () => """[{"name":"board","title":"Board","description":"Cards.","state":"closed","update":false},{"name":"notes","title":"Notes","description":"Text.","state":"new","update":false}]""");
+    });
+
     private static async Task EditSource(Ui ui, string app)
     {
         await ui.Panel("extensions");

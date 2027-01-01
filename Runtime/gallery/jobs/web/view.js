@@ -75,7 +75,7 @@ function View({ host }) {
       <textarea class="field" rows="2" aria-label="Task" placeholder="A task for the background, in plain words" value=${task} onInput=${(e) => setTask(e.target.value)} onKeyDown=${key}></textarea>
       <div class="row wrap"><label class="muted jb-limit">At the same time <select class="field" value=${String(data.limit)} onChange=${(e) => act('limit', { n: Number(e.target.value) })}>${[1, 2, 3].map((n) => html`<option value=${String(n)}>${n}</option>`)}</select></label><span class="grow"></span>
         <button class="btn main" disabled=${!task.trim() || adding || !data.ready}>Add</button></div></form>
-    ${!data.ready && html`<p class="note warning">Jobs cannot start Mux here: this app runs in a sandbox, or this Mux is too old for it.</p>`}
+    ${!data.ready && html`<p class="note warning">Jobs cannot start Mux here: it runs in a sandbox, or this Mux is too old for it.</p>`}
     ${GROUPS.map(([name, states]) => {
       const list = jobs.filter((j) => states.includes(j.state));
       if (name === 'Finished') list.sort((a, b) => b.ended - a.ended);

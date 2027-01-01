@@ -1,4 +1,4 @@
-// Extensions and mini apps in the page: load, replace while running, contain failures, tell the engine what happened.
+// Extensions in the page: load, replace while running, contain failures, tell the engine what happened.
 import { html, signal, Component, useEffect, useMemo } from 'mux';
 import { api } from '../api.js';
 import { cur, send, toast, refreshCommands } from '../app.js';
@@ -17,7 +17,9 @@ export interface Ext {
 interface Entry { id: string; ext: string; comp: Ext['components'][0]; rev: string; seen: string; C: any; error: string | null }
 
 export const exts = signal<Ext[]>([]);
-export const extInfo = signal<{ enabled: boolean; templates: string[]; ready: boolean }>({ enabled: false, templates: [], ready: false });
+export const extInfo = signal<{ enabled: boolean; templates: string[]; ready: boolean; without: string[] }>({ enabled: false, templates: [], ready: false, without: [] });
+/** The words of the activity line, in the order and rhythm of the terminal. An extension may replace them at any time. */
+export const thinking = signal<{ words: string[]; intervalMs: number; suffix: string }>({ words: [], intervalMs: 2000, suffix: '' });
 export const registry = signal<Record<string, Entry>>({});
 /** Filled in by the workspace; an extension reads and changes the layout through its host. */
 export const layoutHook = { read: (): any => null, apply: (_ops: any[]): void => {} };
@@ -151,7 +153,7 @@ function sync() {
       if (old?.getAttribute('href') === href) continue;
       const l = document.createElement('link');
       l.rel = 'stylesheet'; l.href = href; l.onload = l.onerror = () => old?.remove();
-      guard(l, (why) => toast(`Its style is off until the app changes: ${why}.`, x.name), true);
+      guard(l, (why) => toast(`Its style is off until the extension changes: ${why}.`, x.name), true);
       document.head.append(l); links.set(k, l);
     }
     for (const c of x.components) {
@@ -162,6 +164,8 @@ function sync() {
   }
   for (const [k, l] of links) if (!css.has(k)) { l.remove(); links.delete(k); }
   const gone = Object.keys(registry.peek()).filter((id) => !want.has(id));
+  // What an extension keeps outside its panels (a player) hears that it was closed or turned off.
+  for (const name of new Set(gone.map((id) => id.split('/')[0]))) if (!exts.peek().some((x) => x.name === name && x.state === 'on')) dispatchEvent(new CustomEvent('mux:ext-off', { detail: name }));
   for (const id of gone) {
     const part = registry.peek()[id].comp.replaces;
     loading.delete(id);
@@ -173,7 +177,9 @@ export async function refreshExts() {
   try {
     const r = await api('/api/ext');
     exts.value = r.extensions || [];         // first the list: "ready" with an old list would look as if everything were gone
-    extInfo.value = { enabled: !!r.enabled, templates: r.templates || [], ready: true };
+    extInfo.value = { enabled: !!r.enabled, templates: r.templates || [], ready: true, without: r.withoutTools || [] };
+    const t = r.thinking;
+    if (t?.words?.length && JSON.stringify(t) !== JSON.stringify(thinking.peek())) thinking.value = t;
     sync();
   } catch { extInfo.value = { ...extInfo.peek(), ready: true }; }
 }
@@ -213,7 +219,7 @@ class Boundary extends Component<any, { error: any }> {
 export function Failure({ name, message, retry }: { name: string; message: string; retry: () => void }) {
   return html`<div class="failure" role="alert"><p><${Icon} name="alert"/> <strong>${name}</strong> stopped with an error. The rest of Mux keeps running.</p>
     <pre>${message}</pre><div class="row wrap"><button class="btn" onClick=${retry}>Reload it</button>
-      <button class="btn" onClick=${() => compose(`The mini app or extension "${name}" fails in the web UI: ${message}\nPlease fix it.`)}>Ask the agent to fix it</button>
+      <button class="btn" onClick=${() => compose(`The extension "${name}" fails in the web UI: ${message}\nPlease fix it.`)}>Ask the agent to fix it</button>
       <button class="btn quiet" onClick=${() => tell(post(`/api/ext/${name}/enable`, { on: false }))}>Turn off</button></div></div>`;
 }
 /** One mounted contribution: its own host, its own error boundary. fallback replaces the failure card where a stock part exists. */
@@ -250,9 +256,9 @@ export function ExtPanel({ id }: { id: string }) {
 }
 
 const later = signal<string[]>([]);
-/** Above the message box: slot components, and one card per new app when a sandbox or gate wants the user's yes. */
+/** Above the message box: slot components, and one card per new extension when a sandbox or gate wants the user's yes. */
 export function Above() {
   const waiting = exts.value.filter((x) => x.state === 'waiting' && !later.value.includes(x.name));
-  return html`<${Slot} name="composer.above"/>${waiting.map((x) => html`<div class="turn-on" key=${x.name}><${Icon} name="puzzle"/><span class="grow"><b>${x.name}</b> ${x.description || 'A new mini app.'} It wants to run in this page.</span>
+  return html`<${Slot} name="composer.above"/>${waiting.map((x) => html`<div class="turn-on" key=${x.name}><${Icon} name="puzzle"/><span class="grow"><b>${x.name}</b> ${x.description || 'A new extension.'} It wants to run in this page.</span>
     <button class="btn quiet" onClick=${() => { later.value = [...later.value, x.name]; }}>Not now</button><button class="btn main" onClick=${() => tell(post(`/api/apps/${x.name}/open`))}>Turn it on</button></div>`)}`;
 }

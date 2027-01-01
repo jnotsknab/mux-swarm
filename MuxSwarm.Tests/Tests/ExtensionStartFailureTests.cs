@@ -172,7 +172,7 @@ public sealed class ExtensionStartFailureTests : IDisposable
         Assert.True((await Open("tally")).Ok);
         Assert.True(ExtensionHub.Keep("tally").Ok);
 
-        var again = await ExtensionHub.OpenAsync("tally", byUser: false);       // what app_open and /apps open call
+        var again = await ExtensionHub.OpenAsync("tally", byUser: false);       // what app_open and /extensions open call
         Assert.True(again.Ok, again.Message);
         Assert.Equal("pong", await Ping("tally"));
         Assert.Contains(ExtensionHub.List(), ExtensionHub.IsKeptApp);

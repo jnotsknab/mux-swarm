@@ -32,7 +32,7 @@ internal sealed partial class TuiDriver
             _tileApps.FirstOrDefault(a => a.Name == p.Extension)?.Detail ?? $"Panel of {p.Extension}", ["open", p.Extension + "/" + p.Id], true, null, [p.Extension, p.Id])));
         list.AddRange(EveryTile(layout).Where(p => p.StartsWith(FileTilePrefix, StringComparison.Ordinal)).Select(p =>
             new TilePickerView.Entry("Open now", TileName(p), Where(p), p[FileTilePrefix.Length..], ["open", "file", p[FileTilePrefix.Length..]], true, null, [p])));
-        foreach (var group in new[] { TileApps.Installed, TileApps.Shipped, TileApps.Own, TileApps.Kept })
+        foreach (var group in new[] { TileApps.Installed, TileApps.Shipped })
             list.AddRange(_tileApps.Where(a => a.Group == group && open.All(p => p.Extension != a.Name)).OrderBy(a => a.Title, StringComparer.OrdinalIgnoreCase)
                 .Select(a => new TilePickerView.Entry(group, a.Title, a.HasTerminalView ? a.State : "web page only", a.Detail, ["open", a.Name + "/" + a.View], true,
                     a.Blocked, [a.Name, .. a.Command is { } c ? new[] { c } : []])));
@@ -51,7 +51,7 @@ internal sealed partial class TuiDriver
             if (i == 0 && !TilesActive) continue;
             list.Add(new("Workspaces", $"Workspace {i + 1}", i == layout.Cur ? "you are here" : "", names.Count == 0 ? "Empty" : string.Join(", ", names), ["workspace", "" + (i + 1)], false, null, ["workspace"]));
         }
-        foreach (var name in SavedTiles()) list.Add(new("Saved layouts", name, "", "Open this layout, with its apps", ["load", name], false, null, ["layout"]));
+        foreach (var name in SavedTiles()) list.Add(new("Saved layouts", name, "", "Open this layout, with its extensions", ["load", name], false, null, ["layout"]));
         if (TilesActive && ExtensionPanels.IsValidId(query))
             list.Add(new("Saved layouts", $"Save as \"{query}\"", "", "Keep the tiles as they are now under this name", ["save", query]));
         if (TilesActive)
@@ -150,7 +150,7 @@ internal sealed partial class TuiDriver
         }
     }
 
-    // ---- completion while typing /tiles and /apps ------------------------------------------------
+    // ---- completion while typing /tiles and /extensions -------------------------------------------
 
     private static readonly (string Verb, string Detail)[] TileVerbs =
     [
@@ -161,7 +161,7 @@ internal sealed partial class TuiDriver
     ];
     private static readonly string[] OpenSides = ["left", "right", "top", "bottom", "tab", "float"], Directions = ["left", "right", "up", "down"];
 
-    /// <summary>Completions for the text after <c>/tiles </c> or <c>/apps </c>: the whole new text, and what it means.</summary>
+    /// <summary>Completions for the text after <c>/tiles </c> or <c>/extensions </c>: the whole new text, and what it means.</summary>
     internal List<(string Text, string Detail)> TileCompletions(string line)
     {
         lock (MuxConsole.ConsoleLock) return Complete(line);
@@ -169,7 +169,7 @@ internal sealed partial class TuiDriver
 
     private List<(string Text, string Detail)> Complete(string line)
     {
-        bool apps = line.StartsWith("/apps ", StringComparison.OrdinalIgnoreCase);
+        bool extensions = !line.StartsWith("/tiles ", StringComparison.OrdinalIgnoreCase);
         string tail = line[(line.IndexOf(' ') + 1)..].TrimStart();
         int cut = tail.LastIndexOf(' ') + 1;
         string before = tail[..cut], typed = tail[cut..];
@@ -186,12 +186,15 @@ internal sealed partial class TuiDriver
             (t.App?.Name ?? TileName(t.Panel), t.App is { } a ? $"{a.Title}: {a.Detail}" : t.Title, (string?)t.Title));
         IEnumerable<(string, string, string?)> Tiles() => EveryTile(_tiles ?? Tiling.Empty()).Where(p => TilesActive && !TileName(p).Contains(' ')).Select(p => (TileName(p), TileTitleText(p), (string?)TileTitleText(p)));
         string verb = done.Length == 0 ? "" : done[0].ToLowerInvariant();
-        if (apps)
+        if (extensions)
             return verb switch
             {
-                "" => Of([("open", "start it and show it", null), ("close", "turn it off; its data stays", null), ("update", "take the newer version", null), ("on", "turn apps on", null)]),
-                "open" or "close" or "update" when done.Length == 1 => Of(known.Where(a => a.Group != TileApps.Installed && (verb != "close" || a.State == "on"))
+                "" => Of([("open", "start it and show it", null), ("close", "turn it off; its data stays", null), ("update", "take the newer version", null), ("on", "turn extensions on, for an agent too", null),
+                    ("new", "make one", null), ("reload", "read them from disk again", null), ("list", "everything as text", null), ("enable", "turn an installed one on", null),
+                    ("disable", "turn an installed one off", null), ("trust", "let its code run", null), ("untrust", "stop its code", null)]),
+                "open" or "close" or "update" when done.Length == 1 => Of(known.Where(a => a.Restarts && (verb != "close" || a.State == "on") && (verb != "update" || a.Group == TileApps.Shipped))
                     .Select(a => (a.Name, $"{a.Title}: {a.Detail}", (string?)a.Title))),
+                "enable" or "disable" or "trust" or "untrust" when done.Length == 1 => Of(known.Where(a => a.Group == TileApps.Installed).Select(a => (a.Name, $"{a.Title}: {a.Detail}", (string?)a.Title))),
                 _ => [],
             };
         if (verb == "") return Of(TileVerbs.Select(v => (v.Verb, v.Detail, (string?)null)).Concat(Targets()));

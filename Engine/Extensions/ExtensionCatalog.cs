@@ -14,6 +14,38 @@ internal static class ExtensionCatalog
     {
         /// <summary>The manifest path.</summary>
         internal string Manifest => Path.Combine(Dir, ExtensionRegistry.ManifestFileName);
+
+        /// <summary>The heading it is listed under.</summary>
+        internal string Group { get; init; } = Installed;
+
+        /// <summary>It lives in the apps folder: opening it is what lets it run, closing it ends that.</summary>
+        internal bool FromApps { get; init; }
+
+        /// <summary>It is there to be opened and does nothing until then.</summary>
+        internal bool Closed { get; init; }
+
+        /// <summary>A newer version came with Mux than the copy here.</summary>
+        internal bool Update { get; init; }
+    }
+
+    /// <summary>The groups of the list, the same words in the terminal and in the web page.</summary>
+    internal const string OpenNow = "Open now", Installed = "Installed", Included = "Included with Mux";
+
+    /// <summary><paramref name="items"/> plus everything that can be opened: what lies closed in the apps folder and what
+    /// comes with Mux, grouped.</summary>
+    internal static List<Item> WithOpenable(IEnumerable<Item> items)
+    {
+        var shipped = ExtensionGallery.List();
+        var all = items.Select(i => !ExtensionHub.IsAppDirectory(i.Dir) ? i
+            : i with { FromApps = true, Group = i.Enabled ? OpenNow : Installed, Update = shipped.Any(s => s.Name == i.Name && s.Update) }).ToList();
+        foreach (var row in ExtensionHub.List().Where(r => r.Kind == "app" && all.All(i => i.Name != r.Name)))
+            all.Add(new Item(row.Name, row.Version, row.Description, row.Dir, false, row.Process, false, "", [], [], row.Errors, [])
+            {
+                FromApps = true, Closed = true, Group = shipped.Any(s => s.Name == row.Name) ? Included : Installed, Update = shipped.Any(s => s.Name == row.Name && s.Update),
+            });
+        foreach (var s in shipped.Where(s => all.All(i => i.Name != s.Name)))
+            all.Add(new Item(s.Name, null, s.Description + (s.Needs is null ? "" : $" Needs {s.Needs}."), "", false, false, false, "", [], [], [], []) { FromApps = true, Closed = true, Group = Included });
+        return [.. all.OrderBy(i => i.Group == OpenNow ? 0 : i.Group == Installed ? 1 : 2).ThenBy(i => i.Name, StringComparer.Ordinal)];
     }
 
     /// <summary>

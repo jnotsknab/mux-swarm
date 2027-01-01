@@ -152,10 +152,10 @@ internal sealed class LineEditor
         !Attachments.HidesCursor(_cursor) && _buf.Length > 0 && _buf[0] == '/'
         && Buffer.StartsWith("/agent ", StringComparison.OrdinalIgnoreCase) && !Buffer.Contains('\n');
 
-    /// <summary>True while the arguments of "/tiles " or "/apps " are typed.</summary>
+    /// <summary>True while the arguments of "/tiles " or "/extensions " are typed.</summary>
     public bool IsTilesFilter =>
         !Attachments.HidesCursor(_cursor) && _buf.Length > 0 && _buf[0] == '/' && !Buffer.Contains('\n')
-        && (Buffer.StartsWith("/tiles ", StringComparison.OrdinalIgnoreCase) || Buffer.StartsWith("/apps ", StringComparison.OrdinalIgnoreCase));
+        && (Buffer.StartsWith("/tiles ", StringComparison.OrdinalIgnoreCase) || Buffer.StartsWith("/extensions ", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The text after "/agent " (the name filter), or "" when none yet.</summary>
     public string AgentFilter => IsAgentFilter ? Buffer[7..] : "";

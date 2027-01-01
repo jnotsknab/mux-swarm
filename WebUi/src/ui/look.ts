@@ -47,7 +47,7 @@ const listed = signal<Record<string, any>>({});
 const before = stored<{ id: string; overrides: Record<string, string>; scheme: string } | null>('themeBefore', null);
 /** What /api/themes says about a theme; with "api": 1 it is listed under its plain id here. */
 const entry = (id: string): any => listed.value[id] || listed.value['ext-' + id];
-/** The extension or mini app a theme comes from, when it was made for this page. */
+/** The extension a theme comes from, when it was made for this page. */
 export const ownerOf = (id: string) => (BUILT_IN.some(([b]) => b === id) ? undefined : exts.value.find((x) => x.state === 'on' && x.api === 1 && entry(id)?.source === 'extension:' + x.name));
 const SAME = ['--text', '--muted', '--accent', '--green', '--amber', '--red', '--blue'];
 const rgb = (c: string): number[] | null => {
@@ -115,7 +115,7 @@ export function startThemes(on: (fn: (s: any, e: any) => void) => void) {
     // Its app was closed or deleted: the look from before comes back.
     const id = theme.value;
     if (themes.peek().some(([t]) => t === id)) seen = id;
-    else if (extInfo.value.ready && extInfo.value.enabled && loaded.value === key && (seen === id || before.peek())) leaveTheme('The theme is gone with its app. The look from before is back.');
+    else if (extInfo.value.ready && extInfo.value.enabled && loaded.value === key && (seen === id || before.peek())) leaveTheme('The theme is gone with its extension. The look from before is back.');
   });
 }
 

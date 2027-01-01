@@ -7,7 +7,7 @@ import { onEvent } from './session.js';
 import { Icon } from './ui/icons.js';
 import { ThreadFace } from './ui/faces.js';
 import { register, Part } from './ui/parts.js';
-import { Workspace, lay, ws, act, verb, openPanel, closePanel, catalog, toggleSidebar, startLayout, isPhone } from './ui/workspace.js';
+import { Workspace, lay, spaces, ws, act, verb, openPanel, closePanel, catalog, toggleSidebar, startLayout, isPhone } from './ui/workspace.js';
 import { restartServe, checkUpdate } from './ui/panels.js';
 import { RowMenu, needs, stateOf, sidebarHooks } from './ui/sidebar.js';
 import { viewing } from './ui/chat.js';
@@ -22,7 +22,7 @@ import { pref, setPref } from './prefs.js';
 import { Slot, startExts } from './ui/ext.js';
 import { graph } from './ui/graph/store.js';
 import { attachHost } from './ui/host.js';
-import { rects, readSpace, panelsOf, leaves, clone } from './core/layout.js';
+import { rects, readSpace, panelsOf, clone } from './core/layout.js';
 
 const LABELS = { connecting: 'connecting', connected: 'connected', offline: 'disconnected', signin: 'sign in' };
 const state = () => (connection.value === 'connected' && cur().conn.value === 'closed' ? 'offline' : connection.value);
@@ -179,12 +179,12 @@ addEventListener('keydown', (e) => {
 }, true);
 
 function StockHeader() {
-  const s = lay.value, st = state(), calls = needs();
+  const st = state(), calls = needs();
   if (pref('hideHeader')) return html`<button type="button" class="show-header" title="Show the top bar" aria-label="Show the top bar" onClick=${() => setPref('hideHeader', false)}><${Icon} name="chevron" size=${12}/></button>`;
   return html`<header data-mux="header">
     ${isPhone() && html`<button class="hb" aria-label=${'Threads and sessions' + (calls ? `, ${calls} need you` : '')} onClick=${toggleSidebar}><${Icon} name="menu"/>${calls > 0 && html`<span class="sign waiting"></span>`}</button>`}
     <h1 class="logo">MUX</h1>
-    <nav class="spaces" aria-label="Workspaces">${s.ws.map((w, i) => html`<button key=${i} aria-current=${i === s.cur} class=${leaves(w.root).length || w.floats.length ? 'used' : ''} title=${`Workspace ${i + 1} (Alt+${i + 1})`} onClick=${() => act('workspace', i)}>${i + 1}</button>`)}</nav>
+    <nav class="spaces" aria-label="Workspaces">${spaces().map((w, i) => html`<button key=${i} aria-current=${w.current} class=${w.used ? 'used' : ''} title=${`Workspace ${i + 1} (Alt+${i + 1})`} onClick=${() => act('workspace', i)}>${i + 1}</button>`)}</nav>
     ${isPhone() ? html`<${ThreadFace} id=${current.value} state=${stateOf(cur())} size=${20}/><span class="grow where">${viewing.value?.title || threads.value.find((t) => t.id === current.value)?.name || cur().title.value || (current.value ? 'New thread' : 'Main')}</span>` : html`<span class="grow"></span>`}
     <span class=${'conn' + (st === 'connected' ? ' sr' : '')} role="status" data-mux="connection" data-state=${st}>${LABELS[st]}</span>
     <${Slot} name="header.actions"/>

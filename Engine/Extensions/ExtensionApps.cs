@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace MuxSwarm.Engine.Extensions;
 
 /// <summary>
-/// Mini apps: extensions in <see cref="AppsDirectory"/>, loaded only once opened. Keep moves the folder to the
+/// Extensions in the apps folder: extensions in <see cref="AppsDirectory"/>, loaded only once opened. Keep moves the folder to the
 /// extensions folder; delete moves it to <c>apps/.trash</c>.
 /// </summary>
 internal static partial class ExtensionHub
@@ -159,8 +159,8 @@ internal static partial class ExtensionHub
     internal static async Task<AppResult> OpenAsync(string name, bool byUser, int waitMs = 6000, CancellationToken ct = default)
     {
         var config = Config();
-        if (!config.Extensions.Enabled) return Fail("extensions are off: /set extensions.enabled on, then /refresh");
-        if (!ExtensionRegistry.IsValidName(name)) return Fail("invalid app name");
+        if (!config.Extensions.Enabled) return Fail("extensions are off: /extensions on turns them on");
+        if (!ExtensionRegistry.IsValidName(name)) return Fail("invalid name");
         var dir = Path.Combine(AppsDirectory, name);
         ExtensionGallery.Refresh(name);
         if (!Directory.Exists(dir))
@@ -180,7 +180,7 @@ internal static partial class ExtensionHub
         if (!IsAllowed(config, name))
         {
             Changed(name);
-            return new(true, "waiting for the user to turn this app on in the web UI (a sandbox or approval gate is configured)", "waiting");
+            return new(true, "waiting for the user to turn this extension on in the web UI (a sandbox or approval gate is configured)", "waiting");
         }
 
         var waiter = new TaskCompletionSource<Report>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -229,10 +229,10 @@ internal static partial class ExtensionHub
     private static string Tools(ExtensionManifest manifest) => manifest.Tools is { Count: > 0 } tools
         ? $". Its tools, for {AppTools.UseName}: " + string.Join(" ", tools.Select(t => $"{t.Name}: {t.Description}")) : "";
 
-    /// <summary>A mini app, or one the user kept: agents reach those through <c>Apps</c> alone.</summary>
+    /// <summary>An extension from the apps folder, or one the user kept: agents reach those through <c>Apps</c> alone.</summary>
     internal static bool IsApp(string name, string dir) => IsAppDirectory(dir) || ReadState().Kept.Contains(name);
 
-    /// <summary>An installed extension with a panel of its own: what a kept app is.</summary>
+    /// <summary>An installed extension with a panel of its own: what a kept extension is.</summary>
     internal static bool IsKeptApp(Info row) => row is { Kind: "extension", Api: not null } && (row.Components.Count > 0 || row.Commands.Count > 0);
 
     /// <summary>The apps there are, for a name that was not found.</summary>
@@ -240,10 +240,10 @@ internal static partial class ExtensionHub
     {
         var names = List().Where(r => r.Kind == "app" || IsKeptApp(r)).Select(r => r.Name).ToList();
         var ready = ExtensionGallery.List().Select(i => i.Name).Except(names).ToList();
-        return (names.Count == 0 ? "" : " Apps here: " + string.Join(", ", names) + ".") + (ready.Count == 0 ? "" : " Ready-made: " + string.Join(", ", ready) + ".");
+        return (names.Count == 0 ? "" : " Extensions here: " + string.Join(", ", names) + ".") + (ready.Count == 0 ? "" : " Included with Mux: " + string.Join(", ", ready) + ".");
     }
 
-    // A kept app (or another installed extension) is already loaded: show it, and start its program again if it ended.
+    // A kept extension (or another installed extension) is already loaded: show it, and start its program again if it ended.
     private static async Task<AppResult> OpenInstalledAsync(Info row, CancellationToken ct)
     {
         if (row.State == "disabled") return Fail($"{row.Name} is turned off in /extensions");
@@ -263,7 +263,9 @@ internal static partial class ExtensionHub
     /// <summary>Turn an app off; its folder stays.</summary>
     internal static AppResult Close(string name)
     {
-        if (Find(name) is not { Kind: "app" }) return Fail("no such app");
+        if (Find(name) is not { Kind: "app" } row)
+            return Fail(Find(name) is null ? "no such extension" : $"it is installed: /extensions disable {name} turns it off");
+        if (row.State == "closed") return new(true, "already closed", "closed");
         UpdateState(s => s.Opened.Remove(name));
         Reload(name);
         return new(true, "closed", "closed");
@@ -273,7 +275,7 @@ internal static partial class ExtensionHub
     internal static AppResult Keep(string name)
     {
         var config = Config();
-        if (Find(name) is not { Kind: "app" } row) return Fail("no such app");
+        if (Find(name) is not { Kind: "app" } row) return Fail("no such extension in the apps folder");
         var target = Path.Combine(KeepOverride ?? ExtensionRegistry.DefaultDirectory, name);
         if (Directory.Exists(target)) return Fail($"extensions/{name} already exists");
         lock (Gate)
@@ -299,7 +301,7 @@ internal static partial class ExtensionHub
     /// <summary>Move an app to <c>apps/.trash</c>, where it can be recovered from.</summary>
     internal static AppResult Delete(string name)
     {
-        if (Find(name) is not { Kind: "app" } row) return Fail("only mini apps can be deleted here");
+        if (Find(name) is not { Kind: "app" } row) return Fail("only extensions in the apps folder can be deleted here");
         var target = Path.Combine(AppsDirectory, ".trash", $"{name}-{DateTime.Now:yyyyMMdd-HHmmss-fff}");
         lock (Gate)
         {
@@ -332,7 +334,7 @@ internal static partial class ExtensionHub
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                if (attempt == 10) return "a file in the app folder is in use: " + ex.Message;
+                if (attempt == 10) return "a file in its folder is in use: " + ex.Message;
                 Thread.Sleep(200);
             }
         }

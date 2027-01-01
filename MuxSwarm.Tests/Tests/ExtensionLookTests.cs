@@ -107,7 +107,7 @@ public sealed class ExtensionLookTests : IDisposable
         Write(Path.Combine(gallery, "board", "web", "view.js"), "export default { component: () => null };");
         ExtensionHub.Pages = () => 0;
         ExtensionHub.Load(_config);
-        Assert.Contains("Ready-made: board", (await ExtensionHub.OpenAsync("bord", byUser: false)).Message);
+        Assert.Contains("Included with Mux: board", (await ExtensionHub.OpenAsync("bord", byUser: false)).Message);
         _config.Sandbox.Backend = "docker";
         Assert.Equal("waiting", (await ExtensionGallery.OpenForAgentAsync("board", default)).State);
         _config.Sandbox.Backend = "host";
@@ -140,10 +140,11 @@ public sealed class ExtensionLookTests : IDisposable
         Assert.Equal("Lead", name);
         var after = Json(text!);
         Assert.Equal(1, after.GetProperty("mine").GetInt32());
-        Assert.Equal(["Shell", "Apps"], after.GetProperty("singleAgent").GetProperty("mcpServers").EnumerateArray().Select(e => e.GetString()));
+        Assert.Equal(["Shell", "Extensions"], after.GetProperty("singleAgent").GetProperty("mcpServers").EnumerateArray().Select(e => e.GetString()));
         Assert.Equal((null, "Lead"), AppsSetup.Grant(text!));
-        Assert.Equal("Apps", Json(AppsSetup.Grant(old, "coder").Text!).GetProperty("agents")[0].GetProperty("mcpServers")[0].GetString());
+        Assert.Equal("Extensions", Json(AppsSetup.Grant(old, "coder").Text!).GetProperty("agents")[0].GetProperty("mcpServers")[0].GetString());
         Assert.Equal((null, null), AppsSetup.Grant(old, "nobody"));
+        Assert.Equal((null, "Lead"), AppsSetup.Grant(old.Replace("\"Shell\"", "\"apps\"")));   // the name from before counts
     }
 
     /// <summary>The lead's definition is kept for the life of the process: without a fresh one the next session had no new tools.</summary>
@@ -192,11 +193,11 @@ public sealed class ExtensionLookTests : IDisposable
     public void APartOfASkill_IsReadByItsPath_AndNothingOutsideIt()
     {
         SkillLoader.LoadSkills();
-        Assert.NotNull(SkillLoader.ReadSkill("mini-apps"));
-        Assert.Contains("extension.json", SkillLoader.ReadSkill("mini-apps/references/themes.md"));
-        Assert.Null(SkillLoader.ReadSkill("mini-apps/../mux-guide/SKILL.md"));
-        Assert.Null(SkillLoader.ReadSkill("mini-apps/references/none.md"));
-        Assert.Null(SkillLoader.ReadSkill("mini-apps/docs/serve"));
+        Assert.NotNull(SkillLoader.ReadSkill("extensions"));
+        Assert.Contains("extension.json", SkillLoader.ReadSkill("extensions/references/themes.md"));
+        Assert.Null(SkillLoader.ReadSkill("extensions/../mux-guide/SKILL.md"));
+        Assert.Null(SkillLoader.ReadSkill("extensions/references/none.md"));
+        Assert.Null(SkillLoader.ReadSkill("extensions/docs/serve"));
     }
 
     [Fact]

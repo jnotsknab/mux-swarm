@@ -91,6 +91,7 @@ internal sealed partial class TuiDriver
     // single shared ticker (no per-agent spinner), so concurrent parallel agents never flicker.
     private IReadOnlyList<(string Agent, string Status, string Tint)> _subAgents = System.Array.Empty<(string, string, string)>();
     private int _subAgentFrame;
+    private int _subAgentsHidden;   // at work without a row here: background jobs, and those hidden by hand
 
     // v0.12.0 M1 - inline Agent View dashboard. The backslash key foregrounds a keyboard-
     // navigable session list over the running sub-agents (the existing _subAgents snapshot);
@@ -2019,9 +2020,10 @@ internal sealed partial class TuiDriver
         return true;
     }
 
-    public void SetSubAgentActivity(IReadOnlyList<(string Agent, string Status, string Tint)> agents, int frame)
+    /// <param name="hidden">Sub-agents at work that have no row; the strip says how many.</param>
+    public void SetSubAgentActivity(IReadOnlyList<(string Agent, string Status, string Tint)> agents, int frame, int hidden = 0)
     {
-        bool changed = frame != _subAgentFrame || agents.Count != _subAgents.Count;
+        bool changed = frame != _subAgentFrame || agents.Count != _subAgents.Count || hidden != _subAgentsHidden;
         if (!changed)
             for (int i = 0; i < agents.Count; i++)
                 if (agents[i].Agent != _subAgents[i].Agent || agents[i].Status != _subAgents[i].Status)
@@ -2029,6 +2031,7 @@ internal sealed partial class TuiDriver
         if (!changed) return;
         _subAgents = agents;
         _subAgentFrame = frame;
+        _subAgentsHidden = hidden;
         // Driven by the ~100ms BACKGROUND ticker thread (under ConsoleLock via
         // PushSubAgentActivity). Repaint() now serializes on that same lock, so painting live is
         // safe even while the idle-prompt ReadLine loop is active (_inInput) - the spinner/activity
@@ -2273,13 +2276,15 @@ internal sealed partial class TuiDriver
         {
             // dashboard owns the agent list this frame; no compact strip / thinking line.
         }
-        else if (_subAgents.Count > 0)
+        else if (_subAgents.Count > 0 || _subAgentsHidden > 0)
         {
             // Record each strip row's live-band line + lane identity so ComposeFrameRows can
             // register AgentLane hit regions (click = the backslash-then-select alias).
             for (int i = 0; i < _subAgents.Count; i++)
                 _liveLaneLines.Add((lines.Count + i, _subAgents[i].Agent));
             lines.AddRange(TuiComponents.SubAgentActivity(_subAgents, _subAgentFrame));
+            if (_subAgentsHidden > 0)
+                lines.Add(TuiComponents.SubAgentsHidden(_subAgentsHidden, _subAgents.Count, _subAgentFrame));
         }
 
         // A pending (unresolved) tool call is shown live with a running glyph until its
@@ -4276,7 +4281,7 @@ internal sealed partial class TuiDriver
             if (pick is not null) _editor.SetBuffer($"/agent {pick}");
             return;
         }
-        // /tiles and /apps: complete the word being typed; the space leads to the next one.
+        // /tiles and /extensions: complete the word being typed; the space leads to the next one.
         if (_editor.IsTilesFilter)
         {
             var pick = Pick(TileCompletions(_editor.Buffer).Select(c => c.Text).ToList(), sel);

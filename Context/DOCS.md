@@ -1222,7 +1222,8 @@ Flags can be combined. Common stacks:
 /onboard undo   Restore Config.json, Swarm.json, BRAIN.md, MEMORY.md from the latest onboarding backup
 /tools          List available MCP + native tools
 /skills         List loaded skills
-/apps           Mini apps and ready-made apps: list; open, close, update <name>; on [agent] gives an agent the app tools
+/extensions     Every extension: list; open, close, update, enable, disable, trust, untrust <name>; on [agent] turns them on and
+                gives an agent the tools for them; new; reload (see Extensions)
 /tiles          Tiles next to the conversation (see Tiles and sidebars)
 /theme          View or switch the TUI color theme (21 presets; bare /theme opens a picker; /theme <name> sets one)
 /layout         Switch the input box shape: standard, rule, bracket, box, bubble, smooth, rail, bare (saved as
@@ -1595,8 +1596,8 @@ frame renderer (`console.renderEngine = "frame"`, the default).
   side, Tab makes it a tab, Ctrl+F floats it. Esc changes nothing.
 - `/tiles vault`, `/tiles open vault left`, `/tiles open file <path>`: names, titles and commands in any case, also their beginning. Several matches open the list; a
   typing mistake suggests the nearest name. Tab completes commands, names, sides and saved layouts. A file path may be relative to the working folder or the sandbox.
-- An app that is not running is started, with the rules of `/apps open`; the tile says so, or why it did not start (Enter tries again). An extension that is not trusted
-  is never started: allow it in `/extensions` first. An app without a terminal view names the web page.
+- An extension that is not running is started, with the rules of `/extensions open`; the tile says so, or why it did not start (Enter tries again). One that is not trusted
+  is never started: allow it in `/extensions` first. One without a terminal view names the web page.
 - **Changing a file by hand**: `/tiles edit <path>` (or Enter on a focused file tile). Ctrl+S or F2 saves, Ctrl+R reads the file
   again, Esc leaves. Only sandbox files can be saved, never the config folder, as with the web file API. A file that changed on
   disk is not overwritten without a second save, and that save first puts the version on disk into `Drafts/`. Unsaved text is also kept in `Drafts/` next to `Configs/`, so closing the tile
@@ -1670,12 +1671,13 @@ Extensions can add more themes (see ## Extensions); they appear in `/theme`, the
 
 Extensions customize Mux without rebuilding it. An extension is a folder holding an
 `extension.json` manifest. Mux looks in `<install>/Extensions/` plus any folders listed in
-`extensions.dirs`. Extensions are **off by default**: with the gate off, nothing is scanned.
+`extensions.dirs`. Extensions are on in new setups. In an older one they are off until
+`/extensions on`: with the gate off, nothing is scanned.
 
 ```jsonc
 // config.json
 "extensions": {
-  "enabled": true,            // master gate (default false); /set extensions.enabled on
+  "enabled": true,            // master gate (false when missing); /extensions on
   "dirs": ["D:/my-extensions"] // optional extra folders; relative paths resolve against the install dir
 }
 ```
@@ -1703,7 +1705,7 @@ Extensions customize Mux without rebuilding it. An extension is a folder holding
   emoji or ZWJ sequences, e.g. `["-", "\\", "|", "/"]` or `["[=  ]", "[ = ]", "[  =]"]`). Narrower frames
   are padded to the widest so the line does not jitter. Replaces the built-in braille spinner on the main
   agent line (TUI and classic console).
-- **quips**: words the indicator cycles while the agent reasons (1-200, max 80 chars). Replaces the built-ins.
+- **quips**: words the indicator cycles while the agent reasons (1-200, max 80 chars). Replaces the built-ins. The web page shows the same words, in the same order and rhythm.
 - **thinking**: the whole indicator animation, every key optional:
   `{ "frames": [...], "intervalMs": 80, "quips": [...], "quipIntervalMs": 2000, "shuffle": true, "suffix": "..." }`.
   `frames`/`quips` follow the rules above and win over the top-level `spinner`/`quips`; `intervalMs` (40-1000)
@@ -1976,10 +1978,10 @@ Extensions customize Mux without rebuilding it. An extension is a folder holding
   recomputed, so a fixed manifest clears its warning on reload. Agent tools change from the next session.
   Mux reads the manifests of the instance you run: edit `<install>/Extensions/<name>/` of that install
   (the panel's details pane shows the exact folder).
-- **`/extensions`** opens a panel (TUI; works at the menu and inside a session) listing every installed
-  extension with badges (`●` on, `○` disabled, `▶` process, `⇄` conflict, `!` problems) and the selected
+- **`/extensions`** opens a panel (TUI; works at the menu and inside a session) listing every extension in three
+  groups, open now, installed and included with Mux, with badges (`●` on, `○` disabled, `▶` process, `⇄` conflict, `!` problems) and the selected
   one's contributions, process state, conflicts and problems. Keys (each also a clickable button; click
-  selects, double click toggles, the wheel scrolls the list or the details): Space/Enter enable or disable,
+  selects, double click toggles, the wheel scrolls the list or the details): Space/Enter open what is closed, else enable, disable or close,
   `t` trust/untrust its process (trusting takes a second `t`), `n` new, `e` edit `extension.json` (`$VISUAL`/`$EDITOR` in
   this console, else the OS default app), `o` open the folder, `r` reload, `/` search, Esc close.
   Changes save to config.json and apply at once; new agent tools arrive with the next session.
@@ -1992,16 +1994,17 @@ Extensions customize Mux without rebuilding it. An extension is a folder holding
   that answers every message), offers to trust it and reloads. It then offers to have the agent build it
   out: inside a session the brief becomes your next message; at the menu it starts an `/agent` session
   with the brief as the opening goal. The brief points the agent at this section and ## Event Hooks.
-- Outside the TUI, `/extensions` prints the same information as text; change it with
-  `/extensions enable|disable|trust|untrust <name>`, `/extensions new [name]` and `/extensions reload`.
+- Outside the TUI, and with `/extensions list`, the same information is printed as text. Everything also works as a command:
+  `/extensions open|close|update <name>`, `/extensions on [agent]`, `/extensions enable|disable|trust|untrust <name>`,
+  `/extensions new [name]` and `/extensions reload`. (`/apps` is an older name of this command and still works.)
 - The web UI keeps its own built-in theme set and also lists extension themes (served by
   `GET /api/themes`, mapped onto its colors) in the theme picker, as `ext-<name>`.
 
 ### Customizing the web UI (`web` block)
 
 A theme can restyle everything in the web page: colours, type, message style, sidebar, message box, tiles, background. It is an
-extension, or a mini app in `<sandbox>/apps`, with a `web` block: CSS, fonts and pictures, no code, so it needs no trust. Agents make one
-with the bundled `mini-apps` skill (part `references/themes.md`, with a complete example), open it with `app_open` and turn it on with `ui_look`.
+extension, installed or in `<sandbox>/apps`, with a `web` block: CSS, fonts and pictures, no code, so it needs no trust. Agents make one
+with the bundled `extensions` skill (part `references/themes.md`, with a complete example), open it with `app_open` and turn it on with `ui_look`.
 
 ```jsonc
 // <install>/Extensions/paper/extension.json, or <sandbox>/apps/paper/extension.json
@@ -2036,12 +2039,12 @@ with the bundled `mini-apps` skill (part `references/themes.md`, with a complete
   too pale to read is moved towards the text colour.
 - The theme's `css` stands outside the page's layers (`@layer base, ext`) and after them, so it wins. The user's own choices win over it: font size and
   fonts from Settings, own colours. `web.css` files are for components; put their rules into `@layer ext`.
-- When the app or extension of the chosen theme is closed, turned off or deleted, the look from before comes back.
+- When the extension of the chosen theme is closed, turned off or deleted, the look from before comes back.
 - A theme that hides or covers the top bar or the message box is taken off by the page, with a notice. `?safe=1` behind the address opens the page with the
   standard look and layout, without extension styles and replaced parts; nothing is forgotten.
-- While the page runs it watches the styles of apps and themes. One that takes away a question of the agent or the button and menu
-  "Look and motion" (hidden, covered, not clickable, unreadable, also when it happens later) is turned off with a notice; an app's style
-  comes back when its file changes. The sign-in form never has styles of apps. This covers styles, not an app's own script.
+- While the page runs it watches the styles of extensions and themes. One that takes away a question of the agent or the button and menu
+  "Look and motion" (hidden, covered, not clickable, unreadable, also when it happens later) is turned off with a notice; an extension's style
+  comes back when its file changes. The sign-in form never has styles of extensions. This covers styles, not an extension's own script.
 - `ui_look` measures the contrast of the text on screen and names what is below 4.5 to 1.
 
 | Token | What |
@@ -2067,7 +2070,7 @@ with the bundled `mini-apps` skill (part `references/themes.md`, with a complete
   TUI-mapped theme with the same `ext-` id.
 - `/extensions reload` (or `/refresh`) re-reads manifests and sends `ui_themes_changed` on `/ws`;
   open web UIs re-fetch `/api/themes` and swap the CSS without a page reload.
-- `/share` guests only receive these theme assets; nothing else is exposed. Files of a mini app are served only under its unguessable revision address.
+- `/share` guests only receive these theme assets; nothing else is exposed. Files of an extension in the apps folder are served only under its unguessable revision address.
 
 #### Classic page only
 
@@ -2149,10 +2152,10 @@ msg-user | msg-agent | prose | tool | event | thinking | composer | composer-inp
 splash | splash-title | splash-tip | splash-cta | sidebar | titlebar-slot"`. The root element carries
 `data-mux-theme="<id>"`, `data-mux-scheme="light|dark"` and, inside a desktop shell, `data-mux-host`.
 
-### Web UI components and mini apps
+### Web UI components
 
 The `web` block also takes `api` (must be `1`) and `components`: ES modules the web UI loads into a slot. A component runs with the
-page's full authority, so it loads only for an extension in `extensions.trusted` or an opened mini app.
+page's full authority, so it loads only for an extension in `extensions.trusted` or one in the apps folder that was opened.
 
 ```jsonc
 "web": { "api": 1, "components": [ {
@@ -2195,41 +2198,58 @@ A component that replaces `sidebar.thread` gets the row as `t` (`t.id`, `t.name`
 state word; `label=""` hides it from screen readers where the word is already there. The id `''` is the main conversation. CSS: `.face`, `--face`
 (size), `--ink` (figure), `--cut` (eyes and badge, the colour behind it).
 
-**Mini apps** are extensions in `<sandbox>/apps/<name>/`. A folder on disk does nothing until it is opened (`app_open` tool, or
+### Opening and writing extensions
+
+There is one word for everything that is added to Mux: **extension**. One folder can bring a panel for the page, a view for the terminal, a
+theme, commands, tools for agents, footer chips, hooks and replaced parts of the page, or any mix of them. They differ in where they lie:
+
+| Where | Runs code when | In the lists |
+|---|---|---|
+| `<sandbox>/apps/<name>/`: written by an agent or by you, or a copy of one that comes with Mux | it was opened; Close ends it | Open now, or Installed while closed |
+| `<install>/Extensions/<name>/` and `extensions.dirs`: installed, or kept | it is in `extensions.trusted` and not disabled | Installed |
+| `Runtime/gallery`: comes with Mux | never there; opening makes the copy above | Included with Mux |
+
+A folder in `<sandbox>/apps` does nothing until it is opened (`app_open` tool, `/extensions open <name>`, the Extensions panel, or
 `POST /api/apps/<name>/open`). No approval is asked unless a sandbox backend or an intercepting extension is configured; then the user
-turns each new app on in the web UI. `POST /api/apps` creates one from a template (`blank`, `checklist`, `timer`), `.../keep` moves it
+turns each new one on in the web UI. `POST /api/apps` creates one from a template (`blank`, `checklist`, `timer`), `.../keep` moves it
 to `Extensions/` and trusts it, `DELETE /api/apps/<name>` moves it to `apps/.trash`. Agents get `app_open`, `app_tool`, `ui_layout` and `ui_look` by
-listing `Apps` in `mcpServers`; the bundled skills `mux-guide` and `mini-apps` are their guide. `app_tool` uses a tool of any open app, also of one opened
+listing `Extensions` in `mcpServers` (`Apps`, the name used before, means the same and keeps working); the bundled skills `mux-guide` and `extensions` are their guide. `app_tool` uses a tool of any open extension, also of one opened
 after the session began. It is no way around other settings: `extensions.agents` and every `intercepts` rule apply as in a direct call of
-`<extension>_<tool>`, and an extension that is not a mini app needs its entry in the agent's `mcpServers` or `toolPatterns`.
+`<extension>_<tool>`, and an installed extension that was not kept from there needs its entry in the agent's `mcpServers` or `toolPatterns`.
 
-**Turning apps on.** New installs have extensions on, and `/setup` gives `Apps` to the default agent and to CodeAgent. An older setup has neither until
-the user types `/apps on` (or `/apps on <agent>`): it sets `extensions.enabled`, adds `"Apps"` to the `mcpServers` of the agent the user talks to (or the named one), changes nothing else, and the
-agent has the tools from its next session on. An extension with code still needs its own trust.
+**Why an agent has these tools, or not.** Two settings decide it, and both are needed: `extensions.enabled` in Config.json, and `"Extensions"` (or `"Apps"`) in the `mcpServers`
+of that agent in Swarm.json. A session keeps the tools it began with. The Extensions panel says in one line when extensions are off or the agent of the conversation lacks the tools, with a
+button that does what `/extensions on <agent>` does (`POST /api/extensions-on` `{"agent": name}`; only when signed in or on a server for this computer alone). Nothing is added without that click or command.
 
-**Other sites in an app.** A component may show another site in an `<iframe>`; it runs in its own space. Video players work, go full screen, and keep
-playing when the panel is moved, docked or in another workspace. YouTube needs `referrerpolicy="strict-origin-when-cross-origin"`. Pictures may come from any
-https address; scripts, styles, fonts, sound and video files must be files of the app.
+**Turning them on.** New installs have extensions on, and `/setup` gives `Extensions` to the default agent and to CodeAgent. An older setup has neither until
+the user types `/extensions on` (or `/extensions on <agent>`): it sets `extensions.enabled`, adds `"Extensions"` to the `mcpServers` of the agent the user talks to (or the named one), changes nothing else, and the
+agent has the tools from its next session on. An installed extension with code still needs its own trust. Old names stay valid: `"Apps"` in `mcpServers`, the folder
+`<sandbox>/apps`, the `/api/apps` addresses, the tool names and saved layouts. An update adds files and removes none, so the folder of the bundled skill
+`mini-apps` stays on disk in an older install; it is not loaded beside its successor `extensions`, and its name reads the new one. Delete it if you like.
 
-**At the terminal** the same tools act on the terminal, when no web page is open: `app_open` puts the app's terminal view into a tile next to the conversation,
+**Other sites in an extension.** A component may show another site in an `<iframe>`; it runs in its own space. Video players work, go full screen, and keep
+playing when the panel is moved, docked or in another workspace. YouTube needs `referrerpolicy="strict-origin-when-cross-origin"`. Pictures, sound and video
+may come from any https address; scripts, styles and fonts must be files of the extension.
+
+**At the terminal** the same tools act on the terminal, when no web page is open: `app_open` puts the extension's terminal view into a tile next to the conversation,
 `ui_layout` moves tiles (`apply`, `resize`, `swap` and `dockSize` are for the web page), `ui_look` sets the colour theme.
 
-**Ready-made apps** ship in `Runtime/gallery` and are only files until opened, from the Extensions panel, with `/apps open <name>`, or
-`POST /api/gallery/<name>/open` (`GET /api/gallery` lists them). An agent opens one by its name with `app_open`. Opening copies the app into `<sandbox>/apps/<name>`; from then on it is an
-ordinary mini app. When a newer app ships with Mux, a copy nobody changed follows it silently: at the next start or when
+**Included with Mux.** These ship in `Runtime/gallery` and are only files until opened, from the Extensions panel, with `/extensions open <name>`, or
+`POST /api/gallery/<name>/open` (`GET /api/gallery` lists them). An agent opens one by its name with `app_open`. Opening copies it into `<sandbox>/apps/<name>`; from then on it is an
+extension like any other there. When a newer one ships with Mux, a copy nobody changed follows it silently: at the next start or when
 it is opened, never while it runs. A changed copy, or an old one without a record of what was copied, opens as it is and gets
-"Update available" in the Extensions panel and in `/apps`; `/apps update <name>` or `POST /api/gallery/<name>/update` stops it, moves the
-old folder to `<sandbox>/apps/.backup/<name>-<date>`, keeps files that were added to it and starts the new one. What the app saved is not
-touched, and a kept app is never offered an update. `/apps` lists what is there, `/apps close <name>` closes one. A kept app stays listed and opens by its name.
+"Update available" in the Extensions panel and in `/extensions`; `/extensions update <name>` or `POST /api/gallery/<name>/update` stops it, moves the
+old folder to `<sandbox>/apps/.backup/<name>-<date>`, keeps files that were added to it and starts the new one. What it saved is not
+touched, and a kept one is never offered an update. `/extensions close <name>` closes one. A kept one stays listed and opens by its name.
 The Kanban board (`/board`) is one file shared by the web page, the terminal and the agent. The Live window builds its
 container image only when you press Prepare, and never starts Docker.
 
-**Jobs** (`/apps open jobs`, then the Jobs panel or `/jobs`) runs tasks in plain words in the background. Each job is its own Mux process
+**Jobs** (`/extensions open jobs`, then the Jobs panel or `/jobs`) runs tasks in plain words in the background. Each job is its own Mux process
 (`--acp`) with its own saved session: the same lead agent, config and tools as a new `/agent` session, but it knows nothing of the open conversation, does not
 appear under Threads and does not count towards `serve.threads.max`. It costs as much memory as a thread, so one job runs at a time; up to 3 can be allowed.
 A job shows its output, the time it took and its answer, and "Open the session" reads the whole session. A question of the agent is shown as
 "Needs you" and waits for the user without a time limit. Operations that need a security approval are refused inside a job, as in every web session.
-Stop ends the turn and keeps the session. Jobs stop when Mux or the app closes; they are then listed as interrupted and are not started again,
+Stop ends the turn and keeps the session. Jobs stop when Mux or Jobs closes; they are then listed as interrupted and are not started again,
 while waiting jobs go on at the next start. The agent can queue and read jobs (`add`, `list`, `result`), not answer or stop them. `/jobs add <task>`,
 `/jobs stop <number>` and `/jobs clear` work in the terminal. Jobs does not run in a sandbox backend, because it could not start Mux there.
 
@@ -2285,7 +2305,7 @@ Mux and the process exchange newline-delimited JSON-RPC 2.0 over stdin/stdout:
   running, Mux stops waiting and sends the notification `$/cancelRequest` with `{ id }`, the id of that request.
   End the work (kill the program you started for it) and reply or not: the answer is discarded. An extension
   that ignores it keeps working in the background, and its changes still happen. A timeout sends nothing. The
-  ready-made apps do this with `muxapp.on_cancel(stop)`.
+  extensions that come with Mux do this with `muxapp.on_cancel(stop)`.
 - Events are queued and dropped (never blocking Mux) if the process falls behind. On `/refresh` or
   exit, Mux closes stdin, waits up to 2s, then stops the process. A process that exits is not restarted
   until the next `/refresh`.
@@ -2583,7 +2603,7 @@ Launch with `mux-swarm --serve` (default port 6723) or `mux-swarm --serve 8080` 
 
 Binds to loopback (`127.0.0.1`) by default, so it is reachable only from the host machine. Set `serveAddress` to `0.0.0.0` to expose it on LAN/Tailscale (`http://<host-ip>:<port>`); pair that with `serve.auth` and your own perimeter.
 
-Streaming replies, plan and question cards, diffs, themes, files with an editor, drag-and-drop upload, voice, browser panel, threads, tiles, apps, automatic reconnect.
+Streaming replies, plan and question cards, diffs, themes, files with an editor, drag-and-drop upload, voice, browser panel, threads, tiles, extensions, automatic reconnect.
 
 Combine with `--daemon` for background triggers alongside the web UI. Combine with `--register` for persistence across reboots.
 
@@ -2600,19 +2620,19 @@ Combine with `--daemon` for background triggers alongside the web UI. Combine wi
 A sidebar with threads and saved sessions, a workspace of panels, and a message box in the Chat panel.
 
 - **Panels:** chat, log, sessions, files, workspace (editor), output, tools, skills, extensions, commands, settings, graph, workflows, browser, voice, and those
-  of extensions and apps (`<name>/<component>`). Open them with **+** in the top bar or with Ctrl+K, which also finds threads, sessions and commands.
+  of extensions (`<name>/<component>`). Open them with **+** in the top bar or with Ctrl+K, which also finds threads, sessions and commands.
 - **Tiles:** a panel is a tile, a tab in one, a floating window, or docked left, right or bottom. Drag a title to move it, a gap to resize. There are four
   workspaces; docks stay in all of them. Alt+arrows move the focus, Alt+Shift+arrows the panel, Alt+Ctrl+arrows resize; Alt+1 to 4 choose a workspace, Alt+Shift+1
   to 4 send the panel there; Alt+F fills the workspace, Alt+V floats, Alt+Q closes, Ctrl+B shows or hides the sidebar. The Layout menu has templates, saves
   your own and resets everything. A phone shows one panel at a time. The terminal has the same tiles (see Tiles and sidebars).
 - **Settings:** looks, text, conversation, tool calls, message box, editor, voice, automation, sessions, server and updates; with search, Export and Import. They belong
   to this browser. "Ready" in the footer and the "Session saved" line are off at first (Tool calls and status lines). Editing files or configuration from the page is turned on under Server and updates.
-- **Extensions:** what is installed, mini apps, ready-made apps, and the source of each, edited while it runs.
+- **Extensions:** one list with what is open now, installed and included with Mux, and New extension; the source of each, edited while it runs.
 
 ### Look
 
 Theme, light or dark, own colours, fonts, sizes and motion are kept in the browser (Settings, Theme and colours, and Text; the quick menu in the top bar).
-An agent with the `Apps` tools changes them with **`ui_look`**: `{ "theme": "nord", "fontSize": 16 }`, live in the open page. Without arguments it reads the look, the
+An agent with the `Extensions` tools changes them with **`ui_look`**: `{ "theme": "nord", "fontSize": 16 }`, live in the open page. Without arguments it reads the look, the
 list of themes, and what is hard to read. Keys: `theme`, `scheme`, `background`, `text`, `accent`, `readingFont`, `interfaceFont`, `codeFont`, `fontSize`, `lineHeight`, `spacing`,
 `readingWidth`, `flat`, `menuOpacity`, `messageBoxOpacity`, `messageTimes`, `agentNames`, `topBar`, `motion`; `null` is the standard. Nothing outside the look can be changed with it.
 Values that are not valid, fonts that cannot be found, and text that would vanish in its background are refused, and then nothing changes. The user sees one notice
@@ -2754,6 +2774,8 @@ GitHub Copilot CLI agent panel, the Intelligent Terminal) drive a Mux single-age
   calls left open at turn end or cancel are closed as `failed` before the prompt response.
 - Stdio NDJSON: the single-agent `tool_call` event carries `callId` + `args` (JSON string)
   and `tool_result` carries `callId` + `isError` (additive fields).
+- Sub-agents on the NDJSON stream (also `/ws`): `delegation` `{from, to, task, run}` when one starts, also in the background, and `delegation_end`
+  `{from, to, status, run}` when it is over (`success`, `failure`, `partial`, `cancelled`, `error`). Every frame in between carries the same `run`: names are used again, `run` is not.
 - `ask_user` under ACP: confirm/select/multi_select -> `session/request_permission` on the
   same tool call; free-text asks tell the model to ask in its reply (never reads stdin).
 - A client that announces `clientCapabilities._meta.mux.askUser: true` gets every question as a `_mux/ask_user` request

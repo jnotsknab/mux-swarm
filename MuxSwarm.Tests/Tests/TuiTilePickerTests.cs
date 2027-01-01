@@ -134,7 +134,7 @@ public class TuiTilePickerTests : IDisposable
     {
         var view = new TilePickerView(_d.TileEntries);
         var all = string.Join("\n", view.Render(110, 60).Select(TuiMarkup.Plain));
-        foreach (var text in new[] { "Conversation", "Sessions", "Log", "Ready-made apps", "Notes folder", "Extensions", "Shady", "not trusted", "web page only" }) Assert.Contains(text, all);
+        foreach (var text in new[] { "Conversation", "Sessions", "Log", "Included with Mux", "Notes folder", "Installed", "Shady", "not trusted", "web page only" }) Assert.Contains(text, all);
         foreach (char c in "kan") view.Handle(Key((ConsoleKey)char.ToUpperInvariant(c), c), 5);
         Assert.Equal("Kanban board", view.Selected!.Title);
         var (_, command) = view.Handle(Key(ConsoleKey.LeftArrow), 5);
@@ -195,7 +195,9 @@ public class TuiTilePickerTests : IDisposable
         Assert.Equal(["open vault right"], For("/tiles open vault ri"));
         Assert.Equal(["vault left"], For("/tiles vault le"));
         Assert.Equal(["arrange grid"], For("/tiles arrange g"));
-        Assert.Equal(["open kanban"], For("/apps open kan"));
+        Assert.Equal(["open kanban"], For("/extensions open kan"));
+        Assert.Equal(["trust shady"], For("/extensions trust sha"));
+        Assert.Contains("on", For("/extensions "));
         Run("log");
         Assert.Contains("close log", For("/tiles close "));
     }

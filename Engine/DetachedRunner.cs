@@ -126,6 +126,11 @@ public static class DetachedRunner
         }
         State.HookWorker.Emit("job_start", job.Agent, summary: job.Id, data: [("id", job.Id), ("agent", job.Agent)]);
         var jobSw = System.Diagnostics.Stopwatch.StartNew();
+        // Named and announced before the launch returns: jobs of one batch keep the order they were asked for.
+        string label = job.Label = ParallelSwarmOrchestrator.AcquireInstanceLabel(job.Agent);
+        string from = State.HookWorker.CurrentAgent ?? "User";
+        string? reported = null;
+        MuxConsole.EmitDelegation(from, label, job.Goal, job.Id);
 
         int maxIters = ExecutionLimits.Current.MaxSubAgentIterations;
         if (maxIters <= 0) maxIters = 8;
@@ -142,7 +147,6 @@ public static class DetachedRunner
                 // the main viewport (mirrors how DaemonRunner tags its lane via BeginServeOrigin). The
                 // AsyncLocal flows into RunSubAgentAsync's child tasks. Absent under classic TUI (no-op
                 // on the emit path when not serving); byte-identical legacy frames when untagged.
-                string label = job.Label = ParallelSwarmOrchestrator.AcquireInstanceLabel(job.Agent);
                 using var _originScope = MuxConsole.BeginServeOrigin("subagent", $"sub:{label}");
                 // Poll the capture lane's live activity onto the job each loop iteration so
                 // /background jobs shows real progress (tool calls, current action) not bare
@@ -163,6 +167,7 @@ public static class DetachedRunner
                 var (raw, status, _, _) = await MultiAgentOrchestrator.RunSubAgentAsync(
                     jobSpecialist, job.Goal, maxIters, job.Cts.Token, prodMode: false, hiddenCapture: true, label: label);
                 job.Cts.Token.ThrowIfCancellationRequested();
+                reported = status;
                 lock (_gate)
                 {
                     job.Cts.Token.ThrowIfCancellationRequested();
@@ -185,7 +190,12 @@ public static class DetachedRunner
             }
             finally
             {
-                if (job.Label is { } held) ParallelSwarmOrchestrator.ReleaseInstanceLabel(held);
+                // The end is told before the name is free again.
+                MuxConsole.EmitDelegationEnd(from, label, job.Id, job.Status switch
+                {
+                    DetachedStatus.Done => "success", DetachedStatus.Cancelled => "cancelled", _ => reported ?? "error",
+                });
+                ParallelSwarmOrchestrator.ReleaseInstanceLabel(label);
                 job.Cts.Dispose();
                 // After the status is final and outside _gate.
                 State.HookWorker.Emit("job_end", job.Agent, summary: job.Status.ToString().ToLowerInvariant(),
