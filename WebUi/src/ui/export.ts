@@ -3,13 +3,13 @@
 import { html, render } from 'mux';
 import { Markdown } from './md.js';
 import { openDialog } from './pop.js';
-import { loadHistory, targetOf, type Session } from '../session.js';
+import { loadHistory, labelOf, targetOf, type Session } from '../session.js';
 import { toast } from '../app.js';
 
 export type Format = 'md' | 'html';
 const value = (v: any): string => String(v?.value ?? v ?? '');
 const said = (parts: any[]) => parts.filter((p) => (p.kind === 'user' || p.kind === 'text' || p.kind === 'tool') && !p.undone);
-const call = (p: any) => `${p.tool} ${targetOf(p.args)}`.trim();
+const call = (p: any) => `${labelOf(p.tool)} ${targetOf(p.args)}`.trim();
 
 export function toMarkdown(title: string, parts: any[]): string {
   const out = [`# ${title}`];

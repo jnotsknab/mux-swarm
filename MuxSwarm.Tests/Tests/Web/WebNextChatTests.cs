@@ -76,6 +76,20 @@ public sealed class WebNextChatTests(BrowserFixture browser) : IClassFixture<Bro
     });
 
     [BrowserFact]
+    public Task TheToolsForExtensions_HaveAPlainLabel() => Run(async c =>
+    {
+        c.Emit(new { type = "agent_turn_start", agent = "MuxAgent" });
+        foreach (var tool in new[] { "app_open", "app_tool", "ui_layout", "ui_look", "Notes_read_file" })
+            c.Emit(new { type = "tool_call", agent = "MuxAgent", tool, callId = tool, args = """{"name":"clock"}""" }, new { type = "tool_result", tool, callId = tool, result = "ok" },
+                new { type = "stream", agent = "MuxAgent", text = "Next." }, new { type = "stream_end", agent = "MuxAgent" });
+        await Expect(c.Transcript.Locator("[data-mux=tool] > .tool-row > b")).ToHaveTextAsync(["open extension", "use extension", "arrange panels", "change the look", "read file"]);
+        await Expect(c.Transcript.Locator("[data-mux=tool] > .tool-row").First).ToHaveAttributeAsync("title", "app_open");
+        c.Emit(new { type = "tool_call", agent = "MuxAgent", tool = "app_open", callId = "last", args = """{"name":"clock"}""" });
+        await Expect(c.Page.Locator(".transcript .status")).ToContainTextAsync("Running open extension");
+        await Expect(c.Page.Locator(".thr.on .l2")).ToContainTextAsync("open extension clock");
+    });
+
+    [BrowserFact]
     public Task ACodeBlockInsideAListItem_IsACodeBlock() => Run(async c =>
     {
         c.Emit(new { type = "agent_turn_start", agent = "MuxAgent" },

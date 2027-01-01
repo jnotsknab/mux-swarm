@@ -63,6 +63,11 @@ public sealed partial class ExtensionNamingTests : IDisposable
     [InlineData("the app stays", true)] [InlineData("Open with default app", false)] [InlineData("/api/apps/", false)] [InlineData("apps/.trash", false)] [InlineData("app_open", false)]
     public void TheRuleFindsTheOldWords(string text, bool found) => Assert.Equal(found, Old(text).Length > 0);
 
+    /// <summary>The tools keep their names, which setups and extensions call; a row in the conversation reads like the rest of Mux.</summary>
+    [Theory]
+    [InlineData("app_open", "Open extension")] [InlineData("app_tool", "Use extension")] [InlineData("ui_layout", "Arrange panels")] [InlineData("ui_look", "Change the look")]
+    public void TheToolsForExtensions_HaveAPlainLabelInTheTerminal(string tool, string label) => Assert.Equal(label, ToolActionLabel.Describe(tool));
+
     /// <summary>Text in quotes in the files that talk about extensions: messages, tool descriptions, help, buttons.</summary>
     [Fact]
     public void VisibleText_SaysExtension()

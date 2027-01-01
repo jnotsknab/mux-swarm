@@ -1,5 +1,6 @@
 // Frames serve tags origin=daemon belong to the daemon lane, never to a conversation: one row per job.
 import { signal } from 'mux';
+import { labelOf } from '../../session.js';
 
 export interface Line { kind: 'md' | 'text' | 'tool'; text: string; cls?: string; callId?: string; summary?: string; detail?: string }
 export interface Job { key: string; thread: string; label: string; status: string; state: '' | 'done' | 'error'; buf: string; lines: Line[] }
@@ -43,7 +44,7 @@ export function daemonFrame(thread: string, ev: any, live: boolean) {
     case 'stream': if (!ev.reasoning) j.buf += ev.text || ''; break;
     case 'stream_end': case 'agent_turn_end': flush(); break;
     case 'tool_call':
-      j.lines.push({ kind: 'tool', text: String(ev.tool || 'tool').trim() + (ev.agent ? ' · ' + ev.agent : ''), callId: ev.callId });
+      j.lines.push({ kind: 'tool', text: labelOf(String(ev.tool || 'tool').trim()) + (ev.agent ? ' · ' + ev.agent : ''), callId: ev.callId });
       break;
     case 'tool_result': {
       const calls = j.lines.filter((l) => l.kind === 'tool' && l.detail === undefined);

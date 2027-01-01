@@ -43,6 +43,13 @@ internal static class ToolActionLabel
         ["build"] = "Building", ["compile"] = "Building", ["sleep"] = "Sleeping", ["pause"] = "Sleeping",
     };
 
+    // Tools whose name says something else than a user would.
+    private static readonly Dictionary<string, string> _names = new(StringComparer.Ordinal)
+    {
+        [Extensions.AppTools.OpenName] = "Open extension", [Extensions.AppTools.UseName] = "Use extension",
+        [Extensions.AppTools.LayoutName] = "Arrange panels", [Extensions.AppTools.LookName] = "Change the look",
+    };
+
     // Built-in verbs merged with extension overrides (ExtensionRegistry); null = built-ins only.
     // Swapped as a whole dictionary, never mutated, so readers need no lock.
     private static Dictionary<string, string>? _extensionVerbs;
@@ -71,6 +78,7 @@ internal static class ToolActionLabel
     /// </summary>
     public static string Describe(string? raw)
     {
+        if (raw is not null && _names.TryGetValue(raw, out var name)) return name;
         var tokens = Tokenize(raw);
         if (tokens.Count == 0) return "Working";
 

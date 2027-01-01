@@ -5,7 +5,7 @@ import { Icon } from './icons.js';
 import { register } from './parts.js';
 import { Mount, toolCard } from './ext.js';
 import { Clamp, CopyButton, anchor, folds, over, previewLines } from './fold.js';
-import { targetOf, opt } from '../session.js';
+import { labelOf, targetOf, opt } from '../session.js';
 
 /** Of one result, at most this much is put on the page; Copy still takes all of it. */
 export const CAP = 100_000;
@@ -13,7 +13,7 @@ const DIFF_LINES = 2000;
 
 export const secs = (ms: number | null) => (ms == null || ms < 100 ? '' : ms < 10_000 ? `${(ms / 1000).toFixed(1)}s` : ms < 60_000 ? `${Math.round(ms / 1000)}s` : `${Math.floor(ms / 60_000)}m ${Math.round(ms / 1000) % 60}s`);
 /** The server a tool comes from is in the row's tooltip: the name alone says what happened. */
-export const short = (tool: string) => tool.replace(/^[A-Z][A-Za-z0-9-]*_(?=[a-z])/, '').replace(/_/g, ' ');
+export const short = (tool: string) => labelOf(tool).replace(/^[A-Z][A-Za-z0-9-]*_(?=[a-z])/, '').replace(/_/g, ' ');
 
 const isDiff = (t: string) => /(^|\n)@@ /.test(t) || /(^|\n)--- (?!STD)\S.*\n\+\+\+ \S/.test(t);
 /** What an edit changed, from the call's own arguments, when the result carries no diff. */

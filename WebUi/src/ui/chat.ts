@@ -4,7 +4,7 @@ import { Icon } from './icons.js';
 import { Markdown } from './md.js';
 import { register, Safe } from './parts.js';
 import { Composer, submit, run } from './composer.js';
-import { opt, type Session, type Item, type SubRow } from '../session.js';
+import { labelOf, opt, type Session, type Item, type SubRow } from '../session.js';
 import { Above, thinking } from './ext.js';
 import { Clamp, CopyButton, anchor, folds, over, previewLines } from './fold.js';
 import { Group, Single, ToolCard, secs } from './tools.js';
@@ -125,7 +125,7 @@ function Done({ it }: { it: any }) {
 function SubAgent({ row, shut }: { row: SubRow; shut: boolean }) {
   row.v.value;      // the row object stays the same, so this is what draws it again
   const [open, set] = useState(false), preview = row.parts.length ? row.parts[row.parts.length - 1] : null;
-  const last = !preview ? row.summary || row.task : preview.kind === 'text' ? preview.buf.slice(-160) : preview.tool;
+  const last = !preview ? row.summary || row.task : preview.kind === 'text' ? preview.buf.slice(-160) : labelOf(preview.tool);
   return html`<div class=${'sub' + (open ? ' open' : '')}><button type="button" class="tool-row" aria-expanded=${open} onClick=${(e: any) => { anchor(e.currentTarget); set(!open); }}>
       <${Icon} name="chevron" size=${12}/><span class=${'mark ' + (row.state === 'done' ? (row.how === 'off' ? '' : row.how) : 'run')}></span><b>${row.agent}</b><span class="label">${row.label}</span><span class="target">${open ? '' : String(last).replace(/[#>*_`-]/g, ' ').replace(/\s+/g, ' ')}</span></button>
     <div class="fold" data-open=${open}><div inert=${!open || shut}>${open && html`<div class="sub-body">

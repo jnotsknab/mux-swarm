@@ -28,6 +28,9 @@ const listeners = new Set<(s: Session, e: any) => void>();
 export const onEvent = (fn: (s: Session, e: any) => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 
 export const targetOf = (a: any): string => short(String((a && (a.path || a.command || a.code || a.filter || a.pattern || a.name || a.query || a.url || a.to || a.agentName || a.goal)) || '').split('\n')[0].slice(0, 160));
+/** Tools whose name says something else than a user would: what is shown for them. */
+const LABEL: Record<string, string> = { app_open: 'open extension', app_tool: 'use extension', ui_layout: 'arrange panels', ui_look: 'change the look' };
+export const labelOf = (tool: string): string => LABEL[tool] || tool;
 /** A long path keeps its end: that is the part that tells files apart. */
 function short(t: string): string {
   if (!/^([a-z]:[\\/]|\/)/i.test(t)) return t;
@@ -304,8 +307,8 @@ export class Session {
         this.working.value = true;
         this.endText();
         this.add(it);
-        this.status.value = 'Running ' + it.tool;
-        this.line(it.tool + ' ' + targetOf(it.args));
+        this.status.value = 'Running ' + labelOf(it.tool);
+        this.line(labelOf(it.tool) + ' ' + targetOf(it.args));
         return;
       }
       case 'tool_result': case 'function_result': {
@@ -527,7 +530,7 @@ export class Session {
         const it = this.call(ev);
         it.key = ++this.seq; it.sub = r;
         r.parts.push(it);
-        this.update(r, 'running', it.tool);
+        this.update(r, 'running', labelOf(it.tool));
         return true;
       }
       case 'tool_result': case 'function_result':
