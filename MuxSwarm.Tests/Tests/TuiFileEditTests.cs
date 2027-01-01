@@ -20,12 +20,14 @@ public sealed class TuiFileEditTests : IDisposable
 
     private readonly string _root = Directory.CreateTempSubdirectory("mux-edit").FullName;
     private readonly AppConfig _old = App.Config;
+    private readonly string _workspace = PlatformContext.WorkspaceRoot;
     private string Sandbox => Path.Combine(_root, "sandbox");
 
     public TuiFileEditTests()
     {
         Directory.CreateDirectory(Path.Combine(Sandbox, "tools"));
         Directory.CreateDirectory(Path.Combine(Sandbox, "Configs"));
+        PlatformContext.WorkspaceRoot = Directory.CreateDirectory(Path.Combine(_root, "workspace")).FullName;   // a short name is looked for there first
         App.Config = new AppConfig();
         App.Config.Filesystem.SandboxPath = Sandbox;
         App.Config.Filesystem.AllowedPaths = [Sandbox, _root];
@@ -36,6 +38,7 @@ public sealed class TuiFileEditTests : IDisposable
     public void Dispose()
     {
         App.Config = _old;
+        PlatformContext.WorkspaceRoot = _workspace;
         FileEdit.DraftsOverride = null;
         try { Directory.Delete(_root, recursive: true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
