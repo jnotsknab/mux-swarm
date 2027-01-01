@@ -126,6 +126,13 @@ public sealed class WebNextWidthTests(BrowserFixture browser) : IClassFixture<Br
                 """, width));
     });
 
+    [BrowserFact]
+    public Task TheStartPage_OffersOnlyWhatRunsHere() => Run(false, "light", [], async page =>
+    {
+        await Expect(page.Locator(".welcome .keys")).ToContainTextAsync("commands");
+        Assert.DoesNotContain("!", await page.Locator(".welcome .keys").InnerTextAsync());
+    });
+
     private const string Afloat = """{"v":1,"next":5,"cur":0,"ws":[{"root":{"id":"n1","tabs":["chat"],"active":"chat"},"floats":[{"panel":"log","x":0.2,"y":0.2,"w":0.4,"h":0.4}],"max":null,"focus":"chat"},{"root":null,"floats":[],"max":null,"focus":null},{"root":null,"floats":[],"max":null,"focus":null},{"root":null,"floats":[],"max":null,"focus":null}],"docks":{"left":{"tabs":["sessions"],"active":"sessions","size":0.22,"open":true},"right":{"tabs":[],"active":null,"size":0.28,"open":false},"bottom":{"tabs":[],"active":null,"size":0.3,"open":false}}}""";
 
     [BrowserTheory]

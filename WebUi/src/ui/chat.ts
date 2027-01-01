@@ -234,7 +234,7 @@ function Welcome({ session }: { session: Session }) {
     <div class="row wrap">${!session.mode.value && html`<button type="button" class="btn" onClick=${() => run(session, '/agent')}>New session</button>`}
       ${last && html`<button type="button" class="btn" onClick=${() => resume(last.name)}>Resume last</button>`}</div>
     ${tip && html`<p class="tip">${tip}</p>`}
-    <p class="keys"><span><kbd>/</kbd> commands</span><span><kbd>@</kbd> files</span><span><kbd>!</kbd> run a command yourself</span><span><kbd>↑</kbd> history</span><span><kbd>Esc</kbd> stop</span><span><kbd>Ctrl L</kbd> clear the screen</span></p></div>`;
+    <p class="keys"><span><kbd>/</kbd> commands</span><span><kbd>@</kbd> files</span><span><kbd>↑</kbd> history</span><span><kbd>Esc</kbd> stop</span><span><kbd>Ctrl L</kbd> clear the screen</span></p></div>`;
 }
 
 /** A saved conversation: the end first, earlier parts on request. What is being read stays in place. */
