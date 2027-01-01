@@ -267,7 +267,7 @@ progress { appearance: none; width: 100%; height: 5px; border: 0; border-radius:
 .thr .face { --cut: var(--fill); }
 @media (forced-colors: active) { :is(.thr, .ses)[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
 .thr:focus-visible, .ses:focus-visible { outline-offset: -2px; }
-:is(.thr, .ses)[aria-current="true"] :is(time, .l3, .snip), .wire.on:is(.is-idle, .is-done) .l2 { color: color-mix(in srgb, var(--muted) 45%, var(--text)); }
+:is(.thr, .ses)[aria-current="true"] :is(time, .l3, .snip), .wire.on:is(.is-idle, .is-done) .l2 { color: color-mix(in srgb, var(--muted) 30%, var(--text)); }
 .thr .l1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .thr .name { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
 .thr:is(.is-waiting, .is-failed, .is-unread) .name { font-weight: 600; }
@@ -667,10 +667,10 @@ pre.raw { margin: 0; max-width: 100%; overflow: auto; white-space: pre-wrap; ove
 .suggest [aria-selected="true"], .suggest button:hover { background: var(--tint); }
 .pickers { display: flex; align-items: center; gap: 2px; min-width: 0; margin: 0 -7px; } .pickers > .p-model { margin-left: auto; color: var(--text); }
 .pick, .gauge, .logbtn { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 7px; border-radius: var(--radius); font-size: var(--small); color: var(--text); white-space: nowrap; min-width: 0; }
-.pick, .gauge { color: var(--muted); } .pick:hover, .gauge:hover, .pick[aria-expanded="true"] { color: var(--text); }
+.pick, .gauge { color: color-mix(in srgb, var(--muted) 80%, var(--text)); } .pick:hover, .gauge:hover, .pick[aria-expanded="true"] { color: var(--text); }
 .pick > span { overflow: hidden; text-overflow: ellipsis; max-width: 21ch; } .pick .icon { transform: rotate(90deg); opacity: .6; }
 .pick:hover, .gauge:hover, .logbtn:hover, .pick[aria-expanded="true"], .gauge[aria-expanded="true"] { background: var(--tint); }
-.pickers > .p-setup { display: none; color: var(--text); } .p-setup > span { max-width: none; } .p-setup em { font-style: normal; color: var(--muted); }
+.pickers > .p-setup { display: none; color: var(--text); } .p-setup > span { max-width: none; } .p-setup em { font-style: normal; color: color-mix(in srgb, var(--muted) 80%, var(--text)); }
 @container (max-width: 430px) {
   .pickers > .pick:not(.p-setup) { display: none; } .pickers > .p-setup { display: inline-flex; }
   .composer .stop > span { display: none; }
