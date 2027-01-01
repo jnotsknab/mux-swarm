@@ -125,4 +125,32 @@ public sealed class WebNextWidthTests(BrowserFixture browser) : IClassFixture<Br
                 }
                 """, width));
     });
+
+    private const string Afloat = """{"v":1,"next":5,"cur":0,"ws":[{"root":{"id":"n1","tabs":["chat"],"active":"chat"},"floats":[{"panel":"log","x":0.2,"y":0.2,"w":0.4,"h":0.4}],"max":null,"focus":"chat"},{"root":null,"floats":[],"max":null,"focus":null},{"root":null,"floats":[],"max":null,"focus":null},{"root":null,"floats":[],"max":null,"focus":null}],"docks":{"left":{"tabs":["sessions"],"active":"sessions","size":0.22,"open":true},"right":{"tabs":[],"active":null,"size":0.28,"open":false},"bottom":{"tabs":[],"active":null,"size":0.3,"open":false}}}""";
+
+    [BrowserTheory]
+    [InlineData("right", false)]
+    [InlineData("bottom", false)]
+    [InlineData("right", true)]
+    public Task AFloatDraggedByItsTitle_ShowsWhereItDocks_AndDocks(string side, bool escape) => Run(false, "light", [], async page =>
+    {
+        var panel = page.Locator(".pane[data-panel=log]");
+        var first = (await panel.BoundingBoxAsync())!;
+        var bar = (await page.Locator(".frame.afloat .bar").BoundingBoxAsync())!;
+        var ws = (await page.Locator(".ws").BoundingBoxAsync())!;
+        await page.Mouse.MoveAsync(bar.X + bar.Width / 2, bar.Y + 10);
+        await page.Mouse.DownAsync();
+        await page.Mouse.MoveAsync(bar.X + bar.Width / 2 + 60, bar.Y + 60, new() { Steps = 4 });
+        await Expect(page.Locator(".drop, .ghost")).ToHaveCountAsync(0);             // over a tile it only floats
+        if (side == "right") await page.Mouse.MoveAsync(ws.X + ws.Width - 8, 400, new() { Steps = 6 });
+        else await page.Mouse.MoveAsync(700, ws.Y + ws.Height - 8, new() { Steps = 6 });
+        await Expect(page.Locator(".drop")).ToBeVisibleAsync();
+        await Expect(page.Locator(".ghost")).ToContainTextAsync("dock " + side);
+        if (escape) await page.Keyboard.PressAsync("Escape");
+        await page.Mouse.UpAsync();
+        await Expect(page.Locator(".drop, .ghost")).ToHaveCountAsync(0);
+        await Expect(page.Locator($".sash[aria-label='Resize the {side} dock']")).ToHaveCountAsync(escape ? 0 : 1);
+        await Expect(page.Locator(".frame.afloat")).ToHaveCountAsync(escape ? 1 : 0);
+        if (escape) Assert.Equal((first.X, first.Y), ((await panel.BoundingBoxAsync())! is var b ? (b.X, b.Y) : default));
+    }, Afloat);
 }

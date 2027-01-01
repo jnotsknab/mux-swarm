@@ -243,12 +243,15 @@ const px = (r: any) => `left:${r.x}px;top:${r.y}px;width:${Math.max(0, r.w)}px;h
 const within = (r: any, x: number, y: number) => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
 
 // Where a dragged panel would land: the outer edge of the window = a dock, a tile's title bar or middle = tab,
-// its outer quarter = split.
-function dropAt(x: number, y: number, panel: string): any {
+// its outer quarter = split. A floating panel only docks: over a tile it floats.
+function edgeAt(x: number, y: number): any {
   const { w, h } = box.value, EDGE = 28;
-  if (x < EDGE) return { dock: 'left', r: { x: 0, y: 0, w: w * 0.22, h } };
-  if (x > w - EDGE) return { dock: 'right', r: { x: w * 0.7, y: 0, w: w * 0.3, h } };
-  if (y > h - EDGE) return { dock: 'bottom', r: { x: 0, y: h * 0.7, w, h: h * 0.3 } };
+  return x < EDGE ? { dock: 'left', r: { x: 0, y: 0, w: w * 0.22, h } } : x > w - EDGE ? { dock: 'right', r: { x: w * 0.7, y: 0, w: w * 0.3, h } }
+    : y > h - EDGE ? { dock: 'bottom', r: { x: 0, y: h * 0.7, w, h: h * 0.3 } } : null;
+}
+function dropAt(x: number, y: number, panel: string): any {
+  const edge = edgeAt(x, y);
+  if (edge) return edge;
   const f = frames().find((r) => within(r, x, y));
   if (!f) return null;
   const u = (x - f.x) / f.w, v = (y - f.y) / f.h, d: any = { left: u, right: 1 - u, top: v, bottom: 1 - v };
@@ -293,7 +296,7 @@ function startDrag(e: any, panel: string) {
     if (!moved && Math.hypot(m.clientX - sx, m.clientY - sy) < 6) return;
     moved = true;
     const x = m.clientX - host.left, y = m.clientY - host.top;
-    if (f0) { const a = areas(lay.value).area; drag.value = { still: true }; act('floatBox', panel, { ...f0, x: f0.x + (m.clientX - sx) / a.w, y: f0.y + (m.clientY - sy) / a.h }); }
+    if (f0) { const a = areas(lay.value).area; const drop = edgeAt(x, y); drag.value = { still: true, panel: drop && panel, x, y, drop }; act('floatBox', panel, { ...f0, x: f0.x + (m.clientX - sx) / a.w, y: f0.y + (m.clientY - sy) / a.h }); }
     else drag.value = { panel, x, y, drop: dropAt(x, y, panel) };
   }, (how) => {
     const d = drag.value, ok = how === 'up';
