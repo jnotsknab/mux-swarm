@@ -77,7 +77,7 @@ header { flex: none; display: flex; align-items: center; gap: 6px; height: 46px;
 .corner { position: absolute; width: 14px; height: 14px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 55%, var(--edge) 55% 62%, transparent 62% 74%, var(--edge) 74% 81%, transparent 81%); }
 .drop { position: absolute; z-index: 90; background: color-mix(in srgb, var(--accent) 16%, transparent); border: 1.5px solid var(--accent); border-radius: var(--radius); pointer-events: none; transition: left var(--t1), top var(--t1), width var(--t1), height var(--t1); }
 .ghost { position: absolute; z-index: 91; left: 0; top: 0; display: flex; align-items: center; gap: 6px; padding: 4px 10px; background: var(--input); border: 1px solid var(--edge); border-radius: var(--radius); box-shadow: var(--lift); pointer-events: none; white-space: nowrap; } .dragging, .dragging * { cursor: grabbing !important; user-select: none; }
-.blank { padding: 24px 20px; display: grid; gap: 12px; justify-items: start; } .blank.center { position: absolute; inset: 0; place-content: center; justify-items: center; } .blank pre { max-width: 100%; }
+.blank { padding: 24px 20px; display: grid; gap: 12px; justify-items: start; align-content: start; } .blank.center { position: absolute; inset: 0; place-content: center; justify-items: center; } .blank pre { max-width: 100%; }
 .failure { padding: 16px 18px; display: grid; gap: 10px; animation: rise var(--t2) var(--out); } .failure p { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; } .failure .icon { color: var(--red); } .failure pre { color: var(--red); max-height: 200px; }
 
 /* chat */
