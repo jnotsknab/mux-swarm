@@ -27,7 +27,12 @@ export function startLayout(): Layout {
 }
 const saved = stored<any>('layout', null);
 function restore(): Layout {
-  try { return read(saved.peek()) || startLayout(); } catch { return startLayout(); }
+  try {
+    const s = read(saved.peek()) || startLayout();
+    // Settings used to open over the whole workspace, with nothing on screen that led back to the conversation.
+    for (const w of s.ws) if (w.max === 'settings') w.max = null;
+    return s;
+  } catch { return startLayout(); }
 }
 export const lay = signal<Layout>(location.search.includes('safe=1') ? startLayout() : restore());
 lay.subscribe((s) => { saved.value = s; });
@@ -123,8 +128,6 @@ export function openPanel(id: string) {
   const side = dockOf(lay.value, id);
   if (side) { if (id === 'sessions') collapsed.value = false; if (isPhone()) drawer.value = side; }
   else drawer.value = null;
-  // Today's page needs room: it opens filling the workspace.
-  if (id === 'settings' && ws().max !== id && !side) act('max', id);
   grab(id);
 }
 export function closePanel(id: string) {
@@ -141,7 +144,8 @@ export function toggleSidebar() {
   else act('toggleDock', side, false);
 }
 sidebarHooks.toggle = toggleSidebar;
-sidebarHooks.close = () => { drawer.value = null; if (ws().focus !== 'chat' && panelsOf(ws()).includes('chat')) act('focus', 'chat'); };
+/** A thread or saved session was picked: the conversation comes to the front, wherever it is. */
+sidebarHooks.close = () => { lay.value = roomFor(lay.value, 'chat'); drawer.value = isPhone() ? dockOf(lay.value, 'chat') : null; };
 export function verb(kind: string, dir: string) { const s = lay.value, dock = kind === 'resize' && ws().focus && dockOf(s, ws().focus!); lay.value = dock ? asDrawn(go(asDrawn(s), frames(), kind, dir)) : go(s, frames(), kind, dir); grab(ws().focus!); }
 function grab(id: string) {
   requestAnimationFrame(() => {
