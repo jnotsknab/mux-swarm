@@ -1108,7 +1108,7 @@ public static partial class ServeMode
     private static object TriggerView(DaemonTrigger t)
     {
         DateTime? next = null;
-        if (string.Equals(t.Type, "cron", StringComparison.OrdinalIgnoreCase) &&
+        if (!t.Muted && string.Equals(t.Type, "cron", StringComparison.OrdinalIgnoreCase) &&
             !string.IsNullOrWhiteSpace(t.Schedule))
         {
             try { next = CronExpression.Parse(t.Schedule!)?.GetNextOccurrence(DateTime.Now); }

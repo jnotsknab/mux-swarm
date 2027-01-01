@@ -127,6 +127,20 @@ public sealed class ConfigFileRoutesTests : IAsyncLifetime
         Assert.Equal(["byhand"], Saved().Daemon!.Triggers.Select(t => t.Id));
     }
 
+    [Fact]
+    public async Task MutingATrigger_IsSaved_AndItHasNoNextRun()
+    {
+        App.Config.Daemon = new DaemonConfig();
+        var answer = await Post("/api/daemon/byhand/toggle", """{"enabled":false}""");
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        Assert.True(Assert.Single(Saved().Daemon!.Triggers).Muted);
+        using var list = JsonDocument.Parse(await _http.GetStringAsync("/api/daemon"));
+        var item = list.RootElement.GetProperty("items")[0];
+        Assert.Equal((false, "muted", false), (item.GetProperty("enabled").GetBoolean(), item.GetProperty("state").GetString(), item.TryGetProperty("nextFire", out _)));
+        Assert.Equal(HttpStatusCode.OK, (await Post("/api/daemon/byhand/toggle", """{"enabled":true}""")).StatusCode);
+        Assert.False(Assert.Single(Saved().Daemon!.Triggers).Muted);
+    }
+
     [Theory]
     [InlineData("/api/speech/voice", """{"voice":"alloy"}""")]
     [InlineData("/api/ext/tool/enable", """{"on":false}""")]
