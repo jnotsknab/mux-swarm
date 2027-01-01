@@ -97,7 +97,10 @@ header { flex: none; display: flex; align-items: center; gap: 6px; height: 46px;
 .divider { display: flex; align-items: center; gap: 12px; margin: 14px 0 4px; font-size: var(--small); font-style: italic; color: var(--muted); } .divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); } .note { font-size: var(--ui-size); color: var(--muted); white-space: pre-wrap; } .note.warning { color: var(--amber); } .note.error { color: var(--red); } .status { display: flex; align-items: center; gap: 8px; padding: 6px 0; color: var(--muted); } .status .word { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: fade-in 220ms ease-out; } :root[data-motion="less"] .status .word { animation: none; }
 .welcome { padding: 6cqw 0 20px; } .welcome h1 { font-size: clamp(26px, 6cqw, 38px); font-weight: 500; line-height: 1.12; } .welcome > p { margin: 10px 0 20px; color: var(--muted); font-size: var(--prose-size); max-width: 46ch; } .starters { border-top: 1px solid var(--border); } .starters button { display: grid; width: 100%; padding: 11px 2px; border-bottom: 1px solid var(--border); transition: padding var(--t2) var(--out), background var(--t1); } .starters button:hover { background: var(--tint); padding-left: 10px; } .starters b { font-weight: 600; font-size: var(--prose-size); }
 @container (max-width: 480px) { .ask form { flex: 1 1 100%; } .ask form + .btn { margin-left: auto; } } .latest-at { position: relative; height: 0; display: grid; justify-items: center; z-index: 2; } .latest { position: absolute; bottom: 10px; box-shadow: var(--lift); animation: rise var(--t2) var(--out); }
-.composer { position: relative; width: min(calc(100% - 28px), 704px); margin: 0 auto 14px; padding: 9px 10px 8px 14px; background: var(--input); border: 1px solid var(--edge); border-radius: 4px; } .composer:focus-within { border-color: var(--accent); } .composer textarea { display: block; width: 100%; min-height: calc(1.5em + 2px); padding: 1px 0; border: 0; background: none; resize: none; outline: none; font-size: var(--ui-size); line-height: 1.5; } .composer .row { margin-top: 6px; min-height: 30px; }
+/* One flat card in three tiers: agent and model, the text, the buttons. No frame; the line at its foot is brighter while it has the keyboard. */
+.composer { --box: color-mix(in srgb, var(--text) 3.5%, var(--card)); position: relative; width: min(calc(100% - 28px), 704px); margin: 0 auto 14px; padding: 12px 16px 11px; border: 0 solid var(--edge); border-radius: min(12px, var(--radius) * 3) min(12px, var(--radius) * 3) 0 0; }
+.composer::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; pointer-events: none; background: linear-gradient(to right, var(--accent), color-mix(in srgb, var(--accent) 45%, var(--blue)) 50%, var(--edge)); opacity: .55; transition: opacity var(--t2); } .composer:focus-within::after { opacity: 1; }
+.composer textarea { display: block; width: 100%; min-height: calc(3em + 2px); margin: 7px 0 0; padding: 1px 0; border: 0; background: none; resize: none; outline: none; font-size: var(--ui-size); line-height: 1.5; } .composer .row { margin-top: 6px; min-height: 30px; }
 .suggest { position: absolute; left: -1px; right: -1px; bottom: calc(100% + 6px); background: var(--input); border: 1px solid var(--edge); border-radius: 4px; box-shadow: var(--lift); padding: 4px; animation: rise var(--t2) var(--out); z-index: 3; } .suggest button { display: flex; gap: 12px; width: 100%; padding: 5px 9px; border-radius: var(--radius); } .suggest b { font: 500 var(--code)/1.8 var(--mono); white-space: nowrap; } .suggest span { flex: 1; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .suggest [aria-selected="true"], .suggest button:hover { background: var(--tint); }
 
 /* panels */
@@ -411,8 +414,8 @@ button.chan.free { padding-top: 5px; padding-bottom: 5px; }
 .diff .add { background: color-mix(in srgb, var(--green) 18%, transparent); }
 .diff .del { background: color-mix(in srgb, var(--red) 18%, transparent); }
 .diff .hunk { color: var(--blue); }
-/* One row: attach, the choices, context use, send. In a narrow box the choices fold into one button with a menu. */
-.composer { container-type: inline-size; padding: 9px 9px 8px 14px; }
+/* In a narrow box the choices of the top tier fold into one button with a menu. */
+.composer { container-type: inline-size; }
 .composer .row { flex-wrap: nowrap; gap: 6px; } .composer .row > .ib { margin-left: -5px; }
 .files-strip { display: flex; flex-wrap: wrap; gap: 6px; }
 .files-strip span { display: inline-flex; align-items: center; gap: 4px; font-size: var(--small); padding: 2px 8px; border: 1px solid var(--border); border-radius: var(--radius); }
@@ -426,7 +429,7 @@ button.chan.free { padding-top: 5px; padding-bottom: 5px; }
 @media (max-width: 720px) { header .spaces, footer .keys { display: none; } }
 .dock-in { container-type: inline-size; line-height: round(1.45em, 1px); } .dock-in .l3 { line-height: 17px; } @container (max-width: 270px) { .dock-foot span { display: none; } .dock-foot button { padding: 7px 0; } }
 /* Fingers need more room than a mouse. */
-@media (hover: none) and (max-width: 760px) { header { height: 50px; } header .hb { min-width: 42px; width: 42px; height: 42px; } .composer .btn, .composer .ib, .pickers .pick { min-height: 44px; height: 44px; } .composer .ib { width: 40px; } .composer textarea { font-size: max(16px, var(--ui-size)); } .tool-row { min-height: 36px; } .opt { min-height: 44px; } .dock-foot button { padding: 8px 0 6px; } .ask .btn, .ask .field { min-height: 42px; } }
+@media (hover: none) and (max-width: 760px) { header { height: 50px; } header .hb { min-width: 42px; width: 42px; height: 42px; } .composer .btn, .composer .ib, .pickers .pick { min-height: 44px; height: 44px; } .composer .ib { width: 40px; } .composer .pickers { margin-block: -10px; } .composer .mbar { margin-block: 0 -6px; } .composer .row > .ib:first-of-type { margin-left: -12px; } .composer textarea { min-height: calc(1.5em + 2px); font-size: max(16px, var(--ui-size)); } .tool-row { min-height: 36px; } .opt { min-height: 44px; } .dock-foot button { padding: 8px 0 6px; } .ask .btn, .ask .field { min-height: 42px; } }
 .where { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 8px; } .logo + .where { border-left: 1px solid var(--border); margin-left: 8px; }
 .pane.docked { border-radius: 0; background: var(--bg); box-shadow: none; }
 .pane.docked .dock-in { width: 100%; }
@@ -500,7 +503,7 @@ body { line-height: calc(1.45 * var(--lh, 1)); }
 :root[data-names="false"][data-times="false"] .dateline { padding-top: 0; }
 .menu, .setup, .pop { background: color-mix(in srgb, var(--input) var(--menu-opacity, 100%), transparent); backdrop-filter: blur(10px); }
 .palette, .suggest { background: color-mix(in srgb, var(--input) var(--palette-opacity, 100%), transparent); backdrop-filter: blur(10px); }
-.composer { background: color-mix(in srgb, var(--input) var(--composer-opacity, 100%), transparent); }
+.composer { background: color-mix(in srgb, var(--box) var(--composer-opacity, 100%), transparent); }
 :root[data-flat="true"] { --lift: none; }
 :root[data-flat="true"] :is(.menu, .setup, .pop, .palette, .suggest) { backdrop-filter: none; box-shadow: none; }
 .actions-menu { width: min(300px, calc(100vw - 16px)); } .actions-menu small { margin-left: auto; font-family: var(--mono); } .actions-menu .link { font-size: var(--small); margin: 4px 8px; }
@@ -647,33 +650,29 @@ pre.raw { margin: 0; max-width: 100%; overflow: auto; white-space: pre-wrap; ove
 
 /* message box */
 .composer .mbar { gap: 4px; }
+.composer .btn { background: none; border-color: transparent; color: var(--text); } .composer .btn:hover:not(:disabled) { background: var(--tint); border-color: transparent; }
+.composer .send { margin-right: -11px; font-weight: 600; } .composer .send:disabled { color: var(--muted); border-color: transparent; }
 .files-strip img { width: 26px; height: 26px; object-fit: cover; border-radius: 2px; }
 .composer-body { display: block; }
-.fold-box { position: absolute; top: -11px; right: 14px; display: grid; place-items: center; width: 34px; height: 18px; color: var(--muted); background: var(--input); border: 1px solid var(--edge); border-radius: var(--radius); }
+.fold-box { position: absolute; top: -11px; right: 14px; display: grid; place-items: center; width: 34px; height: 18px; color: var(--muted); background: var(--card); border: 1px solid var(--edge); border-radius: var(--radius); }
 .fold-box:hover, .fold-box:focus-visible { opacity: 1; color: var(--text); border-color: var(--accent); }
 .composer.small { padding: 0; display: flex; align-items: center; gap: 6px; } .composer.small .composer-body, .composer.small .files-strip, .composer.small .suggest { display: none; }
 .cbar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px; color: var(--muted); } .cbar .icon { transform: rotate(-90deg); } .cbar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer.small .btn.stop { margin-right: 4px; }
-.suggest { position: absolute; left: -1px; right: -1px; bottom: calc(100% + 6px); border: 1px solid var(--edge); border-radius: 4px; box-shadow: var(--lift); padding: 4px; animation: rise var(--t2) var(--out); z-index: 3; max-height: min(42dvh, 340px); overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.suggest { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); border: 1px solid var(--edge); border-radius: 4px; box-shadow: var(--lift); padding: 4px; animation: rise var(--t2) var(--out); z-index: 3; max-height: min(42dvh, 340px); overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 .suggest button { display: flex; gap: 12px; width: 100%; padding: 5px 9px; border-radius: var(--radius); } .suggest b { font: 500 var(--code)/1.8 var(--mono); white-space: nowrap; } .suggest span { flex: 1; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .suggest [aria-selected="true"], .suggest button:hover { background: var(--tint); }
-.pickers { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.pickers { display: flex; align-items: center; gap: 2px; min-width: 0; margin: 0 -7px; } .pickers > .p-model { margin-left: auto; color: var(--text); }
 .pick, .gauge, .logbtn { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 7px; border-radius: var(--radius); font-size: var(--small); color: var(--text); white-space: nowrap; min-width: 0; }
-.pick small, .gauge small { font-size: 12px; color: var(--muted); font-style: italic; }
+.pick, .gauge { color: var(--muted); } .pick:hover, .gauge:hover, .pick[aria-expanded="true"] { color: var(--text); }
 .pick > span { overflow: hidden; text-overflow: ellipsis; max-width: 21ch; } .pick .icon { transform: rotate(90deg); opacity: .6; }
 .pick:hover, .gauge:hover, .logbtn:hover, .pick[aria-expanded="true"], .gauge[aria-expanded="true"] { background: var(--tint); }
-.p-setup { display: none; } .p-setup em { font-style: normal; }
-/* One row: the pickers keep their words, Send becomes its arrow first. */
-@container (max-width: 760px) { .composer:not(.busy) .btn.send > span { display: none; } .composer .btn.send { padding: 3px 10px; } }
-@container (max-width: 440px) { .p-setup em { display: none; } }
-@container (max-width: 700px) { .pick small { display: none; } }
-.composer.busy .pick small, .composer.busy .gauge small, .composer.busy .btn.stop > span { display: none; }
-@container (max-width: 610px) {
-  .pickers > .pick:not(.p-setup) { display: none; } .p-setup { display: inline-flex; } .gauge small { display: none; }
-  .composer .mbar .btn > span { display: none; }
+.pickers > .p-setup { display: none; color: var(--text); } .p-setup > span { max-width: none; } .p-setup em { font-style: normal; color: var(--muted); }
+@container (max-width: 430px) {
+  .pickers > .pick:not(.p-setup) { display: none; } .pickers > .p-setup { display: inline-flex; }
+  .composer .stop > span { display: none; }
 }
-@container (max-width: 380px) { .p-setup > span { max-width: 9ch; } }
-.pick.actions .icon { transform: none; opacity: 1; }
+.pick.actions { color: var(--text); } .pick.actions .icon { transform: none; opacity: 1; }
 /* Where the footer with the Log button is not shown (phones), the mark sits on the actions button. */
 @media (max-width: 720px) { .pick.actions.unread { position: relative; } .pick.actions.unread::after { content: ""; position: absolute; top: 6px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); } }
 @media (hover: hover) { .fold-box { opacity: 0; } .composer:hover .fold-box, .fold-box:focus-visible { opacity: .8; } }
