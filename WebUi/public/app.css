@@ -628,7 +628,7 @@ span.g-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-
 .cap-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); font-size: var(--small); } .cap-hint > span { flex: 1 1 220px; }
 .cleared { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; padding: 14px 0; color: var(--muted); font-size: var(--small); }
 pre.raw { margin: 0; max-width: 100%; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--code)/1.6 var(--mono); }
-.access { gap: 8px; align-items: center; } .access > .set-hint { flex: 1; min-width: 180px; margin: 0; } .server .access { margin-top: 10px; } .ws-access { padding: 6px 10px; border-bottom: 1px solid var(--edge); }
+.access { gap: 8px; align-items: center; } .access > .set-hint { flex: 1; min-width: 180px; margin: 0; } .server .access { margin-top: 10px; } .server > p.access { flex: 1 1 100%; margin: 0; } .ws-access { padding: 6px 10px; border-bottom: 1px solid var(--edge); }
 .g-signin { display: grid; gap: 6px; } .g-signin .set-hint { margin: 0; } .g-keep { display: flex; gap: 6px; align-items: center; font-size: var(--small); color: var(--muted); } .g-dot.asks { fill: var(--amber); background: var(--amber); }
 .share-body { display: grid; gap: 10px; padding: 0 8px 8px; max-width: 420px; } .share-body p { margin: 0; }
 .g-answer { max-height: 9em; overflow: auto; padding: 4px 2px 0; }
