@@ -708,9 +708,16 @@ Bot tokens and secrets should be set as environment variables in the operator's 
 `/onboard` runs a guided session (prompt: `Context/ONBOARD.md`) that learns how the user works and **applies the
 setup they confirm**, instead of only writing notes. `/setup` offers it at the end (default yes).
 
-- **Backup first:** before the session starts, Mux copies Config.json, Swarm.json, BRAIN.md and MEMORY.md (those that
-  exist) to `Configs/.onboard-backup-<utc timestamp>/` with a `manifest.tsv`. `/onboard undo` restores the newest
-  backup (files created later are left alone); then `/refresh`. If the backup fails, onboarding does not start.
+- **Backup first:** before the session starts, Mux copies Config.json, Swarm.json, BRAIN.md and MEMORY.md to `Configs/.onboard-backup-<utc timestamp>/` and notes what is in the folders for skills, agent
+  prompts, hooks (`Hooks/` and `<sandbox>/hooks/`) and extensions (`Extensions/`, `<sandbox>/apps/`), with a copy of their files up to 1 MB each and 64 MB in all. If the backup fails, onboarding does not start. A
+  session that changed nothing leaves no backup.
+- **The way back:** `/onboard undo` names what was made and asks. It restores changed files, takes away what the session made, and is in effect at once (settings, hooks, skills, extensions, tool servers; an open
+  web page also returns to the look from before, unless you chose another one since). Nothing is deleted: extensions go to `apps/.trash`, the rest stays in `Configs/.onboard-undone-<timestamp>/taken`. Later changes to
+  the four files go too. What you made after the session stays. Running it again goes one session further back. What a hook or program wrote, and packages it installed, are not part of it.
+- **`/onboard <wish>`** skips the questions about you and builds what you ask for: an extension, a look, a hook, a skill, a tool server, an agent, a schedule, a bridge. What runs a program or changes settings is shown in
+  full and needs your yes. `/onboard profile` is the whole session from the web page.
+- **In the web page** `/onboard` opens **Get started**, an included extension (`/extensions open onboarding`, palette, Extensions panel): "Make it yours", a tour, and what is new. It always works in the main conversation, also
+  when you type it in a thread, because hooks, tools and extensions belong to that process. It loosens no access: editing configuration files in the page still needs sign-in.
 - **Flow:** detect (OS, toolchains, language servers, container runtime, Tailscale, existing config; discovered by
   the agent with the platform's own commands, nothing hardcoded) -> a posture preset (Collaborative / Hands-on /
   Delegator / Away) that only pre-fills settings -> interfaces (web UI bind + auth, Zed, desktop, phone bridge) ->
@@ -1234,7 +1241,8 @@ Flags can be combined. Common stacks:
 ### System
 ```
 /onboard        Guided setup: profile (BRAIN.md + MEMORY.md) + config it applies after you confirm
-/onboard undo   Restore Config.json, Swarm.json, BRAIN.md, MEMORY.md from the latest onboarding backup
+/onboard <wish> Build what you ask for (an extension, a hook, a skill, a look), with a backup first
+/onboard undo   Restore the files and take away what the last onboarding session made
 /tools          List available MCP + native tools
 /skills         List loaded skills
 /extensions     Every extension: list; open, close, update, enable, disable, trust, untrust <name>; on [agent] turns them on and
@@ -2982,6 +2990,8 @@ script, starts a normal `/agent` session (your model and settings) whose first m
 - `args` (optional string array): `command` becomes the executable and each entry is passed verbatim, so paths with spaces need no quoting: `"command": "python", "args": ["C:/My Hooks/notify.py"]`. Without `args`, `command` is split once at the first space (legacy; a quoted path with spaces in the executable position breaks).
 - Hook stdout/stderr are captured, not inherited (stdout is the protocol under `--stdio`/`--acp`, and would draw over the TUI). Each line is surfaced as a muted/debug line `[Hook:<id>] ...` (`[Hook:<id>:stderr] ...`).
 - A crashed persistent hook is restarted on its next event; repeated crashes back off 1s, 2s, 4s ... up to 60s (events for it are skipped meanwhile). Staying up 60s resets the backoff.
+- **New hooks start without a restart.** After `/refresh` or an agent's `mux_refresh`, Mux shows each new or changed hook with its full command and asks before it runs. Where nobody can answer (sub-agents,
+  daemon runs, `--stdio`, ACP) it waits for the next start. Removed hooks end at once.
 - Payload: `tool_call` carries `args` (call arguments as JSON), `tool_result` carries `tool` and the result text in `summary`, and every event carries `goalId` when the run has one (`--goal-id`, or the id a continuous run generates).
 
 On an interactive start with hooks configured, Mux warns and asks "Proceed with hooks enabled?" (no = hooks muted for

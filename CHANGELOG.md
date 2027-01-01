@@ -28,11 +28,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A guide for loose wishes** in the `mux-guide` skill, which also explains the kinds of extensions, and tested recipes in the `extensions` skill: a video beside the chat, processor load, a theme.
 - **Jobs**, an extension that comes with Mux: give the agent tasks for the background. Each runs in its own session beside the conversation, shows its output and result, asks you
   when it needs you, and can be stopped. In the web page, in the terminal (`/jobs`) and as tools for the agent.
-
+- **Get started**, an extension that comes with Mux, offered once on the start page: say what Mux should do for you and the agent sets it up with you; a tour on the real page; what is new.
+- **`/onboard <wish>`** does the same in the terminal.
 - **The Extensions panel says when extensions are off** or the agent has no tools for them, with a button that turns them on.
 - **Schedules can be muted** with `/daemon mute` and `/daemon unmute`, or in the web page. A muted one is kept, does not fire, and can still be fired by hand.
 
 ### Changed
+- **The message box is one flat card**: agent and model at the top, the text, and attach, context and Send at the bottom.
+- **The open sidebar has cards and quiet labels instead of lines**, and the chosen thread or session is filled as a whole.
+- **`/onboard undo` takes away what the session made** (extensions, hooks, skills, prompts), brings the look back, and is in effect at once. Nothing is deleted.
+- **New and changed hooks start after `/refresh`**, once you have seen the command and said yes. Until now they needed a restart.
+- **`/onboard` typed in a thread** works in the main conversation.
+- `mux_refresh` tells the agent which tool servers connected, which did not and why, and which extensions have problems.
 - **Saved schedules run after every start**, in the terminal and with `--serve`, when the daemon is on. `/daemon on` and `/daemon off` are saved.
   Several Mux processes on one install run each schedule once; threads, jobs, ACP, `--goal` and `--stdio` runs never do.
 - **The activity line of the web page cycles the words of the terminal**, also those of an extension.
