@@ -254,6 +254,23 @@ public sealed class OnboardSnapshotTests : IDisposable
         Assert.True(Directory.Exists(Path.Combine(apps, "clock")));
     }
 
+    [Theory]
+    [InlineData("{ broken")]                                   // still as the setup left it
+    [InlineData("{\"agents\":[]}")]                            // Mux put a default in its place
+    public void ASwarmFileTheSetupBroke_GoesBackAsAWhole(string now)
+    {
+        Write(Cfg, "{}");
+        Write(Swarm, "{\"agents\":[{\"name\":\"Mine\"}]}");
+        var backup = OnboardSnapshot.Take(OnboardSnapshot.Files(Cfg, Swarm, Ctx), BackupRoot, DateTime.UtcNow)!;
+        Write(Swarm, "{ broken");
+        OnboardSnapshot.Close(backup);
+        Write(Swarm, now);
+        var plan = OnboardSnapshot.Look(backup);
+        Assert.Contains("the whole file", Assert.Single(plan.Files).What);
+        Assert.Empty(OnboardSnapshot.Undo(plan, MoveAway));
+        Assert.Equal("{\"agents\":[{\"name\":\"Mine\"}]}", File.ReadAllText(Swarm));
+    }
+
     private static string TakeBack(string start, string end, string now, out ConfigMerge.Result result)
     {
         static System.Text.Json.Nodes.JsonObject Of(string s) => ConfigMerge.Parse(System.Text.Encoding.UTF8.GetBytes(s))!;

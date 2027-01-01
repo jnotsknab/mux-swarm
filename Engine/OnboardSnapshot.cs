@@ -284,17 +284,21 @@ internal static class OnboardSnapshot
             plan.Files.Add((target, now, before, name + (Eq(now, end) ? "" : " (what was written into it since then is only in the copy)")));
             return;
         }
-        if (ConfigMerge.Parse(now) is not { } n || ConfigMerge.Parse(end) is not { } e || ConfigMerge.Parse(before) is not { } b || ConfigMerge.TakeBack(b, e, n) is not { } merged)
+        // Left unreadable by the setup, it was replaced with a default or is still broken: the whole file goes back.
+        var n = ConfigMerge.Parse(now);
+        var e = ConfigMerge.Parse(end);
+        bool whole = e is null;
+        if (ConfigMerge.Parse(before) is not { } b || (n is null && !whole) || (n is not null && ConfigMerge.TakeBack(b, e ?? n, n) is null))
         {
-            // Not readable as the setup left it: the whole file goes back.
-            if (Eq(now, end) && ConfigMerge.Parse(now) is null && ConfigMerge.Parse(before) is not null) plan.Files.Add((target, now, before, name));
-            else plan.Stays.Add($"{name}: it cannot be compared with the one from before");
+            plan.Stays.Add($"{name}: it cannot be compared with the one from before");
             return;
         }
+        if (n is null) { plan.Files.Add((target, now, before, name + ": the whole file, the setup left it unreadable")); return; }
+        var merged = ConfigMerge.TakeBack(b, e ?? n, n)!;
         plan.Stays.AddRange(merged.Changed.Select(k => $"{name}, {k}: changed since then"));
         plan.Stays.AddRange(merged.Safer.Select(k => $"{name}, {k}: the present value is the safer one"));
         if (JsonNode.DeepEquals(merged.Node, n)) return;
-        plan.Files.Add((target, now, JsonNode.DeepEquals(merged.Node, b) ? before : Encoding.UTF8.GetBytes(merged.Node.ToJsonString(Setup.Setup.CfgSerialOpts)), $"{name}: {string.Join(", ", merged.Back)}"));
+        plan.Files.Add((target, now, JsonNode.DeepEquals(merged.Node, b) ? before : Encoding.UTF8.GetBytes(merged.Node.ToJsonString(Setup.Setup.CfgSerialOpts)), whole ? name + ": the whole file, the setup left it unreadable" : $"{name}: {string.Join(", ", merged.Back)}"));
     }
 
     /// <summary>
