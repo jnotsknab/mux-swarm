@@ -63,7 +63,7 @@ public static class NativeToolRegistry
     {
         if (toolName.StartsWith(server + "_", StringComparison.OrdinalIgnoreCase)) return true;
         var v = VirtualServer(toolName);
-        return v is not null && server.Equals(v, StringComparison.OrdinalIgnoreCase);
+        return v is not null && (server.Equals(v, StringComparison.OrdinalIgnoreCase) || v == Extensions.AppTools.Server && Extensions.AppTools.IsServer(server));
     }
 
     /// <summary>True when an mcpServers entry is a native marker (no-op command/arg), not a real server.</summary>
@@ -112,6 +112,7 @@ public static class NativeToolRegistry
     {
         if (config.McpServers != null && config.McpServers.TryGetValue(serverName, out var cfg))
             return cfg.Enabled;
+        if (serverName == Extensions.AppTools.Server) return ServerEnabled(config, Extensions.AppTools.OldServer);
         return true; // not listed -> native default on; per-agent ToolFilter still gates delivery
     }
 
@@ -132,7 +133,7 @@ public static class NativeToolRegistry
         // Tools served by running (trusted) extension processes, named "{extension}_{tool}" so the
         // per-agent filter gates them by extension name exactly like an MCP server.
         pool.AddRange(Extensions.ExtensionTool.ForRunning());
-        // app_open, app_tool, ui_layout and ui_look, while extensions are on; agents get them by listing "Apps" in mcpServers.
+        // app_open, app_tool, ui_layout and ui_look, while extensions are on; agents get them by listing "Extensions" (or the older "Apps") in mcpServers.
         pool.AddRange(Extensions.AppTools.Build());
         return pool;
     }

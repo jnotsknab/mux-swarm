@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace MuxSwarm.Engine.Extensions;
 
 /// <summary>
-/// Updates of ready-made apps. Opening one makes a copy the user and the agent may change, so what was copied is recorded.
+/// Updates of shipped extensions. Opening one makes a copy the user and the agent may change, so what was copied is recorded.
 /// An untouched copy follows the shipped app when it is not running; any other copy is only offered the update, and its
 /// old folder is kept. The app's data folder is never part of this.
 /// </summary>
@@ -114,7 +114,7 @@ internal static partial class ExtensionGallery
 
     private static readonly Dictionary<string, FileStream> Held = new(StringComparer.Ordinal);
 
-    /// <summary>Called after every load: hold the loaded ready-made apps, let go of the others. A thread uses those of the main process.</summary>
+    /// <summary>Called after every load: hold the loaded shipped extensions, let go of the others. A thread uses those of the main process.</summary>
     internal static void Hold(IEnumerable<string> loaded)
     {
         if (ServeThreads.IsChild) return;
@@ -178,7 +178,7 @@ internal static partial class ExtensionGallery
     internal static async Task<ExtensionHub.AppResult> UpdateAsync(string name, CancellationToken ct = default)
     {
         if (ServeThreads.IsChild) return await ExtensionLink.UpdateAsync(name, ct);
-        if (!Ships(name)) return new(false, $"no ready-made app is named {name}");
+        if (!Ships(name)) return new(false, $"no extension named {name} comes with Mux");
         string? kept;
         bool on;
         lock (ExtensionHub.Gate)

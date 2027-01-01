@@ -3355,21 +3355,17 @@ public static class SingleAgentOrchestrator
                 {
                     Tui.TileCommand.Run(metaCmd);
                 }
-                else if (Extensions.AppsCommand.Matches(metaCmd))
-                {
-                    await Extensions.AppsCommand.RunAsync(metaCmd, cancellationToken);
-                }
                 else if (Puppet.PuppetCommand.Matches(metaCmd))
                 {
                     // Computer use (/puppet, /puppet live, /puppet off|status): app-wide toggles; the lead gets the desktop tools while on.
                     MuxConsole.WriteInfo(Puppet.PuppetCommand.Run(metaCmd, App.Config));
                 }
-                else if (metaCmd.Equals("/extensions", StringComparison.OrdinalIgnoreCase)
-                      || metaCmd.StartsWith("/extensions ", StringComparison.OrdinalIgnoreCase))
+                else if (Extensions.AppsCommand.Matches(metaCmd))
                 {
                     // Extensions panel (process-level, session-agnostic). Drafting a new extension
                     // with the agent returns its brief as the next user turn.
-                    if (CliCmdUtils.HandleExtensions(metaCmd, inSession: true) is { } draft)
+                    if (!await Extensions.AppsCommand.TryRunAsync(metaCmd, cancellationToken)
+                        && CliCmdUtils.HandleExtensions(metaCmd, inSession: true) is { } draft)
                     {
                         currentGoal = draft;
                         retryGoalSet = true;

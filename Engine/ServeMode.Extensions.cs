@@ -11,7 +11,7 @@ using MuxSwarm.Engine.Extensions;
 
 namespace MuxSwarm.Engine;
 
-// Web UI components, mini apps and the layout: files, endpoints and events.
+// Web UI components, extensions from the apps folder and the layout: files, endpoints and events.
 public static partial class ServeMode
 {
     private const int MaxAppMessage = ExtensionBus.MaxBinaryBytes + 64 * 1024;

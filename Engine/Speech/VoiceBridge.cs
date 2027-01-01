@@ -359,8 +359,8 @@ internal static class VoiceBridge
         if (t.StartsWith('!')) return "Shell commands cannot be run by voice. Ask the agent (ask_agent) to do it instead.";
         if (!t.StartsWith('/')) return "Not a slash command. Use ask_agent for requests.";
         var name = t.Split(' ', 2)[0].ToLowerInvariant();
-        if (blocked != null && blocked.Any(b => string.Equals(b.Trim(), name, StringComparison.OrdinalIgnoreCase)
-                                             || string.Equals("/" + b.Trim().TrimStart('/'), name, StringComparison.OrdinalIgnoreCase)))
+        static string One(string word) => word.Equals("/apps", StringComparison.OrdinalIgnoreCase) ? "/extensions" : word;   // the same command
+        if (blocked != null && blocked.Any(b => string.Equals(One("/" + b.Trim().TrimStart('/')), One(name), StringComparison.OrdinalIgnoreCase)))
             return $"{name} is blocked for voice in this setup (speech.blockedCommands).";
         if (SessionEnding.Contains(name) && !confirmed)
             return $"{name} ends or clears the session. Ask the user to confirm out loud, then call run_command again with confirmed true.";

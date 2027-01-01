@@ -2,11 +2,12 @@ using MuxSwarm.Engine.Extensions;
 
 namespace MuxSwarm.Engine.Tui;
 
-/// <summary>An app or extension that can fill a tile, running or not.</summary>
+/// <summary>An extension that can fill a tile, running or not.</summary>
 /// <param name="View">The panel id its terminal view most likely has; the real one replaces it when it opens.</param>
+/// <param name="Restarts">False for an installed one without a panel of its own: loading a saved layout does not start it.</param>
 /// <param name="HasTerminalView">False when it is known before starting that only the web page can show it.</param>
 internal sealed record TileApp(string Name, string Title, string Detail, string State, string Group, string View = "view",
-    bool HasTerminalView = true, string? Command = null, bool Web = true)
+    bool HasTerminalView = true, string? Command = null, bool Web = true, bool Restarts = true)
 {
     /// <summary>Why it cannot be opened as a tile right now, or null. An extension is never trusted from here.</summary>
     internal string? Blocked => State switch
@@ -19,10 +20,10 @@ internal sealed record TileApp(string Name, string Title, string Detail, string 
 }
 
 /// <summary>Everything the tile picker and <c>/tiles open</c> can start, and starting it: the same path, trust and
-/// approval rules as <c>/apps open</c>.</summary>
+/// approval rules as <c>/extensions open</c>.</summary>
 internal static class TileApps
 {
-    internal const string Shipped = "Ready-made apps", Own = "Your mini apps", Kept = "Kept apps", Installed = "Extensions";
+    internal const string Shipped = ExtensionCatalog.Included, Installed = ExtensionCatalog.Installed;
 
     /// <summary>Reads the folders; call it without holding the console lock. Tests replace it.</summary>
     internal static Func<IReadOnlyList<TileApp>> Load = Read;
@@ -47,7 +48,7 @@ internal static class TileApps
             string detail = row.Description ?? "";
             if (row.Kind != "app" && !kept && command is not null) detail = $"{detail} Runs /{command}.".TrimStart();
             apps.Add(new(row.Name, panel?.Title is { Length: > 0 } title ? title : row.Name, row.State == "error" && row.Errors.Count > 0 ? row.Errors[0] : detail,
-                State(row.State), row.Kind == "app" ? Own : kept ? Kept : Installed, panel?.Id ?? "view", row.Process, command, panel is not null));
+                State(row.State), Installed, panel?.Id ?? "view", row.Process, command, panel is not null, row.Kind == "app" || kept));
         }
         return apps;
     }

@@ -999,7 +999,7 @@ internal sealed partial class TuiDriver
     /// <summary><c>/tiles help</c>.</summary>
     internal static readonly string[] TileHelp =
     [
-        "Tiles put apps, files, the log or your sessions next to the conversation.",
+        "Tiles put extensions, files, the log or your sessions next to the conversation.",
         "",
         "  /tiles                       choose from a list",
         "  /tiles vault                 open something by its name; add left, right, top, bottom, tab or float",
@@ -1016,7 +1016,7 @@ internal sealed partial class TuiDriver
     internal static readonly string[] TileReference =
     [
         "/tiles list                             what is open",
-        "/tiles open <name> [left|right|top|bottom|tab|float]   chat, sessions, log, file <path>, an app or extension",
+        "/tiles open <name> [left|right|top|bottom|tab|float]   chat, sessions, log, file <path>, an extension",
         "/tiles edit [path]                      change a sandbox file: Ctrl+S or F2 saves, Ctrl+R reads again, Esc leaves",
         "                                        (or Enter on a focused file tile; unsaved text is kept, also after closing)",
         "/tiles close [name]                     closing the last extra tile returns to the normal screen",
@@ -1130,7 +1130,7 @@ internal sealed partial class TuiDriver
         switch (verb)
         {
             case "" or "list":
-                if (!TilesActive) return "No tiles are open. /tiles sessions, /tiles log or the name of an app opens one (/tiles help)."
+                if (!TilesActive) return "No tiles are open. /tiles sessions, /tiles log or the name of an extension opens one (/tiles help)."
                     + string.Concat(_edits.Values.Where(e => e.Dirty).Select(e => $"\nUnsaved: {e.FilePath} (/tiles edit <path>)"));
                 return "Workspace " + (layout.Cur + 1) + ": " + string.Join(", ", Tiling.PanelsOf(layout.Ws[layout.Cur]))
                     + string.Concat(_edits.Values.Where(e => e.Dirty).Select(e => $" | unsaved: {e.FilePath}"))
@@ -1297,7 +1297,7 @@ internal sealed partial class TuiDriver
                     _autoTiles.Clear(); _hiddenAuto.Clear(); _tileKeys = null; _dockFocus = null;
                     // Apps of the layout that are not running are started, with the usual rules.
                     foreach (var id in EveryTile(loaded).Where(p => !_agentAsks && ExtKey(p) is not null && ExtPanel(p) is null).ToList())
-                        if (_tileApps.FirstOrDefault(a => a.Name == ExtOf(id) && a.Group != TileApps.Installed) is { Blocked: null, State: not "needs your OK" } app) StartApp(app, id);
+                        if (_tileApps.FirstOrDefault(a => a.Name == ExtOf(id) && a.Restarts) is { Blocked: null, State: not "needs your OK" } app) StartApp(app, id);
                     layout = loaded;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)

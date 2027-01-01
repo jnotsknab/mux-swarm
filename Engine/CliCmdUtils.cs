@@ -2064,7 +2064,8 @@ public static class CliCmdUtils
     }
 
     /// <summary>
-    /// /extensions [enable|disable|trust|untrust &lt;name&gt; | new [name] | reload]. Bare: the
+    /// /extensions [list | enable|disable|trust|untrust &lt;name&gt; | new [name] | reload]; open, close, update and on are
+    /// in <see cref="Extensions.AppsCommand"/>. Bare: the
     /// interactive panel in the docked TUI (toggle, trust, create, edit, reload; conflicts shown per
     /// extension), else a text list. Returns a prompt for the agent when the user asks the agent to
     /// draft a new extension (only offered inside a session), else null.
@@ -2077,7 +2078,7 @@ public static class CliCmdUtils
         string? arg = parts.Length > 2 ? parts[2].Trim() : null;
         switch (sub)
         {
-            case "":
+            case "" or "list":
                 break;
             case "enable" or "disable" or "trust" or "untrust" when arg is not null:
                 MuxConsole.WriteInfo(ApplyExtensionChange(sub, arg));
@@ -2088,19 +2089,19 @@ public static class CliCmdUtils
                 App.LoadExtensions(announce: true);
                 return null;
             default:
-                MuxConsole.WriteWarning("Usage: /extensions [enable|disable|trust|untrust <name> | new [name] | reload]");
+                MuxConsole.WriteWarning("Usage: /extensions [list | open|close|update <name> | on [agent] | enable|disable|trust|untrust <name> | new [name] | reload]");
                 return null;
         }
         if (!cfg.Enabled)
         {
-            MuxConsole.WriteInfo("Extensions are off. Enable with /set extensions.enabled on, then /refresh.");
+            MuxConsole.WriteInfo(Extensions.AppsCommand.Off);
             return null;
         }
         Tui.ExtensionsPanelView? view = null;
         while (true)
         {
-            var items = Extensions.ExtensionCatalog.Build(Extensions.ExtensionRegistry.Loaded, cfg, PanelProblems(),
-                Extensions.ExtensionHost.Running, out var other);
+            var items = Extensions.ExtensionCatalog.WithOpenable(Extensions.ExtensionCatalog.Build(Extensions.ExtensionRegistry.Loaded, cfg, PanelProblems(),
+                Extensions.ExtensionHost.Running, out var other));
             if (view is null) view = new Tui.ExtensionsPanelView(items, other);
             else view.Update(items, other, view.Selected?.Name);
             // Toggle, trust, reload and open-folder apply while the panel stays up (no flip to the transcript).
@@ -2109,16 +2110,17 @@ public static class CliCmdUtils
                 if (view.Selected is not { } s && a != Tui.ExtensionsPanelView.Action.Reload) return;
                 view.Message = a switch
                 {
+                    Tui.ExtensionsPanelView.Action.Toggle when view.Selected is { FromApps: true, Enabled: true } open => $"{open.Name}: {Extensions.ExtensionHub.Close(open.Name).Message}",
                     Tui.ExtensionsPanelView.Action.Toggle => ApplyExtensionChange(view.Selected!.Enabled ? "disable" : "enable", view.Selected.Name, quiet: true),
                     Tui.ExtensionsPanelView.Action.Trust => ApplyExtensionChange(view.Selected!.Trusted ? "untrust" : "trust", view.Selected.Name, quiet: true),
                     Tui.ExtensionsPanelView.Action.OpenFolder => OpenExtensionPath(view.Selected!.Dir, edit: false),
                     _ => ReloadExtensionsQuiet(),
                 };
-                var fresh = Extensions.ExtensionCatalog.Build(Extensions.ExtensionRegistry.Loaded, cfg, PanelProblems(),
-                    Extensions.ExtensionHost.Running, out var rest);
+                var fresh = Extensions.ExtensionCatalog.WithOpenable(Extensions.ExtensionCatalog.Build(Extensions.ExtensionRegistry.Loaded, cfg, PanelProblems(),
+                    Extensions.ExtensionHost.Running, out var rest));
                 view.Update(fresh, rest, view.Selected?.Name);
             }
-            if (!MuxConsole.TryExtensionsPanel(view, out var action, Apply))
+            if (sub == "list" || !MuxConsole.TryExtensionsPanel(view, out var action, Apply))
             {
                 PrintExtensions(items, other);
                 return null;
@@ -2127,6 +2129,9 @@ public static class CliCmdUtils
             switch (action)
             {
                 case Tui.ExtensionsPanelView.Action.Close:
+                    return null;
+                case Tui.ExtensionsPanelView.Action.Open when sel is not null:
+                    Extensions.AppsCommand.TryRunAsync("/extensions open " + sel.Name).GetAwaiter().GetResult();
                     return null;
                 case Tui.ExtensionsPanelView.Action.Edit when sel is not null:
                     view.Message = OpenExtensionPath(sel.Manifest, edit: true);
@@ -2152,11 +2157,20 @@ public static class CliCmdUtils
     private static void PrintExtensions(List<Extensions.ExtensionCatalog.Item> items, List<string> other)
     {
         var cfg = App.Config.Extensions;
-        MuxConsole.WriteInfo($"Extensions: {items.Count(i => i.Enabled)} of {items.Count} enabled. Search path:");
+        MuxConsole.WriteInfo($"Extensions: {items.Count(i => i.Enabled)} of {items.Count(i => !i.Closed)} enabled. Search path:");
         foreach (var dir in Extensions.ExtensionRegistry.SearchDirectories(cfg))
             MuxConsole.WriteMuted($"  {dir}{(Directory.Exists(dir) ? "" : " (missing)")}");
+        string? group = null;
         foreach (var it in items)
         {
+            if (it.Group != group) MuxConsole.WriteInfo((group = it.Group) + ":");
+            if (it.Update) MuxConsole.WriteInfo($"  Update available: /extensions update {it.Name}");
+            if (it.Closed)
+            {
+                MuxConsole.WriteBody($"  \u25cb {it.Name}  {it.Description}");
+                foreach (var p in it.Problems) MuxConsole.WriteWarning($"      {p}");
+                continue;
+            }
             var version = string.IsNullOrWhiteSpace(it.Version) ? "" : $" {it.Version}";
             MuxConsole.WriteBody($"  {(it.Enabled ? "\u25cf" : "\u25cb")} {it.Name}{version}{(it.Enabled ? "" : "  (disabled)")}");
             if (!string.IsNullOrWhiteSpace(it.Description)) MuxConsole.WriteMuted($"      {it.Description}");
@@ -2168,7 +2182,7 @@ public static class CliCmdUtils
             foreach (var line in it.Stderr) MuxConsole.WriteMuted($"        {line}");
         }
         foreach (var p in other) MuxConsole.WriteWarning(p);
-        MuxConsole.WriteMuted("Change with /extensions enable|disable|trust|untrust <name>, /extensions new, /extensions reload.");
+        MuxConsole.WriteMuted("/extensions open <name> opens one, /tiles <name> puts it next to the conversation. Also: close, update, enable, disable, trust, untrust <name>, new, reload.");
     }
 
     /// <summary>
@@ -2218,7 +2232,7 @@ public static class CliCmdUtils
         name = name.Trim().ToLowerInvariant();
         var loaded = Extensions.ExtensionRegistry.Loaded;
         bool known = loaded.Extensions.Any(e => e.Name == name) || loaded.Disabled.Any(e => e.Name == name);
-        if (!known) return $"No installed extension named '{name}'.";
+        if (!known) return $"No installed extension named '{name}'." + (Extensions.ExtensionGallery.List().Any(i => i.Name == name) || Extensions.ExtensionHub.Find(name) is not null ? $" /extensions open {name} starts it." : "");
         bool changed = verb switch
         {
             "enable" => Extensions.ExtensionCatalog.SetEnabled(cfg, name, true),

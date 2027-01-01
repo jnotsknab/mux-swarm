@@ -298,7 +298,7 @@ public sealed class ExtensionAppsBuildTests : IAsyncLifetime
                 Assert.StartsWith($"FAILED: {app} is not open, has no tools, or is not available to you.", no);
                 Assert.StartsWith("FAILED", await As(who, app, null));
                 foreach (var hidden in who == "Lead" ? new[] { "mail", "diary" } : ["mail", "diary", "board"])
-                    Assert.DoesNotContain(hidden, no.Split("Open apps with tools: ")[1].Split('.')[0]);
+                    Assert.DoesNotContain(hidden, no.Split("Open extensions with tools: ")[1].Split('.')[0]);
             }
             Assert.StartsWith("echo: echo", await As("Lead", "board", null));                       // a mini app needs only Apps
         }

@@ -1472,7 +1472,7 @@ internal static partial class TuiConfigCommands
                     .OrderBy(s => s, System.StringComparer.OrdinalIgnoreCase).ToList();
                 if (available.Count == 0) return Bad("No MCP servers configured in Config.json.");
                 var picked = MuxConsole.MultiSelect(
-                    $"MCP servers for '{agent.Name}' (currently: {(agent.McpServers.Count > 0 ? string.Join(", ", agent.McpServers) : "none")})",
+                    $"MCP servers for '{agent.Name}' (currently: {(agent.McpServers.Count > 0 ? string.Join(", ", agent.McpServers.Select(s => Extensions.AppTools.IsServer(s) ? Extensions.AppTools.Server : s)) : "none")})",
                     available);
                 agent.McpServers = picked;
                 break;

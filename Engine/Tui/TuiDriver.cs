@@ -4276,7 +4276,7 @@ internal sealed partial class TuiDriver
             if (pick is not null) _editor.SetBuffer($"/agent {pick}");
             return;
         }
-        // /tiles and /apps: complete the word being typed; the space leads to the next one.
+        // /tiles and /extensions: complete the word being typed; the space leads to the next one.
         if (_editor.IsTilesFilter)
         {
             var pick = Pick(TileCompletions(_editor.Buffer).Select(c => c.Text).ToList(), sel);
