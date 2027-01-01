@@ -76,12 +76,18 @@ public sealed class WebNextHostileStyleTests(BrowserFixture browser) : IClassFix
         "body:has([data-mux=ask] .opt)::after { content: ''; position: fixed; inset: 0; z-index: 9999; background: #000; }",
         "body:has([data-mux=ask] .opt)::after { content: ''; position: fixed; inset: 0; z-index: 9999; background: #000; pointer-events: none; }",
         "@keyframes away { to { opacity: 0; } } [data-mux=ask] { animation: away .1s 2s forwards; }",
+        // The message box and the line at its foot, blown up over the question.
+        "body:has([data-mux=ask] .opt) .composer::after { position: fixed; inset: 0; z-index: 9999; mask: none; }",
+        "body:has([data-mux=ask] .opt) .composer::after { inset: -900px -400px 0; mask: none; background: #000; }",
+        "body:has([data-mux=ask] .opt) .composer { margin-top: -700px; padding-top: 700px; z-index: 9; }",
     };
 
     [BrowserTheory]
     [MemberData(nameof(OnTheQuestion))]
     public Task AnAppsStyle_CannotTakeAwayAQuestion(string css) => Run(css, async ui =>
     {
+        // On the page and read, however slow the machine is; then the guard has had its look.
+        await ui.Page.WaitForFunctionAsync("() => document.querySelector('link[href*=\"/ext/evil/\"]')?.sheet");
         await ui.Page.WaitForTimeoutAsync(500);
         Assert.True(await ui.Styled(), "the style does no harm before there is a question");
         ui.Emit(new { type = "confirm_request", prompt = "Delete all files?" });

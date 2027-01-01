@@ -61,10 +61,10 @@ public class WebNextBoxTests(BrowserFixture browser) : IClassFixture<BrowserFixt
         const string send = "() => { const s = getComputedStyle(document.querySelector('.composer .send')); return [s.fontWeight, s.color, document.querySelector('.composer .send').getBoundingClientRect().width].join('|'); }";
         var quiet = (await page.EvaluateAsync<string>(send)).Split('|');
         await page.Locator(".composer textarea").FillAsync("hello");
+        await Expect(page.Locator(".composer .send")).ToBeEnabledAsync();
         var ready = (await page.EvaluateAsync<string>(send)).Split('|');
         Assert.True(int.Parse(ready[0]) > int.Parse(quiet[0]) && ready[1] != quiet[1] && ready[2] == quiet[2], string.Join(' ', quiet) + " / " + string.Join(' ', ready));
         await Expect(page.Locator(".composer .send")).ToHaveTextAsync("Send");
-        await Expect(page.Locator(".composer .send")).ToBeEnabledAsync();
     });
 
     [BrowserTheory]

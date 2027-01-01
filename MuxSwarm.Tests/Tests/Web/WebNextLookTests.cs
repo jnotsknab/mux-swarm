@@ -237,7 +237,8 @@ public class WebNextLookTests(BrowserFixture browser) : IClassFixture<BrowserFix
         await page.EvaluateAsync("dispatchEvent(new CustomEvent('mux:open-panel', { detail: 'settings' }))");
         await Expect(page.Locator(".set-body nav button").First).ToBeVisibleAsync();
 
-        // The quiet words of the sidebar and the message box, on the fill behind them.
+        // The quiet words of the sidebar and the message box, on the fill behind them, once the fills have stopped changing.
+        await page.WaitForFunctionAsync("() => !document.getAnimations().some((a) => a instanceof CSSTransition)");
         Assert.Equal("", await page.EvaluateAsync<string>("""
             () => {
               const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), bad = [];
