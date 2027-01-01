@@ -587,11 +587,10 @@ public sealed class ExtensionAppsBuildTests : IAsyncLifetime
     public async Task AFrameEndsWithItsAppAndSaysWhenTheProgramIsGone()
     {
         await OpenApp();
-        var gone = new TcpListener(IPAddress.Loopback, 0);
-        gone.Start();
-        int unused = ((IPEndPoint)gone.LocalEndpoint).Port;
-        gone.Stop();
-        var (url, cookie, _) = await EnterFrame(unused);
+        // Held but not listening: a port that was given back could become the frame's own, which then asks itself.
+        using var gone = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        gone.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        var (url, cookie, _) = await EnterFrame(((IPEndPoint)gone.LocalEndPoint!).Port);
         Assert.Equal(HttpStatusCode.BadGateway, (await Send(_http, url + "/", ("Cookie", cookie))).StatusCode);
 
         using (var p = Process.GetProcessById(Running("board").ProcessId)) p.Kill();
@@ -599,7 +598,8 @@ public sealed class ExtensionAppsBuildTests : IAsyncLifetime
         for (int i = 0; i < 50 && !ended; i++)
         {
             await Task.Delay(100);
-            try { (await Send(_http, url + "/")).Dispose(); } catch (HttpRequestException) { ended = true; }
+            try { using var r = await Send(_http, url + "/"); ended = !(await r.Content.ReadAsStringAsync()).Contains("its panel in Mux"); }     // else another test has the port now
+            catch (HttpRequestException) { ended = true; }
         }
         Assert.True(ended, "the frame's port is still open");
     }
